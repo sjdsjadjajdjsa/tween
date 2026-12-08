@@ -1,34 +1,165 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#06070b"/>
-      <stop offset="1" stop-color="#11131c"/>
+    <!-- deep space -->
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#04050a"/>
+      <stop offset="0.55" stop-color="#080a16"/>
+      <stop offset="1" stop-color="#0b0d1c"/>
     </linearGradient>
-    <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="0.38" stop-color="#c9ced9"/>
-      <stop offset="0.5" stop-color="#5b6170"/>
-      <stop offset="0.62" stop-color="#e8ebf2"/>
-      <stop offset="1" stop-color="#8a90a0"/>
-    </linearGradient>
-    <radialGradient id="blobA" cx="0.35" cy="0.3" r="0.7">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
-      <stop offset="0.45" stop-color="#9aa3b8" stop-opacity="0.85"/>
-      <stop offset="1" stop-color="#2a2f3d" stop-opacity="0.9"/>
+
+    <!-- nebula clouds -->
+    <radialGradient id="nebulaViolet" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#6a4cff" stop-opacity="0.55"/>
+      <stop offset="0.6" stop-color="#3a2a9e" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#3a2a9e" stop-opacity="0"/>
     </radialGradient>
-    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
-      <feGaussianBlur stdDeviation="40"/>
+    <radialGradient id="nebulaRose" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ff5fb4" stop-opacity="0.38"/>
+      <stop offset="0.6" stop-color="#9e2a6e" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#9e2a6e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nebulaIce" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#4fc3ff" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#4fc3ff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- colour inside the liquid; the stops slowly cycle so it shimmers like oil on water -->
+    <linearGradient id="liquidFill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9a8cff">
+        <animate attributeName="stop-color" dur="12s" repeatCount="indefinite"
+                 values="#9a8cff;#7cc6ff;#ff9ad6;#9a8cff"/>
+      </stop>
+      <stop offset="0.5" stop-color="#7cc6ff">
+        <animate attributeName="stop-color" dur="12s" repeatCount="indefinite"
+                 values="#7cc6ff;#ff9ad6;#9a8cff;#7cc6ff"/>
+      </stop>
+      <stop offset="1" stop-color="#ff9ad6">
+        <animate attributeName="stop-color" dur="12s" repeatCount="indefinite"
+                 values="#ff9ad6;#9a8cff;#7cc6ff;#ff9ad6"/>
+      </stop>
+    </linearGradient>
+
+    <!-- melt the drops into one body of liquid, then light it so it looks glossy -->
+    <filter id="liquid" x="-20%" y="-60%" width="140%" height="220%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="16" result="blur"/>
+      <feColorMatrix in="blur" type="matrix"
+        values="1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 28 -11" result="goo"/>
+      <feGaussianBlur in="goo" stdDeviation="7" result="soft"/>
+      <feSpecularLighting in="soft" surfaceScale="6" specularConstant="0.95" specularExponent="28"
+                          lighting-color="#ffffff" result="spec">
+        <fePointLight x="520" y="-120" z="260"/>
+      </feSpecularLighting>
+      <feComposite in="spec" in2="goo" operator="in" result="shine"/>
+      <feComposite in="goo" in2="shine" operator="arithmetic" k1="0" k2="1" k3="0.85" k4="0"/>
+    </filter>
+
+    <filter id="cloud" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="38"/>
+    </filter>
+    <filter id="starGlow" x="-200%" y="-200%" width="500%" height="500%">
+      <feGaussianBlur stdDeviation="1.6"/>
     </filter>
   </defs>
-  <rect width="1280" height="400" fill="url(#bg)"/>
-  <circle cx="230" cy="120" r="140" fill="#3a4bff" opacity="0.18" filter="url(#soft)"/>
-  <circle cx="1060" cy="290" r="160" fill="#ff3aa8" opacity="0.14" filter="url(#soft)"/>
-  <circle cx="300" cy="270" r="34" fill="url(#blobA)"/>
-  <circle cx="352" cy="236" r="18" fill="url(#blobA)"/>
-  <circle cx="985" cy="128" r="26" fill="url(#blobA)"/>
-  <circle cx="1022" cy="160" r="14" fill="url(#blobA)"/>
-  <text x="640" y="225" text-anchor="middle" font-family="-apple-system, SF Pro Display, Helvetica Neue, Arial, sans-serif"
-        font-size="150" font-weight="700" letter-spacing="-4" fill="url(#chrome)">Tween</text>
-  <text x="640" y="290" text-anchor="middle" font-family="-apple-system, SF Pro Text, Helvetica Neue, Arial, sans-serif"
-        font-size="26" fill="#9aa1b2" letter-spacing="1">Mac-native frame generation for console capture</text>
+
+  <rect width="1280" height="420" fill="url(#sky)"/>
+
+  <!-- galaxy: slow-drifting nebula clouds -->
+  <g filter="url(#cloud)">
+    <ellipse cx="470" cy="150" rx="320" ry="120" fill="url(#nebulaViolet)">
+      <animate attributeName="cx" dur="30s" repeatCount="indefinite" values="470;520;470"/>
+    </ellipse>
+    <ellipse cx="860" cy="200" rx="300" ry="110" fill="url(#nebulaRose)">
+      <animate attributeName="cx" dur="34s" repeatCount="indefinite" values="860;800;860"/>
+    </ellipse>
+    <ellipse cx="660" cy="120" rx="240" ry="80" fill="url(#nebulaIce)"/>
+  </g>
+
+  <!-- a faint band of dust across the sky -->
+  <g fill="#ffffff" opacity="0.35">
+    <circle cx="180" cy="210" r="0.6"/><circle cx="214" cy="198" r="0.5"/><circle cx="250" cy="204" r="0.7"/>
+    <circle cx="292" cy="188" r="0.5"/><circle cx="336" cy="194" r="0.6"/><circle cx="930" cy="168" r="0.5"/>
+    <circle cx="968" cy="158" r="0.6"/><circle cx="1004" cy="164" r="0.5"/><circle cx="1046" cy="150" r="0.7"/>
+    <circle cx="1088" cy="156" r="0.5"/>
+  </g>
+
+  <!-- stars -->
+  <g fill="#ffffff">
+    <circle cx="92" cy="64" r="1.1" opacity="0.8"/><circle cx="210" cy="132" r="0.8" opacity="0.6"/>
+    <circle cx="318" cy="40" r="1" opacity="0.7"/><circle cx="455" cy="96" r="0.7" opacity="0.5"/>
+    <circle cx="830" cy="52" r="0.9" opacity="0.7"/><circle cx="968" cy="118" r="0.7" opacity="0.5"/>
+    <circle cx="1102" cy="70" r="1.1" opacity="0.8"/><circle cx="1210" cy="150" r="0.8" opacity="0.6"/>
+    <circle cx="150" cy="262" r="0.7" opacity="0.5"/><circle cx="1180" cy="270" r="0.9" opacity="0.6"/>
+    <circle cx="60" cy="330" r="0.8" opacity="0.5"/><circle cx="1240" cy="350" r="0.7" opacity="0.5"/>
+    <circle cx="390" cy="300" r="0.6" opacity="0.4"/><circle cx="900" cy="310" r="0.6" opacity="0.4"/>
+    <circle cx="560" cy="34" r="0.7" opacity="0.6"/><circle cx="730" cy="26" r="0.6" opacity="0.5"/>
+  </g>
+  <!-- a few that twinkle -->
+  <g fill="#ffffff" filter="url(#starGlow)">
+    <circle cx="246" cy="78" r="1.8">
+      <animate attributeName="opacity" dur="4s" repeatCount="indefinite" values="0.2;1;0.2"/>
+    </circle>
+    <circle cx="1012" cy="96" r="1.8">
+      <animate attributeName="opacity" dur="5.5s" repeatCount="indefinite" values="1;0.25;1"/>
+    </circle>
+    <circle cx="1150" cy="220" r="1.5">
+      <animate attributeName="opacity" dur="6.5s" repeatCount="indefinite" values="0.3;0.9;0.3"/>
+    </circle>
+    <circle cx="120" cy="160" r="1.4">
+      <animate attributeName="opacity" dur="7s" repeatCount="indefinite" values="0.9;0.2;0.9"/>
+    </circle>
+  </g>
+
+  <!-- the liquid: drops drifting, meeting, and pulling apart -->
+  <g filter="url(#liquid)" fill="url(#liquidFill)">
+    <circle cx="560" cy="165" r="54">
+      <animate attributeName="cx" dur="14s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="560;600;560"/>
+      <animate attributeName="cy" dur="11s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="165;150;165"/>
+    </circle>
+    <circle cx="700" cy="170" r="62">
+      <animate attributeName="cx" dur="16s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="700;660;700"/>
+      <animate attributeName="r" dur="9s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="62;56;62"/>
+    </circle>
+    <circle cx="460" cy="190" r="30">
+      <animate attributeName="cx" dur="13s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="430;520;430"/>
+      <animate attributeName="cy" dur="10s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="200;178;200"/>
+    </circle>
+    <circle cx="820" cy="140" r="34">
+      <animate attributeName="cx" dur="12s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="850;760;850"/>
+      <animate attributeName="cy" dur="15s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="130;158;130"/>
+    </circle>
+    <circle cx="620" cy="110" r="22">
+      <animate attributeName="cy" dur="8s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="96;140;96"/>
+    </circle>
+    <circle cx="380" cy="150" r="24">
+      <animate attributeName="cx" dur="18s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="360;440;360"/>
+      <animate attributeName="cy" dur="12s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="140;176;140"/>
+    </circle>
+    <circle cx="905" cy="185" r="24">
+      <animate attributeName="cx" dur="17s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="930;850;930"/>
+      <animate attributeName="cy" dur="11s" repeatCount="indefinite" calcMode="spline"
+               keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" values="190;166;190"/>
+    </circle>
+  </g>
+
+  <text x="640" y="318" text-anchor="middle"
+        font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif"
+        font-size="66" font-weight="600" letter-spacing="-1.5" fill="#f6f7fc">Tween</text>
+  <text x="640" y="360" text-anchor="middle"
+        font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif"
+        font-size="22" font-weight="500" fill="#c3c8d8" letter-spacing="0.2">Mac-native frame generation for console capture</text>
 </svg>
