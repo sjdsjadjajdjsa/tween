@@ -21,7 +21,7 @@ final class Renderer: NSObject {
     private var textureCache: CVMetalTextureCache?
 
     private let mailboxLock = NSLock()
-    private var mailbox: (buffer: CVPixelBuffer, captureTime: CFTimeInterval)?
+    private var mailbox: (buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval)?
     private let wake = DispatchSemaphore(value: 0)
     private let duplicates = DuplicateDetector()
     private var latest: CVPixelBuffer?
@@ -60,21 +60,27 @@ final class Renderer: NSObject {
         layer.device = device
         layer.pixelFormat = .bgra8Unorm
         layer.framebufferOnly = true
-        layer.maximumDrawableCount = 3
+        layer.maximumDrawableCount = 2
         layer.displaySyncEnabled = true
         layer.isOpaque = true
         layer.backgroundColor = CGColor(gray: 0, alpha: 1)
         layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
     }
 
+    /// Instant: show each frame the moment it's drawn instead of waiting for the screen's next refresh.
+    /// Lowest delay; a thin tear line can show when the picture moves fast.
+    var instant = false {
+        didSet { layer.displaySyncEnabled = !instant }
+    }
+
     // MARK: - Capture side (capture thread)
 
     /// Never blocks: replaces whatever frame was waiting with this newer one and wakes the renderer.
-    func submit(_ buffer: CVPixelBuffer, captureTime: CFTimeInterval) {
+    func submit(_ buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval) {
         stats.recordCapture(isNew: duplicates.isNewFrame(buffer))
         mailboxLock.lock()
         let wasEmpty = mailbox == nil
-        mailbox = (buffer, captureTime)
+        mailbox = (buffer, captureTime, arrivalTime)
         latest = buffer
         mailboxLock.unlock()
         if wasEmpty { wake.signal() }
@@ -98,7 +104,7 @@ final class Renderer: NSObject {
                 self.mailbox = nil
                 self.mailboxLock.unlock()
                 if let frame {
-                    autoreleasepool { self.draw(frame.buffer, captureTime: frame.captureTime) }
+                    autoreleasepool { self.draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime) }
                 }
             }
         }
@@ -118,7 +124,7 @@ final class Renderer: NSObject {
         return out
     }
 
-    private func draw(_ buffer: CVPixelBuffer, captureTime: CFTimeInterval) {
+    private func draw(_ buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval) {
         let size = layer.drawableSize
         guard size.width > 0, size.height > 0 else { return }
 
@@ -166,7 +172,7 @@ final class Renderer: NSObject {
         let stats = self.stats
         drawable.addPresentedHandler { shown in
             if shown.presentedTime > 0 {
-                stats.recordPresent(at: shown.presentedTime, captureTime: captureTime)
+                stats.recordPresent(at: shown.presentedTime, captureTime: captureTime, arrivalTime: arrivalTime)
             }
         }
         commands.present(drawable)

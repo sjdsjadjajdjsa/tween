@@ -26,7 +26,9 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 | | Status |
 |---|---|
 | Capture card picture and sound, 1080p60 | ✅ |
-| Live stats: signal, real game FPS, Mac delay | ✅ |
+| Live stats: signal, real game FPS, Mac delay split into capture and display | ✅ |
+| NV12 straight from the card: ~25 ms Mac delay, no frame gen, windowed | ✅ |
+| **Instant** mode (show frames without waiting for the screen's refresh) | ✅ |
 | Edge panels: stats (top), sound (right), frame gen (left), controls (bottom) | ✅ |
 | Screenshots to Pictures/Tween | ✅ |
 | **Neural** frame generation (Apple Video Toolbox, Neural Engine) | 🔜 next |

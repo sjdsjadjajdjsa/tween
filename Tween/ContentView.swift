@@ -134,6 +134,12 @@ private struct StatsPill: View {
                 Stat(label: "Signal", value: "\(model.resolution) · \(Int(model.signalHz.rounded())) Hz")
                 Stat(label: "Game", value: "\(Int(model.gameFPS.rounded())) fps")
                 Stat(label: "Mac delay", value: model.latencyMs > 0 ? String(format: "%.1f ms", model.latencyMs) : "—")
+                if model.latencyMs > 0 {
+                    Text(String(format: "capture %.1f · display %.1f", model.captureMs, model.displayMs))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .font(.system(.caption, design: .rounded))
+                }
                 if !model.hasAudio {
                     Label("No sound", systemImage: "speaker.slash").foregroundStyle(.secondary)
                 }
@@ -169,7 +175,7 @@ private struct Stat: View {
 // MARK: - Left: frame generation (comes alive in the next build)
 
 private struct FrameGenPanel: View {
-    let model: TweenModel
+    @Bindable var model: TweenModel
     @State private var method = 0
     @State private var target = 0
 
@@ -197,6 +203,19 @@ private struct FrameGenPanel: View {
                     .foregroundStyle(.secondary)
             }
             .disabled(true)
+
+            Divider().padding(.vertical, 4)
+
+            Toggle(isOn: $model.instant) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Instant")
+                    Text("Shows each frame the moment it's ready. Lowest delay; a thin tear line can appear in fast motion.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
         }
         .frame(width: 300)
     }

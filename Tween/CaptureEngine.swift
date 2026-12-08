@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import CoreVideo
+import QuartzCore
 
 /// Opens the capture card and hands every video frame to `onFrame` as soon as it arrives.
 /// Frames stay in the IOSurface the capture driver filled: nothing is copied on the way to the GPU.
@@ -10,8 +11,9 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let audioPreview = AVCaptureAudioPreviewOutput()
     private let queue = DispatchQueue(label: "tween.capture", qos: .userInteractive)
 
-    /// Called on the capture queue: the frame and the host time (seconds) it was captured at.
-    var onFrame: ((CVPixelBuffer, CFTimeInterval) -> Void)?
+    /// Called on the capture queue: the frame, the host time the card stamped it with,
+    /// and the host time it actually reached Tween.
+    var onFrame: ((CVPixelBuffer, CFTimeInterval, CFTimeInterval) -> Void)?
 
     struct Info {
         var deviceName: String
@@ -75,7 +77,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if let choice { Self.apply(choice, to: device) }
 
         videoOutput.videoSettings = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_422YpCbCr8_yuvs,
+            kCVPixelBufferPixelFormatTypeKey as String: Self.preferredPixelFormat,
             kCVPixelBufferMetalCompatibilityKey as String: true,
         ]
         videoOutput.alwaysDiscardsLateVideoFrames = true
@@ -105,6 +107,9 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         return .success(Info(deviceName: device.localizedName, width: dims.width, height: dims.height,
                              fps: fps, hasAudio: hasAudio))
     }
+
+    /// NV12 is 25% less data per frame than YUY2, so it crosses USB faster on cards that send it natively.
+    static let preferredPixelFormat: OSType = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
 
     static func videoDevices() -> [AVCaptureDevice] {
         AVCaptureDevice.DiscoverySession(deviceTypes: [.external], mediaType: .video, position: .unspecified).devices
@@ -137,6 +142,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             lines.append("\(f == chosen ? "*" : " ") \(d.width)x\(d.height) \(sub) \(rates.joined(separator: ", "))")
         }
         lines.append("")
+        lines.append("Game Mode keys in built app: LSSupportsGameMode=\(Bundle.main.object(forInfoDictionaryKey: "LSSupportsGameMode") ?? "missing") GCSupportsGameMode=\(Bundle.main.object(forInfoDictionaryKey: "GCSupportsGameMode") ?? "missing") category=\(Bundle.main.object(forInfoDictionaryKey: "LSApplicationCategoryType") ?? "missing")")
         lines.append("Active: \(CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)) \(fourCC(CMFormatDescriptionGetMediaSubType(device.activeFormat.formatDescription))) min duration \(device.activeVideoMinFrameDuration.seconds)")
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Tween/Diagnostics")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -161,9 +167,9 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             let r0 = maxRate($0), r1 = maxRate($1)
             if abs(r0 - r1) > 0.5 { return r0 > r1 }
             if isCompressed($0) != isCompressed($1) { return !isCompressed($0) }
-            // The card's own YUY2 first: anything else is a conversion macOS does on the CPU.
-            let y0 = CMFormatDescriptionGetMediaSubType($0.formatDescription) == kCVPixelFormatType_422YpCbCr8_yuvs
-            let y1 = CMFormatDescriptionGetMediaSubType($1.formatDescription) == kCVPixelFormatType_422YpCbCr8_yuvs
+            // The card's own format first, so macOS never has to convert on the CPU.
+            let y0 = CMFormatDescriptionGetMediaSubType($0.formatDescription) == Self.preferredPixelFormat
+            let y1 = CMFormatDescriptionGetMediaSubType($1.formatDescription) == Self.preferredPixelFormat
             return y0 && !y1
         }
         guard let format = ranked.first,
@@ -185,11 +191,12 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
+        let arrived = CACurrentMediaTime()
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         var pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         if let clock = session.synchronizationClock {
             pts = CMSyncConvertTime(pts, from: clock, to: CMClockGetHostTimeClock())
         }
-        onFrame?(pixelBuffer, CMTimeGetSeconds(pts))
+        onFrame?(pixelBuffer, CMTimeGetSeconds(pts), arrived)
     }
 }
