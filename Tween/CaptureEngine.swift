@@ -1,0 +1,195 @@
+import AVFoundation
+import CoreMedia
+import CoreVideo
+
+/// Opens the capture card and hands every video frame to `onFrame` as soon as it arrives.
+/// Frames stay in the IOSurface the capture driver filled: nothing is copied on the way to the GPU.
+final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    let session = AVCaptureSession()
+    private let videoOutput = AVCaptureVideoDataOutput()
+    private let audioPreview = AVCaptureAudioPreviewOutput()
+    private let queue = DispatchQueue(label: "tween.capture", qos: .userInteractive)
+
+    /// Called on the capture queue: the frame and the host time (seconds) it was captured at.
+    var onFrame: ((CVPixelBuffer, CFTimeInterval) -> Void)?
+
+    struct Info {
+        var deviceName: String
+        var width: Int32
+        var height: Int32
+        var fps: Double
+        var hasAudio: Bool
+    }
+
+    enum Failure: Error, CustomStringConvertible {
+        case noCameraAccess, noDevice, cannotOpen(String)
+        var description: String {
+            switch self {
+            case .noCameraAccess: return "Camera access is off. Allow Tween in System Settings → Privacy & Security → Camera."
+            case .noDevice: return "No capture card found. Plug it in, then press Reconnect."
+            case .cannotOpen(let why): return "Couldn't open the capture card: \(why)"
+            }
+        }
+    }
+
+    func start(completion: @escaping (Result<Info, Failure>) -> Void) {
+        AVCaptureDevice.requestAccess(for: .video) { videoOK in
+            guard videoOK else { completion(.failure(.noCameraAccess)); return }
+            AVCaptureDevice.requestAccess(for: .audio) { audioOK in
+                self.queue.async { completion(self.configure(allowAudio: audioOK)) }
+            }
+        }
+    }
+
+    /// Volume of the console's sound, 0…1.
+    func setVolume(_ volume: Float) {
+        audioPreview.volume = volume
+    }
+
+    func stop() {
+        queue.async { if self.session.isRunning { self.session.stopRunning() } }
+    }
+
+    // MARK: - Setup
+
+    private func configure(allowAudio: Bool) -> Result<Info, Failure> {
+        if session.isRunning { session.stopRunning() }
+        session.beginConfiguration()
+        session.inputs.forEach { session.removeInput($0) }
+        session.outputs.forEach { session.removeOutput($0) }
+
+        guard let device = Self.videoDevices().first else {
+            session.commitConfiguration()
+            return .failure(.noDevice)
+        }
+        do {
+            let input = try AVCaptureDeviceInput(device: device)
+            guard session.canAddInput(input) else { throw Failure.cannotOpen("the input was refused") }
+            session.addInput(input)
+        } catch {
+            session.commitConfiguration()
+            return .failure(.cannotOpen("\(error)"))
+        }
+
+        let choice = Self.bestFormat(for: device)
+        if let choice { Self.apply(choice, to: device) }
+
+        videoOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_422YpCbCr8_yuvs,
+            kCVPixelBufferMetalCompatibilityKey as String: true,
+        ]
+        videoOutput.alwaysDiscardsLateVideoFrames = true
+        videoOutput.setSampleBufferDelegate(self, queue: queue)
+        if session.canAddOutput(videoOutput) { session.addOutput(videoOutput) }
+
+        var hasAudio = false
+        if allowAudio, let mic = Self.audioDevice(matching: device),
+           let audioInput = try? AVCaptureDeviceInput(device: mic),
+           session.canAddInput(audioInput) {
+            session.addInput(audioInput)
+            audioPreview.volume = 1.0
+            if session.canAddOutput(audioPreview) {
+                session.addOutput(audioPreview)
+                hasAudio = true
+            }
+        }
+
+        session.commitConfiguration()
+        if let choice { Self.apply(choice, to: device) }   // again: commit can reset it
+        session.startRunning()
+        if let choice { Self.apply(choice, to: device) }   // and once more after the card starts streaming
+        Self.dumpFormats(of: device, chosen: choice?.0)
+        let fps = choice?.1.maxFrameRate ?? 0
+
+        let dims = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+        return .success(Info(deviceName: device.localizedName, width: dims.width, height: dims.height,
+                             fps: fps, hasAudio: hasAudio))
+    }
+
+    static func videoDevices() -> [AVCaptureDevice] {
+        AVCaptureDevice.DiscoverySession(deviceTypes: [.external], mediaType: .video, position: .unspecified).devices
+    }
+
+    /// The card's own audio: same name or same model as the video device, never the Mac's microphone.
+    private static func audioDevice(matching video: AVCaptureDevice) -> AVCaptureDevice? {
+        let audio = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external],
+                                                     mediaType: .audio, position: .unspecified).devices
+        if let same = audio.first(where: { $0.localizedName == video.localizedName }) { return same }
+        if let model = audio.first(where: { $0.modelID == video.modelID && !video.modelID.isEmpty }) { return model }
+        let key = video.localizedName.lowercased()
+        return audio.first(where: {
+            let n = $0.localizedName.lowercased()
+            return n.contains(key) || key.contains(n) || n.contains("hdmi") || n.contains("capture")
+        })
+    }
+
+    /// Every format the card offers, written to ~/Projects/Tween/Diagnostics/formats.txt so we can see them.
+    static func dumpFormats(of device: AVCaptureDevice, chosen: AVCaptureDevice.Format?) {
+        func fourCC(_ v: FourCharCode) -> String {
+            let chars = [24, 16, 8, 0].map { Character(UnicodeScalar(UInt8((v >> $0) & 0xFF))) }
+            return String(chars)
+        }
+        var lines = ["Device: \(device.localizedName)  model: \(device.modelID)", ""]
+        for f in device.formats {
+            let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            let sub = fourCC(CMFormatDescriptionGetMediaSubType(f.formatDescription))
+            let rates = f.videoSupportedFrameRateRanges.map { String(format: "%.2f-%.2f", $0.minFrameRate, $0.maxFrameRate) }
+            lines.append("\(f == chosen ? "*" : " ") \(d.width)x\(d.height) \(sub) \(rates.joined(separator: ", "))")
+        }
+        lines.append("")
+        lines.append("Active: \(CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)) \(fourCC(CMFormatDescriptionGetMediaSubType(device.activeFormat.formatDescription))) min duration \(device.activeVideoMinFrameDuration.seconds)")
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Tween/Diagnostics")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("formats.txt"), atomically: true, encoding: .utf8)
+    }
+
+    /// Picks 1920×1080 at the highest frame rate, preferring uncompressed formats (no JPEG decoding).
+    static func bestFormat(for device: AVCaptureDevice) -> (AVCaptureDevice.Format, AVFrameRateRange)? {
+        func maxRate(_ f: AVCaptureDevice.Format) -> Double {
+            f.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
+        }
+        func isCompressed(_ f: AVCaptureDevice.Format) -> Bool {
+            let sub = CMFormatDescriptionGetMediaSubType(f.formatDescription)
+            return sub == kCMVideoCodecType_JPEG || sub == kCMVideoCodecType_JPEG_OpenDML || sub == kCMVideoCodecType_H264
+        }
+        let fullHD = device.formats.filter {
+            let d = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
+            return d.width == 1920 && d.height == 1080
+        }
+        let pool = fullHD.isEmpty ? device.formats : fullHD
+        let ranked = pool.sorted {
+            let r0 = maxRate($0), r1 = maxRate($1)
+            if abs(r0 - r1) > 0.5 { return r0 > r1 }
+            if isCompressed($0) != isCompressed($1) { return !isCompressed($0) }
+            // The card's own YUY2 first: anything else is a conversion macOS does on the CPU.
+            let y0 = CMFormatDescriptionGetMediaSubType($0.formatDescription) == kCVPixelFormatType_422YpCbCr8_yuvs
+            let y1 = CMFormatDescriptionGetMediaSubType($1.formatDescription) == kCVPixelFormatType_422YpCbCr8_yuvs
+            return y0 && !y1
+        }
+        guard let format = ranked.first,
+              let range = format.videoSupportedFrameRateRanges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) else { return nil }
+        return (format, range)
+    }
+
+    /// Locks the card to the chosen format and frame rate. Called after the session is configured,
+    /// because committing the configuration can put the device back on a default.
+    static func apply(_ choice: (AVCaptureDevice.Format, AVFrameRateRange), to device: AVCaptureDevice) {
+        guard (try? device.lockForConfiguration()) != nil else { return }
+        device.activeFormat = choice.0
+        device.activeVideoMinFrameDuration = choice.1.minFrameDuration
+        device.activeVideoMaxFrameDuration = choice.1.minFrameDuration
+        device.unlockForConfiguration()
+    }
+
+    // MARK: - Frames
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) {
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        var pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        if let clock = session.synchronizationClock {
+            pts = CMSyncConvertTime(pts, from: clock, to: CMClockGetHostTimeClock())
+        }
+        onFrame?(pixelBuffer, CMTimeGetSeconds(pts))
+    }
+}

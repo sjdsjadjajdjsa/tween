@@ -1,0 +1,339 @@
+import SwiftUI
+import AppKit
+
+/// The picture fills the window. Panels hide until the pointer comes near an edge:
+/// top = live stats, left = frame generation, right = sound, bottom = quick controls.
+struct ContentView: View {
+    @State private var model = TweenModel()
+    @State private var openEdge: Edge?
+    @State private var idleTask: Task<Void, Never>?
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black
+
+                if let renderer = model.rendererForView {
+                    MetalVideoView(renderer: renderer)
+                }
+
+                if model.state != .live {
+                    StatusCard(model: model)
+                }
+
+                VStack {
+                    if openEdge == .top || model.state != .live {
+                        StatsPill(model: model)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    Spacer()
+                }
+                .padding(.top, 14)
+
+                HStack {
+                    if openEdge == .leading {
+                        FrameGenPanel(model: model)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
+                    Spacer()
+                }
+                .padding(.leading, 14)
+
+                HStack {
+                    Spacer()
+                    if openEdge == .trailing {
+                        SoundPanel(model: model)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .padding(.trailing, 14)
+
+                VStack(spacing: 10) {
+                    Spacer()
+                    if let toast = model.toast {
+                        Text(toast)
+                            .font(.system(.callout, design: .rounded))
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                            .glassEffect(.regular, in: .capsule)
+                            .transition(.opacity)
+                    }
+                    if openEdge == .bottom {
+                        ControlBar(model: model)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .padding(.bottom, 14)
+            }
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point):
+                    pointerMoved(to: point, in: geo.size)
+                case .ended:
+                    openEdge = nil
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .animation(.spring(duration: 0.35, bounce: 0.15), value: openEdge)
+        .animation(.easeInOut(duration: 0.25), value: model.toast)
+        .frame(minWidth: 720, minHeight: 405)
+        .onAppear { model.start() }
+    }
+
+    /// Opens the panel for the edge the pointer is near, keeps it open while the pointer is on it,
+    /// and hides the pointer after a moment of stillness in the middle of the picture.
+    private func pointerMoved(to p: CGPoint, in size: CGSize) {
+        let reach: CGFloat = 64
+        var edge: Edge?
+        if let current = openEdge, isOnPanel(p, current, size) {
+            edge = current
+        } else if p.y < reach {
+            edge = .top
+        } else if p.y > size.height - reach {
+            edge = .bottom
+        } else if p.x < reach {
+            edge = .leading
+        } else if p.x > size.width - reach {
+            edge = .trailing
+        }
+        if edge != openEdge { openEdge = edge }
+
+        idleTask?.cancel()
+        idleTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled && openEdge == nil { NSCursor.setHiddenUntilMouseMoves(true) }
+        }
+    }
+
+    private func isOnPanel(_ p: CGPoint, _ edge: Edge, _ size: CGSize) -> Bool {
+        switch edge {
+        case .top: return p.y < 96
+        case .bottom: return p.y > size.height - 110
+        case .leading: return p.x < 360
+        case .trailing: return p.x > size.width - 340
+        }
+    }
+}
+
+// MARK: - Top: live stats
+
+private struct StatsPill: View {
+    let model: TweenModel
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("Tween").font(.system(.headline, design: .rounded).weight(.bold))
+            Divider().frame(height: 16)
+            HStack(spacing: 6) {
+                Circle().fill(dotColor).frame(width: 8, height: 8)
+                Text(model.state == .live ? model.deviceName : "Not connected")
+            }
+            if model.state == .live {
+                Divider().frame(height: 16)
+                Stat(label: "Signal", value: "\(model.resolution) · \(Int(model.signalHz.rounded())) Hz")
+                Stat(label: "Game", value: "\(Int(model.gameFPS.rounded())) fps")
+                Stat(label: "Mac delay", value: model.latencyMs > 0 ? String(format: "%.1f ms", model.latencyMs) : "—")
+                if !model.hasAudio {
+                    Label("No sound", systemImage: "speaker.slash").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .font(.system(.callout, design: .rounded))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
+        .glassEffect(.regular, in: .capsule)
+        .help("Signal: what the console sends. Game: new pictures per second. Mac delay: from the Mac receiving a frame to it being on screen.")
+    }
+
+    private var dotColor: Color {
+        switch model.state {
+        case .live: return .green
+        case .starting: return .yellow
+        case .failed: return .red
+        }
+    }
+}
+
+private struct Stat: View {
+    let label: String
+    let value: String
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(label).foregroundStyle(.secondary)
+            Text(value).monospacedDigit().fontWeight(.semibold)
+        }
+    }
+}
+
+// MARK: - Left: frame generation (comes alive in the next build)
+
+private struct FrameGenPanel: View {
+    let model: TweenModel
+    @State private var method = 0
+    @State private var target = 0
+
+    var body: some View {
+        PanelCard(title: "Frame Gen", systemImage: "sparkles") {
+            VStack(alignment: .leading, spacing: 14) {
+                LabeledRow("Method") {
+                    Picker("", selection: $method) {
+                        Text("Off").tag(0)
+                        Text("Apple ML").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                LabeledRow("Target") {
+                    Picker("", selection: $target) {
+                        Text("60").tag(0)
+                        Text("120").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                Text("Coming in the next build.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .disabled(true)
+        }
+        .frame(width: 300)
+    }
+}
+
+// MARK: - Right: sound
+
+private struct SoundPanel: View {
+    @Bindable var model: TweenModel
+
+    var body: some View {
+        PanelCard(title: "Sound", systemImage: "speaker.wave.2.fill") {
+            VStack(alignment: .leading, spacing: 14) {
+                if model.hasAudio {
+                    HStack(spacing: 10) {
+                        Button {
+                            model.muted.toggle()
+                        } label: {
+                            Image(systemName: model.muted ? "speaker.slash.fill" : "speaker.fill")
+                                .frame(width: 18)
+                        }
+                        .buttonStyle(.plain)
+                        Slider(value: $model.volume, in: 0...1)
+                            .disabled(model.muted)
+                        Text("\(Int((model.volume * 100).rounded()))")
+                            .monospacedDigit()
+                            .frame(width: 30, alignment: .trailing)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("From \(model.deviceName)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("No sound is coming from the capture card. Check the microphone permission for Tween in System Settings → Privacy & Security.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(width: 280)
+    }
+}
+
+// MARK: - Bottom: quick controls
+
+private struct ControlBar: View {
+    let model: TweenModel
+
+    var body: some View {
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                ControlButton("Screenshot", systemImage: "camera") { model.takeScreenshot() }
+                ControlButton("Reconnect", systemImage: "arrow.clockwise") { model.reconnect() }
+                ControlButton("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") {
+                    NSApp.keyWindow?.toggleFullScreen(nil)
+                }
+                .keyboardShortcut("f", modifiers: [.command, .control])
+            }
+        }
+    }
+}
+
+private struct ControlButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+
+    init(_ title: String, systemImage: String, action: @escaping () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .padding(.horizontal, 4)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .help(title)
+    }
+}
+
+// MARK: - Shared pieces
+
+private struct PanelCard<Content: View>: View {
+    let title: String
+    let systemImage: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label(title, systemImage: systemImage)
+                .font(.system(.title3, design: .rounded).weight(.semibold))
+            content
+        }
+        .padding(20)
+        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+    }
+}
+
+private struct LabeledRow<Content: View>: View {
+    let label: String
+    @ViewBuilder let content: Content
+
+    init(_ label: String, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            content
+        }
+    }
+}
+
+private struct StatusCard: View {
+    let model: TweenModel
+    var body: some View {
+        VStack(spacing: 14) {
+            if model.state == .starting {
+                ProgressView().controlSize(.large)
+            } else {
+                Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(.yellow)
+            }
+            Text(model.message)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
+            if model.state == .failed {
+                Button("Reconnect") { model.reconnect() }
+                    .buttonStyle(.glassProminent)
+            }
+        }
+        .padding(28)
+        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+    }
+}
