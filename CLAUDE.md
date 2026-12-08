@@ -48,8 +48,10 @@ Swift 5 mode · SwiftUI (Liquid Glass: `.glassEffect`, `.buttonStyle(.glass)`) �
 |---|---|---|---|
 | YUY2, windowed | ~33.6 ms | ~24 ms | ~9.6 ms |
 | **NV12, windowed** | **~25 ms** | **~15 ms** | ~10 ms |
+| NV12, fullscreen, Instant off | 24–40 ms | 14–30 ms (swings) | ~10.2 ms |
+| **NV12, fullscreen, Instant on** | **~21–37 ms** | 14–30 ms (swings) | **~3.4 ms** |
 
-Not yet measured: fullscreen, and Instant on. The stats are labeled honestly ("Mac delay"); the card's own internal delay isn't visible to software. Don't make numbers look better than they are.
+Test drive 2026-12-08: Instant cuts display delay ~10.2 → ~3.4 ms with no dropped frames (shown ~60). Game FPS reads 30 correctly while driving (the earlier 0 was a still screen). **Capture delay is a sawtooth**: it jumps to ~30 ms then falls ~1 ms every 6 s to ~14 ms, repeating every ~84 s. Likely card-clock vs host-clock drift in `CMSyncConvertTime` (CaptureEngine.swift ~line 197) plus resync, not real lag; the earlier "~15 ms" was probably a low point. Fix the measurement before trusting capture numbers. The stats are labeled honestly ("Mac delay"); the card's own internal delay isn't visible to software. Don't make numbers look better than they are.
 
 ## UI (CJ likes it; keep the feel)
 
@@ -70,7 +72,6 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 
 - **Signing: fixed (2026-12-08).** Automatic signing with CJ's Personal Team `JP67K4Q5G4`; camera/mic popups no longer return on relaunch. CJ clicked **Allow** (not Always Allow) on the Keychain popups for `codesign`, so builds may ask for the Mac login password again; tell CJ to click **Always Allow** next time.
 - **`xcode-select` points at Command Line Tools**, so plain `xcodebuild` fails. Prefix builds with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until CJ runs `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
-- **Game FPS read 0** in the first NV12 log lines. Possibly just a still screen while CJ was clicking popups. Verify while he's driving; if it stays 0, check the NV12 branch of `DuplicateDetector`.
 - The built app lives in DerivedData (`~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app`); CJ can't easily find it to reopen. Open it for CJ with `open`, or offer an Applications copy / Dock shortcut.
 
 ## Next steps, in order
