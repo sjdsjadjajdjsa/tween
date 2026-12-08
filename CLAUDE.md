@@ -68,22 +68,22 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 
 ## Known issues / to check
 
-- **Permission popups on every build**: builds are ad-hoc signed (`CODE_SIGN_IDENTITY = "-"`), so macOS treats each build as a new app. **Fix next:** CJ adds his Apple ID in Xcode → Settings → Accounts; then switch to `CODE_SIGN_STYLE = Automatic` with his Personal Team `DEVELOPMENT_TEAM` (read the team ID from Xcode or `security find-identity -v -p codesigning`).
+- **Signing: fixed (2026-12-08).** Automatic signing with CJ's Personal Team `JP67K4Q5G4`; camera/mic popups no longer return on relaunch. CJ clicked **Allow** (not Always Allow) on the Keychain popups for `codesign`, so builds may ask for the Mac login password again; tell CJ to click **Always Allow** next time.
+- **`xcode-select` points at Command Line Tools**, so plain `xcodebuild` fails. Prefix builds with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until CJ runs `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
 - **Game FPS read 0** in the first NV12 log lines. Possibly just a still screen while CJ was clicking popups. Verify while he's driving; if it stays 0, check the NV12 branch of `DuplicateDetector`.
-- The local `~/Projects/Tween` folder isn't a git checkout yet. Make it one (`git init`, add remote `origin`, fetch, `git reset --mixed origin/main`) before committing from the Mac. The `.github/` banner lives only on GitHub so far.
+- The built app lives in DerivedData (`~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app`); CJ can't easily find it to reopen. Open it for CJ with `open`, or offer an Applications copy / Dock shortcut.
 
 ## Next steps, in order
 
-1. **Signing with CJ's Apple ID**, so the popups stop.
-2. **Test session:** CJ plays fullscreen; compare Instant off/on in `live.log`. Look for more capture-side savings (e.g. 1080p50 vs 60, smaller USB buffers if AVFoundation exposes any).
-3. **Loading screen:** dark galaxy sky, **flowing liquid** (not chrome) that drifts, melts together and forms the Tween mark, then melts open into the picture. Same look as the GitHub banner (`.github/assets/banner.svg`: violet / ice blue / pink, glossy, slow colour shimmer). Build it with a Metal shader (metaballs + lighting). It should cover real work (capture start, ML model warm-up) and never last longer than that, about 2–3 s.
-4. **Frame generation, "Neural":** `VTFrameProcessor` with `VTLowLatencyFrameInterpolationConfiguration` (macOS 26). Notes: interpolation + 2× upscaling can only add **one** in-between frame, so 120 from 30 means interpolation only; **start the session off the main thread** (the ML model load can take longer than a frame). Use DuplicateDetector to fill only real gaps (**Auto Pace**: 30 → 60, 60 → 120, uneven games handled).
-5. Later and experimental, each one tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp), **Lookahead** (frame extrapolation for lower delay), direct USB capture that bypasses AVFoundation.
+1. **Test session:** CJ plays fullscreen; compare Instant off/on in `live.log`. Look for more capture-side savings (e.g. 1080p50 vs 60, smaller USB buffers if AVFoundation exposes any).
+2. **Loading screen:** dark galaxy sky, **flowing liquid** (not chrome) that drifts, melts together and forms the Tween mark, then melts open into the picture. Same look as the GitHub banner (`.github/assets/banner.svg`: violet / ice blue / pink, glossy, slow colour shimmer). Build it with a Metal shader (metaballs + lighting). It should cover real work (capture start, ML model warm-up) and never last longer than that, about 2–3 s.
+3. **Frame generation, "Neural":** `VTFrameProcessor` with `VTLowLatencyFrameInterpolationConfiguration` (macOS 26). Notes: interpolation + 2× upscaling can only add **one** in-between frame, so 120 from 30 means interpolation only; **start the session off the main thread** (the ML model load can take longer than a frame). Use DuplicateDetector to fill only real gaps (**Auto Pace**: 30 → 60, 60 → 120, uneven games handled).
+4. Later and experimental, each one tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp), **Lookahead** (frame extrapolation for lower delay), direct USB capture that bypasses AVFoundation.
 
 Names are Tween's own (Neural, Flow, Lookahead, Auto Pace, Instant). Don't reuse PushFPS/Veyra names.
 
 ## Working rules
 
-- Build with `xcodebuild -project Tween.xcodeproj -scheme Tween -configuration Release build`, run the built app, and read `Diagnostics/` to check results. Tell CJ when he needs to close PushFPS or press anything.
+- Build with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -allowProvisioningUpdates -project Tween.xcodeproj -scheme Tween -configuration Release build`, run the built app, and read `Diagnostics/` to check results. Tell CJ when he needs to close PushFPS or press anything.
 - Commit in small, named steps and push to `main` when a step works.
 - README stays polished: update the feature table when something ships.
