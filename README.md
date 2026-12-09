@@ -8,6 +8,7 @@
   <img alt="Swift" src="https://img.shields.io/badge/Swift-SwiftUI%20%2B%20Metal-F05138?style=flat-square&logo=swift&logoColor=white">
   <img alt="Status" src="https://img.shields.io/badge/status-early%20development-6b7280?style=flat-square">
 </p>
+<p align="center"><b>Console frame generation, done natively on the Mac.</b></p>
 
 **Tween** puts your console on your Mac through a capture card, with as little delay as the hardware allows, and generates the frames a 30 FPS game leaves out. It is built for Apple Silicon from the ground up: the picture never leaves the GPU's shared memory, frame generation runs on Apple's own interpolation model, and the interface is pure Liquid Glass.
 
@@ -22,9 +23,13 @@
 </p>
 <p align="center"><sub>The launch animation · Frame generation in one panel · The honest delay meter, live</sub></p>
 
-## Why another one?
+## Why Tween
 
-Capture-card frame generation took off with Windows apps. On the Mac they run as ports, with motion tracking on the CPU and little else. Tween starts from what a Mac is good at:
+Capture-card frame generation took off with Windows apps, and every project we could find is still a Windows app — at best with a port for macOS, motion tracking on the CPU, and numbers that don't say what they measure. Tween is the other way round: written for the Mac, for the whole path from the card to the screen.
+
+- **As far as we can tell, it's the only one built for macOS.** Swift, Metal and Apple's own model: no port, no compatibility layer, no Windows app in a VM, nothing to install beside it.
+- **Delays, not adjectives.** 1080p60 arrives at the Mac and is on screen **~3.4 ms** later. **Neural** fills the gaps in a 30 FPS game for **~35–39 ms** — the model's real cost, measured every frame. **Lookahead** predicts instead and lands at **~5 ms**.
+- **It gets better with the hardware.** The generated frame comes from Apple's low-latency interpolation model on the Neural Engine, not from a CPU fallback three generations behind.
 
 - **Zero-copy pipeline.** Frames go from the capture card to the screen, and through frame generation, in the same memory. No copies, no format conversions.
 - **NV12 straight from the card.** 25% less data over USB than YUY2, turned into RGB on the GPU.

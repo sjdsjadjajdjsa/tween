@@ -213,6 +213,7 @@ final class Renderer: NSObject {
                 self.mailboxLock.unlock()
                 if let frame {
                     autoreleasepool { self.show(frame) }
+                    self.flushTexturesNowAndThen()
                 }
             }
         }
@@ -236,6 +237,18 @@ final class Renderer: NSObject {
     /// the previous real frame and this one, then shows this one half a game-frame later, so the
     /// frames come out evenly spaced. Gaps that are too short (unless doubling) or too long (a pause,
     /// a menu, a dropped signal) are left alone.
+    private var draws = 0
+
+    /// The texture cache keeps a texture and its buffer per source frame. With a card that hands out a
+    /// fresh buffer every frame instead of recycling a small pool, that grows with the session: measured
+    /// at ~2 MB a minute. Flushing every couple of seconds keeps it flat, and re-making two textures
+    /// costs less than the growth did.
+    private func flushTexturesNowAndThen() {
+        draws &+= 1
+        guard draws % 120 == 0, let cache = textureCache else { return }
+        CVMetalTextureCacheFlush(cache, 0)
+    }
+
     private func show(_ frame: Frame) {
         let showBegan = CACurrentMediaTime()
         let recorder = self.recorder
