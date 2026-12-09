@@ -208,7 +208,7 @@ private struct StatsPill: View {
         .font(.system(.callout, design: .rounded))
         .padding(.horizontal, 18)
         .padding(.vertical, 11)
-        .tweenPanel(in: .capsule)
+        .tweenPanel(in: .capsule, interactive: true)
         .contentShape(.capsule)
         .onTapGesture { onOpen() }
         .help("Signal: what the console sends. Game: new pictures per second. Mac delay: from the Mac receiving a frame to it being on screen. Click for the delay graph.")
@@ -360,9 +360,14 @@ private struct SoundPanel: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if !model.outputDevice.isEmpty {
+                        // Device names run long (TANCHJIM-SPACE PRO AT); keep the panel's width stable and
+                        // put the full name in a tooltip instead of letting the line push the layout.
                         Text("Playing through \(model.outputDevice)")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(model.outputDevice)
                     }
                 } else {
                     Text("No sound is coming from the capture card. Check the microphone permission for Tween in System Settings → Privacy & Security.")
@@ -456,7 +461,7 @@ private struct PanelCard<Content: View>: View {
         }
         .padding(20)
         .frame(width: Self.width, alignment: .leading)
-        .tweenPanel(in: .rect(cornerRadius: 26))
+        .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
     }
 }
 
@@ -515,6 +520,6 @@ private struct StatusCard: View {
             }
         }
         .padding(28)
-        .tweenPanel(in: .rect(cornerRadius: 24))
+        .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
     }
 }

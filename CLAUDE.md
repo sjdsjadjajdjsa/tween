@@ -179,6 +179,13 @@ CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` 
 
 The multi-frame rewrite moved the camera-motion estimate *inside* the generation loop. `lastGapFast` (a fast turn skips a generated frame) is set from that estimate, so once it latched true the loop was skipped, the estimate never ran again, and **frame generation stayed off for the rest of the session** - seen in the log as `gen=0` for 29 of 40 samples after a fast turn. Fixed by measuring every gap, before deciding, and assigning `lastGapFast = tooFast` unconditionally each gap. The estimator is 0.45 ms on the render thread now instead of running in parallel with the model; that is the price of the invariant.
 
+## Glass polish, and a window trick that had to be undone (2026-12-08)
+
+- **Do not fake a transparent window.** Making the Settings window `isOpaque = false` with a clear background did not produce Liquid Glass - it produced a see-through panel with nothing refracting, and it broke dragging and placement. Reverted: Settings is an ordinary titled, draggable window with one `.tweenPanel` inside it over a soft vertical gradient (`SettingsBackdrop`). That is where Liquid Glass belongs; a window with no background layer behind it has nothing to blur.
+- Glass surfaces now use `.interactive()` where they respond to the pointer (the stats pill opens the diagnostics card), which is Apple's own specular pointer response.
+- All panels use one corner radius, 26, `style: .continuous` (the macOS squircle) - earlier there were 24 and 26 and two corner styles.
+- The Sound panel's device line is truncated in the middle with the full name in a tooltip, so a long DAC name can't push the panel's layout.
+
 ## UI additions (2026-12-08, after the target work)
 
 - **Sound panel** names the Mac output device (`AudioRoute.swift`, CoreAudio default-output name, refreshed every second, also logged as `out=` in live.log). Tonight's audio confusion was the sound going to the TUNDA/TANCHJIM USB DAC - now the panel says so.

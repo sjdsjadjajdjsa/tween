@@ -125,10 +125,8 @@ struct SettingsView: View {
         .frame(width: 470)
         .fixedSize(horizontal: false, vertical: true)
         .tweenPanel(in: .rect(cornerRadius: 26))
-        .padding(.horizontal, 12)
-        .padding(.top, 30)      // room for the window's close button, since the title bar is hidden
-        .padding(.bottom, 12)
-        .background(GlassWindow())
+        .padding(14)
+        .background(SettingsBackdrop())
     }
 
     private func section<C: View>(_ title: String, _ symbol: String, @ViewBuilder content: () -> C) -> some View {
@@ -153,8 +151,8 @@ struct SettingsView: View {
 extension View {
     /// Liquid Glass, or a solid card, in the given shape. A tint darkens the glass for big cards
     /// that sit over bright picture.
-    func tweenPanel<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
-        modifier(TweenPanel(shape: shape, tint: tint))
+    func tweenPanel<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+        modifier(TweenPanel(shape: shape, tint: tint, interactive: interactive))
     }
 
     /// Glass buttons, or ordinary bordered ones for the solid look.
@@ -165,6 +163,7 @@ private struct TweenPanel<S: Shape>: ViewModifier {
     @AppStorage(SettingKey.panelStyle) private var style = PanelStyle.glass.rawValue
     let shape: S
     var tint: Color?
+    var interactive = false
 
     func body(content: Content) -> some View {
         if style == PanelStyle.solid.rawValue {
@@ -172,10 +171,15 @@ private struct TweenPanel<S: Shape>: ViewModifier {
                 .background(Color(nsColor: .windowBackgroundColor), in: shape)
                 .overlay(shape.stroke(Color(nsColor: .separatorColor), lineWidth: 1))
                 .shadow(color: .black.opacity(0.25), radius: 14, y: 4)
-        } else if let tint {
-            content.glassEffect(.regular.tint(tint), in: shape)
         } else {
-            content.glassEffect(.regular, in: shape)
+            // .interactive() is Liquid Glass's own pointer response: the specular highlight and slight
+            // scale that make a surface feel like glass instead of a blur. Only on surfaces you can act on.
+            let glass: Glass = interactive ? .regular.interactive() : .regular
+            if let tint {
+                content.glassEffect(glass.tint(tint), in: shape)
+            } else {
+                content.glassEffect(glass, in: shape)
+            }
         }
     }
 }
@@ -204,20 +208,18 @@ extension Date {
     }
 }
 
-/// Makes the Settings window transparent so the panel's glass shows the desktop, like the panels over the
-/// picture do. Without this the window paints its own opaque background behind the glass and it reads flat.
-private struct GlassWindow: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async {
-            guard let window = view.window else { return }
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-        }
-        return view
-    }
+/// A quiet vertical gradient behind the glass panel. The window itself stays a normal, opaque, draggable
+/// window: clearing its background to fake a transparent window is what made it un-draggable and made the
+/// panel look like a hole in the screen rather than glass.
+private struct SettingsBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
 
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    var body: some View {
+        LinearGradient(
+            colors: scheme == .dark
+                ? [Color(white: 0.13), Color(white: 0.07)]
+                : [Color(white: 0.98), Color(white: 0.92)],
+            startPoint: .top, endPoint: .bottom
+        )
+    }
 }
