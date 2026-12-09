@@ -42,7 +42,7 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 | **Neural frame generation** | Apple's low-latency interpolation model on the **Neural Engine**: a new frame between every two of the console's. Zero copies — the card's NV12 picture goes straight to the GPU. |
 | **Lookahead** *(experimental)* | Shows the real frame the moment it arrives and predicts the gap with Vision optical flow + a Metal warp. ~5 ms, at the cost of smearing on HUD and fast-moving characters. |
 | **Target: 60 / 90 beta** | *60* smooths 30 FPS games; *90 beta* fills what fits inside each gap (measured ~75 fps, +4 ms). Best effort by design — the pill shows what you actually got. |
-| **Motion guard** | Thin details glitch in fast camera turns; the guard drops the generated frame there and shows the real one immediately. Off / Gentle / Strong, no added delay. |
+| **Motion guard** | Thin details glitch when something moves on its own — a head turning, a limb swinging — even if the camera is calm. The guard measures **both** the camera's slide and the share of the frame moving locally, drops the generated frame where it matters and shows the real one immediately. Off / Gentle / Strong, no added delay. |
 | **Instant** | Shows each frame the moment it is ready instead of waiting for the display's refresh. Lowest delay; a thin tear line can appear in fast motion. |
 | **Picture** | Sharpen, saturation, vibrance, contrast and warmth, all inside the draw that already happens. No extra pass, no extra frame. |
 | **Record Compare** | Records a split-screen clip: the last real frame beside the frame Tween generated, at the same moment, with the card's sound. |

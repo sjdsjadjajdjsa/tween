@@ -200,6 +200,12 @@ The front page was 317 lines. It is now ~128, with the long material moved to `d
 
 `scripts`-free: the clip is pulled from `Movies/Tween`, and `/tmp/pick.swift`-style sampling picks the **frame whose two halves differ most** (mean absolute difference between left and right on a 192×108 grid) instead of a guessed timestamp - a still with no motion shows nothing. The chosen frame (27.5 s clip, best at 20.5 s, difference 8.2) is `.github/assets/compare.png` and leads the Screenshots section. Clips stay out of the repo (129 MB); only the still is committed.
 
+## Motion guard: local motion, measured (2026-12-09)
+
+The guard only knew the camera's global slide and leftover error, so a character turning its head - a few cells moving hard while the camera stays put - never fired it, and the generated frame glitched on the head. `MotionEstimator` now does a second pass at the winning shift and reports `localShare`: the share of grid cells that still differ by more than 20/255. The guard fires when that passes a limit (Gentle 8 %, Strong 5 %), and `live.log` carries `loc=` (per cent).
+
+First play session with it: `loc` p50 0 %, p90 2.3 %, p99 18.9 %; the guard skipped frames in only 7 of 90 samples (max 11 per second). CJ: "normal play perfect, spins so good, pretty much perfect - barely noticeable shake". So the local rule is conservative by design: it fires in the extreme moments and leaves ordinary play alone. If the residual shake ever bothers him, the next step is comparing Gentle with Strong rather than lowering both.
+
 ## Colour grading and the quality setting that did not ship (2026-12-09)
 
 - **Picture panel** (right edge, under Sound): Saturation 0-200 %, Vibrance / Contrast / Warmth -100…+100, neutral by default, Reset. All of it is a `ColourParams` uniform applied in `tween_fragment_nv12`, `tween_fragment_warp` and the RGB fallback, in the draw that already happens - no extra pass, no delay. Neutral values keep the picture bit-identical, so it cannot regress anyone who leaves it alone.
