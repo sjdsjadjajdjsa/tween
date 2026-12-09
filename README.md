@@ -17,6 +17,8 @@
 </p>
 <p align="center"><sub><b>Record Compare</b> · left: the last real frame · right: the frame Tween generated between it and the next</sub></p>
 
+<p align="center">▶ <b><a href="https://github.com/sjdsjadjajdjsa/tween/releases/download/v0.2.0/tween-compare.mp4">Watch the 12-second clip</a></b> (720p, 60 fps) — a still cannot show frame generation; the motion can.</p>
+
 ## The numbers
 
 | | Mac delay (frame reaches the Mac → on screen) |
