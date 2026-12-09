@@ -51,6 +51,8 @@ Swift 5 mode · SwiftUI (Liquid Glass: `.glassEffect`, `.buttonStyle(.glass)`) �
 | Fullscreen, vsync | ~10.2 ms |
 | Windowed, Instant on | ~4.8 ms |
 | **Fullscreen, Instant on** | **~3.4 ms** (no dropped frames) |
+| Windowed, Instant on, Neural | ~35 ms (36–39 typical) |
+| Fullscreen, Instant on, Neural | **~39 ms** (63 before the queue fix) |
 
 **The card's timestamps aren't real capture times** (per-frame trace, 2026-12-08): they tick at exactly 1/60 s from an anchor, while frames really arrive ~200 ppm faster and skip one slot (a 35 ms gap) every ~90 s. So "card stamp → arrival" was a sawtooth between ~12 and ~33 ms that measured nothing; the old "capture ~15/24 ms" figures were points on it. Since then **Mac delay starts at arrival** and the pill shows only that (tooltip says the card's own delay is invisible to software). `live.log` keeps the old gap as `stamp=` for diagnostics only.
 
@@ -79,11 +81,31 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 
 ## Frame generation: Neural (shipped 2026-12-08; CJ: "feels and looks great")
 
-`NeuralInterpolator.swift`: `VTLowLatencyFrameInterpolationConfiguration` (1920×1080, 1 interpolated frame, phase 0.5). Probe on this Mac: supported, **420v only** (= card format, zero copies), max 1920×1080, **startSession ~1.6 s** cold (61 ms when cached), **~6.5 ms per mid frame**. Loaded in the background at launch when Neural is on (during the intro).
+`NeuralInterpolator.swift`: `VTLowLatencyFrameInterpolationConfiguration` (1920×1080, 1 interpolated frame, phase 0.5). Probe on this Mac: supported, **420v only** (= card format, zero copies), max 1920×1080, **startSession ~1.6 s** cold (61 ms when cached). Loaded in the background at launch when Neural is on (during the intro).
 - Renderer (`show(_:)`): with frame gen on, repeats arriving <50 ms after a new frame are skipped; on a new frame R after real P (gap 10–70 ms, and >25 ms unless "Double"), make mid(P,R), show it, sleep gap/2, show R. Still screens pass repeats through.
 - Settings (UserDefaults): `frameGenMethod` off/neural (default **off**), `frameGenTarget` sixty/double. Panel: Method Off/Neural, "Smooth to" 60 fps/Double; pill shows **Shown** fps when generating.
 - **DuplicateDetector threshold is now 0.05** (was 0.6): `Diagnostics/dupdiff.txt` over 28,800 frames: card repeats are 0.00–0.02, real frames ≥0.05 (thousands in 0.05–0.2 that 0.6 missed).
 - `live.log` adds `gen=` and `framegen=`.
+
+## Neural delay: where it goes (measured 2026-12-08, fixed)
+
+Tween with Neural on was 34–38 ms windowed and **63 ms fullscreen**. A per-gap trace (`Diagnostics/gen.csv`, new) plus a bare probe (no capture, no drawing) split it up:
+
+| Part | ms | Notes |
+|---|---|---|
+| Neural mid frame | **15–16** | one call per 30 fps gap. Back-to-back calls run at ~7 ms, which is *throughput*: the old "6.5 ms" figure was throughput, not latency. Every config has the same ~16 ms base. |
+| Even-pacing hold | 16.7 | half a 30 fps gap: the mid is displayed for the part of the gap it represents |
+| Commit → on screen | 4–4.8 | Instant; exists without Neural too (that is most of the 3.4–4.8 ms off-mode figure) |
+| Sleep overshoot | ~0.8 | `usleep` granularity |
+| Queue (was 10–22) | **~1** | see below |
+
+**The bug that cost the most:** the render thread's work per gap (mid + hold ≈ 33.4 ms) was almost exactly the 33.3 ms gap, so it had *zero* slack. Any hiccup left the thread a millisecond behind and the backlog never drained: it random-walked up to 22 ms (p50 9.2, p90 21.8 over a 133 s take), added to every frame after it. Fullscreen made it worse (63 ms).
+
+**Fix:** when a frame has already waited, the pacing hold gives up to 4 ms back (floor: a quarter gap), so the queue drains within a few frames. Fullscreen 63 → **39 ms**; queue now p50 0.5 ms, p90 2.5.
+
+**Phase experiments (rejected):** the API offers only phase 0.5 at `numberOfInterpolatedFrames: 1`; 0.25/0.5/0.75 need 2. One 0.75 frame costs **27–28 ms** (n=2), three phases cost 37 ms, and every extra phase adds ~10 ms. So there is no cheaper variant; a "Snappy" mode (phase 0.75, real frame ~8 ms sooner) lost 6 ms to the model and was removed.
+
+**Honest floor:** 16 model + 16.7 hold + 4.5 present ≈ **37 ms** fullscreen, measured 39. The 23 ms in the old notes counted the model as 6.5 ms and forgot present latency. Going lower needs **Lookahead** (extrapolation): interpolation always has to wait for the next real frame.
 
 ## Motion guard (2026-12-08)
 
@@ -104,19 +126,20 @@ Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagn
 ## Diagnostics
 
 - `~/Projects/Tween/Diagnostics/formats.txt`: every format the card offers, the chosen one (`*`), the active format, and whether the Game Mode keys are in the built app.
-- `~/Projects/Tween/Diagnostics/live.log`: one line every 2 s: signal, game, shown, delay (arrival → screen), stamp (diagnostic only), instant, fullscreen. Use it to watch a play session without interrupting CJ.
+- `~/Projects/Tween/Diagnostics/live.log`: one line every 2 s: signal, game, shown, delay (arrival → screen), stamp (diagnostic only), instant, fullscreen, drawable size, and with Neural on the per-gap averages: `mid` (Neural call), `pool`/`proc` (getting a buffer vs the model), `q` (arrival → render thread starts), `idle`, `est` (motion guard wait), `slp` (pacing sleep), `nd` (blocked for a drawable), `pres` (commit → screen), `busy` (whole render pass), `tot` (arrival → screen, real frame). Use it to watch a play session without interrupting CJ.
+- `~/Projects/Tween/Diagnostics/gen.csv`: the same figures per generated gap, last ~2 min, rewritten every 2 s by the stats timer (nothing is written on the render thread). This is how the delay budget was found, and how to check any future pacing change.
 - `Diagnostics/` is git-ignored.
 
 ## Known issues / to check
 
-- **Game FPS may miss slow cinematic pans**: the DuplicateDetector threshold (mean |ΔY| > 0.6 on a 96×54 grid) was a guess. Test it before frame gen relies on it.
+- **Game FPS may miss slow cinematic pans**: the DuplicateDetector threshold is 0.05 (mean |ΔY| on a 96×54 grid), set from `dupdiff.txt`; still worth watching for slow pans.
 - **Signing: fixed (2026-12-08).** Automatic signing with CJ's Personal Team `JP67K4Q5G4`; camera/mic popups no longer return on relaunch. CJ clicked **Allow** (not Always Allow) on the Keychain popups for `codesign`, so builds may ask for the Mac login password again; tell CJ to click **Always Allow** next time.
 - **`xcode-select` points at Command Line Tools**, so plain `xcodebuild` fails. Prefix builds with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until CJ runs `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
 - The built app lives in DerivedData (`~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app`); CJ can't easily find it to reopen. Open it for CJ with `open`, or offer an Applications copy / Dock shortcut.
 
 ## Next steps, in order (as of 2026-12-08, end of session)
 
-1. **Neural delay (top priority).** Mac delay with Neural on is **~51 ms** (test session; earlier ~38–41) vs ~4 ms off; theory says ~23 ms (6.5 ms model + half a 33 ms gap + display). Find the missing ~25 ms. First add timing to `live.log`: real `midpoint()` time on card buffers (the 6.5 ms was measured on synthetic buffers in a probe), `usleep` overshoot, time blocked in `layer.nextDrawable()` (two presents per gap with `maximumDrawableCount = 2`), and mailbox wait. Then fix and re-measure with CJ playing RDR2/GTA.
+1. **Neural delay — done (2026-12-08).** Found and fixed the queue drift: fullscreen 63 → 39 ms, windowed ~35 ms. The rest is the model's 16 ms latency + 16.7 ms half gap + 4.5 ms present (see "Neural delay: where it goes"). Nothing more to win without **Lookahead** (extrapolation), the only route to a real-frame delay near Instant.
 2. **CPU use.** Tween uses ~39% of one core and ~262 MB with Neural + guard on. Measure a Neural-off baseline, then trim (likely suspects: per-frame grids, SwiftUI stats timer at 4 Hz, semaphores and sleeps). CJ wants Tween to cost the Mac next to nothing.
 3. Later and experimental, each tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp; may handle thin details better than Neural), **Lookahead** (frame extrapolation for lower delay), audio in Record Compare, direct USB capture.
 

@@ -1,6 +1,7 @@
 import VideoToolbox
 import CoreVideo
 import CoreMedia
+import QuartzCore
 
 /// Neural frame generation: Apple's low-latency frame interpolation model (VideoToolbox, macOS 26),
 /// running on the Neural Engine / GPU. Given two real frames it makes the one halfway between them.
@@ -56,17 +57,26 @@ final class NeuralInterpolator {
 
     var isReady: Bool { lock.lock(); defer { lock.unlock() }; return state == .ready }
 
+    /// How the last call split its time (ms): getting a destination buffer, and the model itself.
+    /// Diagnostics only, written by the render thread.
+    private(set) var lastPoolMs = 0.0
+    private(set) var lastProcessMs = 0.0
+
     /// The frame halfway between `previous` and `current`, or nil if it couldn't be made.
     /// Blocks the calling thread (the render thread) until it's done, ~6.5 ms.
     func midpoint(previous: CVPixelBuffer, previousTime: CFTimeInterval,
                   current: CVPixelBuffer, currentTime: CFTimeInterval) -> CVPixelBuffer? {
+        lastPoolMs = 0; lastProcessMs = 0
         guard isReady, let pool,
               CVPixelBufferGetWidth(current) == width, CVPixelBufferGetHeight(current) == height,
               CVPixelBufferGetWidth(previous) == width, CVPixelBufferGetHeight(previous) == height
         else { return nil }
 
         var out: CVPixelBuffer?
-        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let out else { return nil }
+        let poolBegan = CACurrentMediaTime()
+        let got = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
+        lastPoolMs = (CACurrentMediaTime() - poolBegan) * 1000
+        guard got == kCVReturnSuccess, let out else { return nil }
 
         func time(_ t: CFTimeInterval) -> CMTime { CMTime(seconds: t, preferredTimescale: 1_000_000) }
         guard let prev = VTFrameProcessorFrame(buffer: previous, presentationTimeStamp: time(previousTime)),
@@ -78,12 +88,15 @@ final class NeuralInterpolator {
 
         let finished = DispatchSemaphore(value: 0)
         var ok = false
+        let processBegan = CACurrentMediaTime()
         processor.process(parameters: params) { _, error in
             ok = error == nil
             finished.signal()
         }
         // Never stall the picture on a hiccup: give up after 30 ms and show the real frame instead.
-        guard finished.wait(timeout: .now() + .milliseconds(30)) == .success, ok else { return nil }
+        let waited = finished.wait(timeout: .now() + .milliseconds(30)) == .success
+        lastProcessMs = (CACurrentMediaTime() - processBegan) * 1000
+        guard waited, ok else { return nil }
         return out
     }
 

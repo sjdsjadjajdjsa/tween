@@ -35,7 +35,7 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 | Live stats: signal, real game FPS, shown FPS, Mac delay | ✅ |
 | Screenshots to Pictures/Tween | ✅ |
 | **Motion guard** (Off / Gentle / Strong): skips the generated frame in very fast camera turns, no added delay | ✅ |
-| Lower delay with Neural on | 🔜 next |
+| Neural delay measured and trimmed (full screen 63 → 39 ms) | ✅ |
 | **Flow**: fast GPU frame generation | 🧪 planned |
 | **Lookahead**: experimental frame extrapolation for lower delay | 🧪 planned |
 
@@ -43,7 +43,7 @@ Every experimental feature is tested against *off* and only ships if it looks or
 
 ### About delay
 
-Frame generation has to wait for the next real frame before it can make the one in between, so turning **Neural** on adds delay. In theory that's about 23 ms for a 30 FPS game; right now Tween measures about 45 ms more with Neural on, and closing that gap is the next job. Neural is off by default, and the stats always show the real cost. **Instant** and **Lookahead** exist to win that time back.
+Frame generation has to wait for the next real frame before it can make the one in between, so turning **Neural** on adds delay. Measured at 1080p, full screen with Instant on: **~39 ms** with Neural against ~3.4 ms without. That splits into ~16 ms for the model, ~17 ms of holding the real frame back so both are spaced evenly, and ~4 ms from the frame reaching the screen. That is the floor for interpolation; **Lookahead** (extrapolation, planned) is the only way lower. Neural is off by default, and the stats always show the real cost.
 
 ## Requirements
 

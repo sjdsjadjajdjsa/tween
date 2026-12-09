@@ -29,10 +29,15 @@ final class GenLog {
         var sleepAsked = Double.nan
         var slp = Double.nan
         var midND = Double.nan, realND = Double.nan
+        var midDraw = Double.nan, midEncode = Double.nan, midCommit = Double.nan
+        var realDraw = Double.nan, realEncode = Double.nan, realCommit = Double.nan
+        var midPool = Double.nan, midProc = Double.nan
+        var busy = Double.nan       // this gap's show(), start to end
+        var idle = Double.nan       // how long the render thread sat idle before this frame
         var midPres: Mark?, realPres: Mark?, realTotal: Mark?
     }
 
-    private var recent: [Row] = []      // last ~20 s, rewritten to gen.csv
+    private var recent: [Row] = []      // last ~2 min, rewritten to gen.csv
     private var batch: [Row] = []       // rows since the last flush, for the averages
     private let lock = NSLock()
     private let startTime = CACurrentMediaTime()
@@ -56,12 +61,14 @@ final class GenLog {
         guard !rows.isEmpty else { return "" }
 
         recent.append(contentsOf: rows)
-        if recent.count > 600 { recent.removeFirst(recent.count - 600) }
-        var text = "time_s,note,gap,queue,mid,est,sleep_asked,sleep,mid_nd,mid_pres,real_nd,real_pres,real_total\n"
+        if recent.count > 4000 { recent.removeFirst(recent.count - 4000) }   // ~2 min at 30 gaps/s
+        var text = "time_s,note,gap,queue,mid,est,sleep_asked,sleep,mid_nd,mid_pres,real_nd,real_pres,real_total,busy,mid_draw,mid_encode,mid_commit,real_draw,real_encode,real_commit,mid_pool,mid_proc,idle\n"
         for r in recent {
-            text += String(format: "%.2f,%@,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
+            text += String(format: "%.2f,%@,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
                            r.time - startTime, r.note, r.gap, r.queue, r.mid, r.est, r.sleepAsked, r.slp,
-                           r.midND, r.midPres?.ms ?? .nan, r.realND, r.realPres?.ms ?? .nan, r.realTotal?.ms ?? .nan)
+                           r.midND, r.midPres?.ms ?? .nan, r.realND, r.realPres?.ms ?? .nan, r.realTotal?.ms ?? .nan,
+                           r.busy, r.midDraw, r.midEncode, r.midCommit, r.realDraw, r.realEncode, r.realCommit,
+                           r.midPool, r.midProc, r.idle)
         }
         try? text.write(to: url, atomically: true, encoding: .utf8)
 
@@ -70,8 +77,9 @@ final class GenLog {
             for r in rows { let v = pick(r); if v.isFinite { sum += v; n += 1 } }
             return n == 0 ? .nan : sum / Double(n)
         }
-        return String(format: "mid=%.1f q=%.1f est=%.1f slp=%.1f nd=%.1f pres=%.1f tot=%.1f",
-                      mean(\.mid), mean(\.queue), mean(\.est), mean(\.slp), mean(\.realND),
-                      mean { $0.realPres?.ms ?? .nan }, mean { $0.realTotal?.ms ?? .nan })
+        return String(format: "mid=%.1f pool=%.1f proc=%.1f q=%.1f idle=%.1f est=%.1f slp=%.1f nd=%.1f pres=%.1f busy=%.1f tot=%.1f",
+                      mean(\.mid), mean(\.midPool), mean(\.midProc), mean(\.queue), mean(\.idle), mean(\.est),
+                      mean(\.slp), mean(\.realND), mean { $0.realPres?.ms ?? .nan }, mean(\.busy),
+                      mean { $0.realTotal?.ms ?? .nan })
     }
 }

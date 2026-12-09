@@ -56,6 +56,7 @@ final class Renderer: NSObject {
     }
     private let motionLog = MotionLog()
     private var lastNewArrival: CFTimeInterval = 0   // capture thread only
+    private var lastShowEnd: CFTimeInterval = 0      // render thread only
     /// Where the time goes on each generated gap (Diagnostics/gen.csv). Rows are only collected on the
     /// render thread; the stats timer writes them out.
     let genLog = GenLog()
@@ -204,6 +205,7 @@ final class Renderer: NSObject {
     /// frames come out evenly spaced. Gaps that are too short (unless doubling) or too long (a pause,
     /// a menu, a dropped signal) are left alone.
     private func show(_ frame: Frame) {
+        let showBegan = CACurrentMediaTime()
         let recorder = self.recorder
         guard let fg = frameGen, frame.isNew else {
             if frameGen == nil { lastReal = nil }
@@ -219,7 +221,8 @@ final class Renderer: NSObject {
             if worthFilling {
                 var r = GenLog.Row()
                 r.gap = gap * 1000
-                r.queue = (CACurrentMediaTime() - frame.arrivalTime) * 1000
+                r.queue = (showBegan - frame.arrivalTime) * 1000
+                r.idle = (showBegan - lastShowEnd) * 1000
                 // Measure the camera's speed on the CPU while the Neural Engine makes the in-between frame.
                 let guardSetting = motionGuard
                 var motion: MotionEstimator.Motion?
@@ -236,6 +239,8 @@ final class Renderer: NSObject {
                                                    current: frame.buffer, currentTime: frame.arrivalTime)
                 let midTime = CACurrentMediaTime()
                 r.mid = (midTime - midBegan) * 1000
+                r.midPool = fg.interpolator.lastPoolMs
+                r.midProc = fg.interpolator.lastProcessMs
                 measured.wait()
                 r.est = (CACurrentMediaTime() - midTime) * 1000
                 let tooFast = guardSetting.flatMap { g in motion.map { $0.pixels > g.pixels || $0.error > g.cutError } } ?? false
@@ -245,6 +250,9 @@ final class Renderer: NSObject {
                     r.note = "ok"
                     if let drawn = draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true) {
                         r.midND = drawn.drawableWaitMs
+                        r.midDraw = drawn.drawableWaitMs + drawn.encodeMs + drawn.commitMs
+                        r.midEncode = drawn.encodeMs
+                        r.midCommit = drawn.commitMs
                         r.midPres = drawn.present
                     }
                     // Without frame gen, the player would still be looking at the previous real frame here.
@@ -256,8 +264,12 @@ final class Renderer: NSObject {
                 } else {
                     r.note = "none"
                 }
-                // The real frame comes half a gap after the in-between moment either way: even pacing, same delay.
-                let wait = midTime + gap / 2 - CACurrentMediaTime()
+                // Even pacing: the real frame comes half a gap after the in-between moment, so the picture moves
+                // at one steady speed. If the render thread is already running behind (some frames waited),
+                // give up to 4 ms of that spacing back so the queue drains instead of staying on every frame.
+                let backlog = max(showBegan - frame.arrivalTime, 0)
+                let hold = max(gap / 2 - min(backlog, 0.004), gap / 4)
+                let wait = midTime + hold - CACurrentMediaTime()
                 r.sleepAsked = wait * 1000
                 let sleptAt = CACurrentMediaTime()
                 if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
@@ -266,10 +278,18 @@ final class Renderer: NSObject {
             }
         }
         let drawn = draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
+        let showEnd = CACurrentMediaTime()
+        lastShowEnd = showEnd
         if var r = row {
             r.realND = drawn?.drawableWaitMs ?? .nan
+            if let drawn {
+                r.realDraw = drawn.drawableWaitMs + drawn.encodeMs + drawn.commitMs
+                r.realEncode = drawn.encodeMs
+                r.realCommit = drawn.commitMs
+            }
             r.realPres = drawn?.present
             r.realTotal = drawn?.total
+            r.busy = (showEnd - showBegan) * 1000
             genLog.record(r)
         }
         recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
@@ -279,6 +299,8 @@ final class Renderer: NSObject {
     /// wrapping the frame as a texture), then commit → on screen (`present`) and arrival → on screen (`total`).
     private struct DrawTiming {
         var drawableWaitMs = Double.nan
+        var encodeMs = Double.nan
+        var commitMs = Double.nan
         let present = GenLog.Mark()
         let total = GenLog.Mark()
     }
@@ -307,7 +329,7 @@ final class Renderer: NSObject {
         }
 
         guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return nil }
-        let timing = DrawTiming(drawableWaitMs: (CACurrentMediaTime() - began) * 1000)
+        var timing = DrawTiming(drawableWaitMs: (CACurrentMediaTime() - began) * 1000)
 
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = drawable.texture
@@ -323,6 +345,7 @@ final class Renderer: NSObject {
             ? SIMD2<Float>(frameAspect / viewAspect, 1)
             : SIMD2<Float>(1, viewAspect / frameAspect)
 
+        let encodeBegan = CACurrentMediaTime()
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
@@ -331,13 +354,15 @@ final class Renderer: NSObject {
         }
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
+        timing.encodeMs = (CACurrentMediaTime() - encodeBegan) * 1000
 
         let stats = self.stats
         let committed = CACurrentMediaTime()
+        let presentMark = timing.present, totalMark = timing.total
         drawable.addPresentedHandler { [weak self] shown in
             guard shown.presentedTime > 0 else { return }
-            timing.present.set((shown.presentedTime - committed) * 1000)
-            timing.total.set((shown.presentedTime - arrivalTime) * 1000)
+            presentMark.set((shown.presentedTime - committed) * 1000)
+            totalMark.set((shown.presentedTime - arrivalTime) * 1000)
             if generated {
                 stats.recordGenerated(at: shown.presentedTime)
             } else {
@@ -348,6 +373,7 @@ final class Renderer: NSObject {
         commands.present(drawable)
         commands.addCompletedHandler { _ in _ = textures }  // capture memory stays valid until the GPU is done
         commands.commit()
+        timing.commitMs = (CACurrentMediaTime() - committed) * 1000
         return timing
     }
 }
