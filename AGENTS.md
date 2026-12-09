@@ -60,7 +60,7 @@ CJ said Tween felt laggier. `live.log` showed it: ordinary play is unchanged (fu
 **Approved features (CJ picked all eight, in this order).** They are public in `ROADMAP.md`:
 1. Interactive Compare.
 2. HUD Hold: user-drawn boxes always show the real frame, which fixes minimap smear. **On hold**, see "Crosshair Hold (removed)".
-3. Auto lip sync: delay the sound by the measured picture delay.
+3. Auto lip sync: delay the sound by the measured picture delay. **Shipped 2026-12-09** with volume boost and night mode; see "Sound: boost, lip sync, night mode".
 4. Live Text on a frozen frame (VisionKit).
 5. Shortcuts / App Intents.
 6. Loopback delay test.
@@ -262,6 +262,15 @@ Commit 8553045 decided the split-screen was wrong because the left half of a cli
 ## Memory: warms up, then stops (measured 2026-12-08)
 
 Five separate `footprint` sessions, same shape: +7-12 MB during the first minutes, then flat (349 -> 356 MB with the last samples identical). RSS ~265 MB, footprint ~355 MB (the difference is GPU/IOSurface buffers). `leaks` reports nothing of ours. The texture-cache flush and the "stop drawing while hidden" change both came out of this hunt; the flush did not change the slope, so the growth was warm-up, not a leak. Do not run `heap`/`vmmap` against the live app - they suspend it.
+
+## Sound: boost, lip sync, night mode (2026-12-09, shipped)
+
+All in `AudioOut.swift`; the Sound panel has the slider (0-200 %, shown as a %) and two switches. CJ played it: "I think it's better... the audio".
+- **Volume/boost:** applied in `render` by `SoundShaper` (eased ~10 ms, so no clicks); the mixer stays at 1. Above a gain of 1, `softClip` (untouched below 0.8, tanh bend above it, slope 1 at the knee) rounds peaks. At ≤100 % with night mode off it's a plain multiply; at exactly 100 % it returns early.
+- **Lip sync** (default on, only while frame gen is on): hold = picture delay (`latencyMs`) − the sound's own delay (smoothed natural ring backlog + `outputNode.presentationLatency`), clamped 0-80 ms, retargeted only when it moves ≥3 ms. The hold is reached by reading the ring 1 % slow (or fast, to shrink it) with linear interpolation: 10 ms of hold per second, no gap. The 30 ms trim now sits *on top of* the hold, so the backlog stays bounded (ring 160 ms = 61 KB). A stall that eats into the hold lowers it to what is really there and it regrows. `live.log`: `audio=on/<frames>/<queued ms>/hold<ms>` (queued excludes the hold). Measured: hold 22 ms with Neural at 37.5 ms delay.
+- **Night mode** (default off): stereo-linked peak detector (5 ms attack, 200 ms release), 3:1 above -30 dB, +8 dB makeup; a full-scale blast comes down ~12 dB, quiet speech up 8 dB. Sample by sample, no lookahead, no buffer; the soft clip catches the attack.
+- **Real play (same launch, window, Neural):** delay 37.5 ms vs 37.7 in the launch before, shown 60, cadence median 16.6 ms; `drop` stayed at the 816 frames of startup trim. Only ~30 s were played in front and no off-half was played in the same launch, so a longer on/off A/B is still worth doing.
+- Tests: 11 new checks in `Tests/main.swift` (gain, soft clip, easing, night mode, lip-sync math, settings).
 
 ## Sound: played by Tween, not the preview node (2026-12-08)
 

@@ -63,10 +63,16 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     /// Diagnostics for live.log: is the card's sound actually reaching the output.
     var audioStatus: String { sound.status }
 
-    /// Volume of the console's sound, 0…1.
+    /// Volume of the console's sound, 0…2 (above 1 is boost).
     func setVolume(_ volume: Float) {
         sound.setVolume(volume)
     }
+
+    func setNightMode(_ on: Bool) { sound.setNightMode(on) }
+
+    /// Lip sync: the picture's measured delay, or nil for off.
+    func setPictureDelay(_ ms: Double?) { sound.setPictureDelay(ms) }
+    var lipSyncHoldMs: Double { sound.holdMs }
 
     func stop() {
         sound.stop()

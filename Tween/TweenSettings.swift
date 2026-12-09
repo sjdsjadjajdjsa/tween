@@ -28,6 +28,8 @@ enum SettingKey {
             "sharpen": 0.0,
             "volume": 1.0,
             "muted": false,
+            "lipSync": true,
+            "nightMode": false,
         ])
     }
 }

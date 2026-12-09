@@ -46,6 +46,7 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 | **Picture + Look presets** | *Neutral · Vivid · Cinematic · Warm* set colour, sharpening and deband in one click; touch a slider and it becomes *Custom*. Everything runs inside the draw that already happens — no extra pass, no extra frame. |
 | **Record** (⌃⌘R) | Records the picture exactly as you see it, smooth frames included, full 1080p with sound, to Movies → Tween. |
 | **Record Compare** | Records a split-screen clip: the original picture on the left, Tween's on the right, at the same moment, with the card's sound. |
+| **Sound: boost, lip sync, night mode** | Volume up to **200 %**, with loud peaks rounded off instead of crackling. **Lip sync** (on by default) holds the sound back by the part of the picture's delay the sound doesn't already have, ~20 ms with Neural, 0 with frame gen off. **Night mode** brings explosions down and voices up. All in the audio path that already runs, with no extra buffering for boost or night mode. |
 | **Honest stats** | Signal, real game FPS (repeats are detected, not counted), frames on screen, Mac delay, frame spacing, and the audio queue live in `live.log`. |
 | **Diagnostics card** | The last two minutes of delay as a graph, where each generated frame's time went, and a PSNR quality check on your own picture. |
 | **Hotkeys** | `⌃⌘S` screenshot · `⌃⌘R` record · `⌃⌘M` next method · `⌃⌘G` next guard · `⌃⌘F` fullscreen · `⌘,` settings. All in the **Play** menu too. |

@@ -77,8 +77,13 @@ section("every remembered setting round-trips") {
     model.instant = false
     model.frameGenTarget = "90"
     model.motionGuardLevel = "strong"
+    model.lipSync = false
+    model.nightMode = true
+    model.volume = 1.6
     let again = relaunch()
-    check(abs(again.volume - 0.42) < 0.0001, "volume")
+    check(abs(again.volume - 1.6) < 0.0001, "boosted volume")
+    check(!again.lipSync, "lip sync")
+    check(again.nightMode, "night mode")
     check(again.muted, "muted")
     check(!again.instant, "instant")
     check(again.frameGenTarget == "90", "target")
@@ -94,6 +99,8 @@ section("fresh install defaults") {
     check(d.bool(forKey: "instant"), "Instant on by default")
     check(d.string(forKey: "motionGuardLevel") == "gentle", "Gentle guard by default")
     check(d.string(forKey: "lookPreset") == "neutral", "Neutral look by default")
+    check(d.bool(forKey: "lipSync"), "lip sync on by default")
+    check(!d.bool(forKey: "nightMode"), "night mode off by default")
 }
 
 section("old target names carry forward") {
@@ -211,6 +218,79 @@ section("recording keeps the picture's colour") {
     let lumaError = worst(0, rows: 1080), chromaError = worst(1, rows: 540)
     check(lumaError <= 2, "neutral look should leave brightness alone, worst error \(lumaError)/255")
     check(chromaError <= 2, "neutral look should leave colour alone, worst error \(chromaError)/255")
+}
+
+// MARK: - Sound: boost, soft clip, night mode, lip sync
+
+/// Runs `count` samples of `value` through a shaper and returns the last left sample.
+func shaped(_ value: Float, gain: Float, night: Bool = false, count: Int = 48_000, shaper: inout SoundShaper) -> Float {
+    var l = [Float](repeating: value, count: count), r = l
+    l.withUnsafeMutableBufferPointer { lp in
+        r.withUnsafeMutableBufferPointer { rp in
+            shaper.process(left: lp.baseAddress!, right: rp.baseAddress!, count: count, gain: gain, night: night)
+        }
+    }
+    return l[count - 1]
+}
+
+section("volume at 100 % and below is a plain multiply") {
+    var s = SoundShaper(sampleRate: 48_000)
+    check(shaped(0.95, gain: 1, shaper: &s) == 0.95, "100 % must leave samples untouched")
+    var half = SoundShaper(sampleRate: 48_000)
+    check(abs(shaped(0.9, gain: 0.5, shaper: &half) - 0.45) < 1e-4, "50 % halves")
+    var mute = SoundShaper(sampleRate: 48_000)
+    check(shaped(0.9, gain: 0, shaper: &mute) == 0, "0 % is silence")
+}
+
+section("boost rounds peaks off, never past full scale") {
+    check(SoundShaper.softClip(0.5) == 0.5, "below the knee is untouched")
+    check(SoundShaper.softClip(-0.8) == -0.8, "the knee itself is untouched")
+    var last: Float = 0.8, smooth = true
+    for i in 1...400 {
+        let y = SoundShaper.softClip(0.8 + Float(i) * 0.01)
+        if y < last || y > 1 { smooth = false }
+        last = y
+    }
+    check(smooth, "the curve never falls and never passes full scale")
+    check(SoundShaper.softClip(-3) == -SoundShaper.softClip(3), "symmetric")
+    // Continuous slope at the knee: no corner, so no crackle.
+    let slope = (SoundShaper.softClip(0.8001) - SoundShaper.softClip(0.8)) / 0.0001
+    check(abs(slope - 1) < 0.01, "slope 1 at the knee, got \(slope)")
+    var s = SoundShaper(sampleRate: 48_000)
+    let out = shaped(0.9, gain: 2, shaper: &s)
+    check(out < 1 && out > 0.9, "a 0.9 peak at 200 % lands just under full scale, got \(out)")
+    var quiet = SoundShaper(sampleRate: 48_000)
+    check(abs(shaped(0.2, gain: 2, shaper: &quiet) - 0.4) < 1e-4, "quiet sound at 200 % is simply doubled")
+}
+
+section("volume changes ease in, no step") {
+    var s = SoundShaper(sampleRate: 48_000)
+    var l = [Float](repeating: 0.5, count: 48), r = l
+    l.withUnsafeMutableBufferPointer { lp in r.withUnsafeMutableBufferPointer { rp in
+        s.process(left: lp.baseAddress!, right: rp.baseAddress!, count: 48, gain: 0, night: false) } }
+    check(l[0] > 0.49, "the first sample after a mute is still near the old level, got \(l[0])")
+    check(l[47] < l[0], "and it falls from there")
+}
+
+section("night mode: loud down, quiet up") {
+    check(SoundShaper.nightGainDb(levelDb: -50) == SoundShaper.nightMakeupDb, "quiet sound gets the full lift")
+    check(SoundShaper.nightGainDb(levelDb: 0) < -10, "a full-scale blast comes down over 10 dB")
+    var loud = SoundShaper(sampleRate: 48_000)
+    let blast = shaped(0.9, gain: 1, night: true, shaper: &loud)
+    check(blast < 0.4, "a sustained 0.9 blast comes down, got \(blast)")
+    var soft = SoundShaper(sampleRate: 48_000)
+    let voice = shaped(0.02, gain: 1, night: true, shaper: &soft)
+    check(voice > 0.04, "a quiet voice comes up, got \(voice)")
+    // Switched off again, it fades back to a plain multiply.
+    _ = shaped(0.02, gain: 1, night: false, shaper: &soft)
+    check(shaped(0.02, gain: 1, night: false, count: 10, shaper: &soft) == 0.02, "off means untouched again")
+}
+
+section("lip sync holds the picture's extra delay, within bounds") {
+    check(AudioOut.lipSyncHoldMs(pictureMs: 37, soundMs: 22) == 15, "Neural: 37 ms picture, 22 ms sound -> 15")
+    check(AudioOut.lipSyncHoldMs(pictureMs: 4, soundMs: 22) == 0, "frame gen off: sound already later, no hold")
+    check(AudioOut.lipSyncHoldMs(pictureMs: 500, soundMs: 10) == AudioOut.maxHoldMs, "capped at 80 ms")
+    check(AudioOut.lipSyncHoldMs(pictureMs: .nan, soundMs: 10) == 0, "a bad reading holds nothing")
 }
 
 UserDefaults.standard.removePersistentDomain(forName: domain)

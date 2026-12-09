@@ -114,6 +114,16 @@ final class TweenModel {
     var muted = false {
         didSet { applyVolume(); Self.defaults.set(muted, forKey: Keys.muted) }
     }
+    /// Holds the sound back by the picture's measured delay, so it lines up with frame generation.
+    var lipSync = true {
+        didSet { Self.defaults.set(lipSync, forKey: Keys.lipSync); applyLipSync() }
+    }
+    /// A light compressor for late-night play: explosions down, voices up. No added buffering.
+    var nightMode = false {
+        didSet { capture.setNightMode(nightMode); Self.defaults.set(nightMode, forKey: Keys.nightMode) }
+    }
+    /// How far lip sync is holding the sound right now, for the Sound panel.
+    var lipSyncHoldMs: Double = 0
 
     /// Frame generation: "off", "neural" (default) or "lookahead" (experimental). Neural loads its model in the
     /// background (~1.6 s, during the intro).
@@ -152,6 +162,7 @@ final class TweenModel {
     private static let defaults = UserDefaults.standard
     private enum Keys {
         static let instant = "instant", volume = "volume", muted = "muted"
+        static let lipSync = "lipSync", nightMode = "nightMode"
         static let sharpen = "sharpen"
         static let saturation = "saturation", vibrance = "vibrance"
         static let contrast = "contrast", temperature = "temperature", deband = "deband"
@@ -228,6 +239,8 @@ final class TweenModel {
         applyingLook = false
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
+        lipSync = d.object(forKey: Keys.lipSync) as? Bool ?? true
+        nightMode = d.bool(forKey: Keys.nightMode)
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
         // Older builds stored "sixty" / "double"; carry those forward instead of resetting the choice.
         switch d.string(forKey: Keys.frameGenTarget) {
@@ -372,6 +385,7 @@ final class TweenModel {
             self.shownFPS = s.shownFPS
             self.latencyMs = s.latencyMs
             self.generatedFPS = s.generatedFPS
+            self.applyLipSync()
             self.logTick += 1
             if self.logTick % 4 == 0 { self.outputDevice = AudioRoute.outputName() }
             if self.logTick % 8 == 0 { self.appendLog(s) }
@@ -528,6 +542,14 @@ final class TweenModel {
 
     private func applyVolume() {
         capture.setVolume(muted ? 0 : Float(volume))
+    }
+
+    /// Only frame generation delays the picture enough to matter; with it off (~4 ms) the hold is zero anyway.
+    private func applyLipSync() {
+        let on = lipSync && frameGenMethod != "off" && latencyMs > 0
+        capture.setPictureDelay(on ? latencyMs : nil)
+        let hold = capture.lipSyncHoldMs.rounded()
+        if hold != lipSyncHoldMs { lipSyncHoldMs = hold }   // redraw the panel only when the number changes
     }
 
     /// Saves the current frame, as the card sent it, to Pictures/Tween.

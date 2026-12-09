@@ -116,13 +116,13 @@ struct ContentView: View {
         .animation(.spring(duration: 0.35, bounce: 0.15), value: diagnosticsShown)
         .onAppear {
             if !introDone && UserDefaults.standard.bool(forKey: SettingKey.introSounds) {
-                introSound = IntroSound(volume: model.muted ? 0 : Float(model.volume))
+                introSound = IntroSound(volume: model.muted ? 0 : Float(min(1, model.volume)))
                 introSound?.play(.gather)
             }
             model.start()
         }
-        .onChange(of: model.volume) { introSound?.setVolume(model.muted ? 0 : Float(model.volume)) }
-        .onChange(of: model.muted) { introSound?.setVolume(model.muted ? 0 : Float(model.volume)) }
+        .onChange(of: model.volume) { introSound?.setVolume(model.muted ? 0 : Float(min(1, model.volume))) }
+        .onChange(of: model.muted) { introSound?.setVolume(model.muted ? 0 : Float(min(1, model.volume))) }
     }
 
     /// Opens the panel for the edge the pointer is near, keeps it open while the pointer is on it,
@@ -439,13 +439,36 @@ private struct SoundPanel: View {
                                 .frame(width: 18)
                         }
                         .tweenButtonStyle()
-                        Slider(value: $model.volume, in: 0...1)
+                        // Past 100 % is boost; peaks are rounded off rather than clipped.
+                        Slider(value: $model.volume, in: 0...2)
                             .disabled(model.muted)
-                        Text("\(Int((model.volume * 100).rounded()))")
+                        Text("\(Int((model.volume * 100).rounded()))%")
                             .monospacedDigit()
-                            .frame(width: 30, alignment: .trailing)
-                            .foregroundStyle(.secondary)
+                            .frame(width: 42, alignment: .trailing)
+                            .foregroundStyle(model.volume > 1.005 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                            .help("Above 100 % the sound is boosted; loud peaks are rounded off instead of crackling.")
                     }
+                    Toggle(isOn: $model.lipSync) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Lip sync")
+                            Text(model.lipSync && model.lipSyncHoldMs >= 0.5
+                                 ? "Sound held back \(Int(model.lipSyncHoldMs.rounded())) ms to match the picture."
+                                 : "Holds the sound back by frame generation's picture delay.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                    Toggle(isOn: $model.nightMode) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Night mode")
+                            Text("Explosions come down, voices come up.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .toggleStyle(.switch)
                     Text("From \(model.deviceName)")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
