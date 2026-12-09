@@ -270,7 +270,7 @@ private struct FrameGenPanel: View {
                     if !model.frameGenStatus.isEmpty {
                         Label(model.frameGenStatus, systemImage: model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")
                     } else if model.frameGenMethod == "lookahead" {
-                        Text("Shows the real frame the moment it arrives and predicts the picture after it. Lowest delay of the two; the prediction can smear where things enter the edge of the frame.")
+                        Text("Experimental. Shows the real frame the moment it arrives and predicts the picture after it: ~5 ms instead of ~37. Prediction invents motion, so the HUD and fast-moving characters can smear — for the cleanest picture use Neural.")
                     } else if on {
                         Text(model.frameGenTarget == "double"
                              ? "Doubles 30 fps games to 60. A 60 fps game needs Lookahead, which doesn't wait for the model. Adds about one game frame of delay."

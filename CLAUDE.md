@@ -119,6 +119,8 @@ Pipeline: `showLookahead` draws the real frame at once, starts the flow, waits u
 
 **First ride with CJ (2026-12-08):** Lookahead delay **p50 4.6 ms, mean 5.3, p90 6.6** (vs 37 with Neural), and CJ: "feels better than the other stuff". Worth keeping as the experimental Method.
 
+**CJ's verdict on the picture (2026-12-08):** latency is great, but the minimap and a running character glitch — inherent to prediction (the HUD does not move with the camera; limbs occlude each other), not a tuning bug. The motion guard is not a fix: it disables generation on fast motion, exactly where the delay is felt. Decision: **Lookahead stays experimental, off by default**, with the caveat in the UI; Neural remains the mode for a clean picture. Do not build the 60 fps path on prediction unless CJ accepts that look.
+
 **Open question:** `live.log` showed `shown=0` for long stretches while `game=30` during that ride, which should be impossible if real frames are presented — either a counting bug or real stalls. `showLookahead` now writes a `GenLog` row per gap (`note` = `warp` / `miss` / `idle`, `mid` = flow latency, `tot` = real-frame delay), so `gen.csv` and the `live.log` averages answer it on the next ride. Check that before calling Lookahead done.
 
 **What to judge with CJ:** how often `note=miss` (flow not ready in 4 ms), whether the predicted frame holds up in slow pans, and how bad the smear is at the frame edges. Then tune `flowPixelsPerUnit` and possibly raise the accuracy level.
