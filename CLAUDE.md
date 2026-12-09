@@ -2,6 +2,27 @@
 
 Read this first. It sums up everything decided so far, so a new session can pick up without the old chat.
 
+## Where things stand (2026-12-09, v1.0 shipped)
+
+**State:** repo is **public**, release **v1.0** is Latest with `Tween-1.0.dmg` and the 11-second comparison clip, the installed app at `/Applications/Tween.app` is 1.0, and the working tree is clean at the commit below this note. Nothing is half-finished.
+
+**Shipped since the notes below were written:**
+- **Colour grading + Look presets** (`Neutral / Vivid / Cinematic / Warm`) and **deband**, all inside the display shader - no extra pass, no extra frame, no delay (measured: delay and frame spacing identical with the grade on).
+- **Local motion guard**: `MotionEstimator` reports `localShare` (share of cells that disagree after the best global shift); the guard fires on it. First session: p50 0 %, p90 2.3 %, p99 18.9 %, skips in 7 of 90 samples. CJ: spins "pretty much perfect".
+- **Pacing**: the sleep now subtracts the measured draw lead, so the generated frame is presented *on* its slot rather than ~4 ms after it (cadence p95 25.9 → 23.9, worst-decile 49 → 33). Gaps with no generated frame re-present the real frame at the halfway slot so the spacing never collapses to 33 ms.
+- **Packaging and servicing**: app icon, drag-to-Applications DMG (`scripts/package.sh`, Finder layout needs a *browsable* mount), in-app updater (works now the repo is public), automatic card re-detection.
+- **Diagnostics**: `live.log` carries `model=`, `eng=`/`wake=` (engine vs our wake), `cad=<median>/<p95>`, `loc=`, `out=`; it trims itself past 4 MB.
+- **README**: 130 lines with the comparison video inline, screenshots, charts, and `docs/` for the long-form material.
+
+**Open, and only these:**
+1. **PSNR was never measured.** The button exists in the diagnostics card. One press gives the number the README is missing.
+2. **90 beta has never been judged** by CJ in play - keep or drop.
+3. **Interactive compare** (freeze the picture, drag a divider between real and generated) - designed, not built. Pure GPU composite; the flashiest thing left.
+4. **Instant replay** (30 s ring buffer, hotkey saves to `Movies/Tween`) - designed, not built. CJ says a project of his ("Rewind", with a friend) already does this on macOS; it is **not** under his GitHub account, so ask him for the URL.
+5. **A perfectly even 60** needs the model to finish ~4 ms before its slot. It costs 12-16 ms while the display is live (contention; 7.9 ms with the window hidden), so ~3 ms of slack remains. The only route is half-size interpolation, and that attempt is documented as broken below.
+
+**Do not rebuild these without reading why they failed:** adaptive/CAS sharpener (weaker, halos unproven), Full/Auto/Fast interpolation quality (card buffers cannot be CPU-locked on the render thread), pacing off the card's own repeat (p95 45 ms), a third drawable (+4.4 ms delay).
+
 ## Who you're working with
 
 - **CJ / Colin Jaxon** (GitHub: `sjdsjadjajdjsa`). Solo developer, comfortable with Rust/Slint, new to macOS and Swift.
@@ -361,13 +382,15 @@ Verified and fine: Info.plist strings, Game Mode keys and category in the built 
 - **`xcode-select` points at Command Line Tools**, so plain `xcodebuild` fails. Prefix builds with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until CJ runs `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
 - The built app lives in DerivedData (`~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app`); CJ can't easily find it to reopen. Open it for CJ with `open`, or offer an Applications copy / Dock shortcut.
 
-## Next steps, in order (as of 2026-12-08, end of session)
+## Next steps, in order (2026-12-09)
 
-1. **Neural delay — done (2026-12-08).** Found and fixed the queue drift: fullscreen 63 → 39 ms, windowed ~35 ms. The rest is the model's 16 ms latency + 16.7 ms half gap + 4.5 ms present (see "Neural delay: where it goes"). Nothing more to win without **Lookahead** (extrapolation), the only route to a real-frame delay near Instant.
-2. **CPU use.** Tween uses ~39% of one core and ~262 MB with Neural + guard on. Measure a Neural-off baseline, then trim (likely suspects: per-frame grids, SwiftUI stats timer at 4 Hz, semaphores and sleeps). CJ wants Tween to cost the Mac next to nothing.
-3. Later and experimental, each tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp; may handle thin details better than Neural), **Lookahead** (frame extrapolation for lower delay), audio in Record Compare, direct USB capture.
+1. **CJ's two calls**: press Measure frame quality once; judge 90 beta in play.
+2. **Interactive compare** - the strongest remaining feature and the only one that shows frame generation honestly in one gesture.
+3. **Instant replay** - reuse `CompareRecorder`'s encoder, keyframe-aligned segments, 30 s ring, hotkey saves.
+4. **A real even 60** - half-size interpolation done properly (scale on the capture thread or in Metal), then judge the softness with CJ's eye.
+5. Only then: more picture features (the sharpening line needs an overshoot measurement of the shipped formula first).
 
-CJ's standards: test everything with real play before calling it done, no bloat, every feature must actually be good, no extra delay or resource cost. CJ is happy to play while Claude watches `Diagnostics/` (give a short timed test script, tell him which settings to flip; settings show up in `live.log`).
+CJ's standards: test everything with real play before calling it done, no bloat, every feature must actually be good, no extra delay or resource cost.
 
 Names are Tween's own (Neural, Flow, Lookahead, Auto Pace, Instant). Don't reuse PushFPS/Veyra names.
 
