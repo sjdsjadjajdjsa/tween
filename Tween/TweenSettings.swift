@@ -22,6 +22,7 @@ enum SettingKey {
             "contrast": 0.0,
             "temperature": 0.0,
             "deband": false,
+            "lookPreset": "neutral",
             "motionGuardLevel": "gentle",
             "instant": true,
             "sharpen": 0.0,

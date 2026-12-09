@@ -30,14 +30,46 @@ final class TweenModel {
 
     // Settings, remembered between launches.
     /// Colour look, neutral at these values. Applied in the display shader, so nothing here costs delay.
-    var saturation = 1.0 { didSet { applyColour(); Self.defaults.set(saturation, forKey: Keys.saturation) } }
-    var vibrance = 0.0 { didSet { applyColour(); Self.defaults.set(vibrance, forKey: Keys.vibrance) } }
-    var contrast = 0.0 { didSet { applyColour(); Self.defaults.set(contrast, forKey: Keys.contrast) } }
-    var temperature = 0.0 { didSet { applyColour(); Self.defaults.set(temperature, forKey: Keys.temperature) } }
+    var saturation = 1.0 { didSet { applyColour(); Self.defaults.set(saturation, forKey: Keys.saturation); markCustom() } }
+    var vibrance = 0.0 { didSet { applyColour(); Self.defaults.set(vibrance, forKey: Keys.vibrance); markCustom() } }
+    var contrast = 0.0 { didSet { applyColour(); Self.defaults.set(contrast, forKey: Keys.contrast); markCustom() } }
+    var temperature = 0.0 { didSet { applyColour(); Self.defaults.set(temperature, forKey: Keys.temperature); markCustom() } }
 
     /// Removes the banding 8-bit gradients show in skies and fog: a least-significant-bit of noise, which is
     /// invisible on its own but breaks up the steps.
-    var deband = false { didSet { applyColour(); Self.defaults.set(deband, forKey: Keys.deband) } }
+    var deband = false { didSet { applyColour(); Self.defaults.set(deband, forKey: Keys.deband); markCustom() } }
+
+    /// A one-click look: colour, sharpening and deband together. Moving any slider drops it to "custom" rather
+    /// than pretending the picture still matches a named preset.
+    var lookPreset = "neutral" {
+        didSet {
+            guard !applyingLook, lookPreset != "custom" else { return }
+            Self.defaults.set(lookPreset, forKey: Keys.look)
+            applyLook(lookPreset)
+        }
+    }
+    private var applyingLook = false
+
+    private func markCustom() {
+        guard !applyingLook, lookPreset != "custom" else { return }
+        lookPreset = "custom"
+        Self.defaults.set("custom", forKey: Keys.look)
+    }
+
+    func applyLook(_ name: String) {
+        applyingLook = true
+        defer { applyingLook = false }
+        switch name {
+        case "vivid":
+            saturation = 1.15; vibrance = 0.35; contrast = 0.10; temperature = 0; sharpen = 0.25; deband = true
+        case "cinematic":
+            saturation = 0.95; vibrance = 0.10; contrast = 0.18; temperature = -0.15; sharpen = 0.15; deband = true
+        case "warm":
+            saturation = 1.05; vibrance = 0.20; contrast = 0.05; temperature = 0.35; sharpen = 0.10; deband = true
+        default:
+            saturation = 1.0; vibrance = 0; contrast = 0; temperature = 0; sharpen = 0; deband = false
+        }
+    }
 
     func applyColour() {
         renderer?.setColour(saturation: Float(saturation), vibrance: Float(vibrance),
@@ -94,6 +126,7 @@ final class TweenModel {
         static let sharpen = "sharpen"
         static let saturation = "saturation", vibrance = "vibrance"
         static let contrast = "contrast", temperature = "temperature", deband = "deband"
+        static let look = "lookPreset"
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
     }
@@ -153,6 +186,7 @@ final class TweenModel {
         contrast = d.object(forKey: Keys.contrast) as? Double ?? 0
         temperature = d.object(forKey: Keys.temperature) as? Double ?? 0
         deband = d.bool(forKey: Keys.deband)
+        lookPreset = d.string(forKey: Keys.look) ?? "neutral"
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"

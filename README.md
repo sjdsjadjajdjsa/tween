@@ -44,7 +44,7 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 | **Target: 60 / 90 beta** | *60* smooths 30 FPS games; *90 beta* fills what fits inside each gap (measured ~75 fps, +4 ms). Best effort by design — the pill shows what you actually got. |
 | **Motion guard** | Thin details glitch when something moves on its own — a head turning, a limb swinging — even if the camera is calm. The guard measures **both** the camera's slide and the share of the frame moving locally, drops the generated frame where it matters and shows the real one immediately. Off / Gentle / Strong, no added delay. |
 | **Instant** | Shows each frame the moment it is ready instead of waiting for the display's refresh. Lowest delay; a thin tear line can appear in fast motion. |
-| **Picture** | Sharpen, saturation, vibrance, contrast and warmth, all inside the draw that already happens. No extra pass, no extra frame. |
+| **Picture + Look presets** | *Neutral · Vivid · Cinematic · Warm* set colour, sharpening and deband in one click; touch a slider and it becomes *Custom*. Everything runs inside the draw that already happens — no extra pass, no extra frame. |
 | **Record Compare** | Records a split-screen clip: the last real frame beside the frame Tween generated, at the same moment, with the card's sound. |
 | **Honest stats** | Signal, real game FPS (repeats are detected, not counted), frames on screen, Mac delay, frame spacing, and the audio queue live in `live.log`. |
 | **Diagnostics card** | The last two minutes of delay as a graph, where each generated frame's time went, and a PSNR quality check on your own picture. |

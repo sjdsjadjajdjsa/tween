@@ -368,6 +368,20 @@ private struct PicturePanel: View {
     var body: some View {
         PanelCard(title: "Picture", systemImage: "paintpalette.fill") {
             VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Look").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("", selection: $model.lookPreset) {
+                        Text("Neutral").tag("neutral")
+                        Text("Vivid").tag("vivid")
+                        Text("Cinematic").tag("cinematic")
+                        Text("Warm").tag("warm")
+                        if model.lookPreset == "custom" { Text("Custom").tag("custom") }
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                    .help("Colour, sharpening and deband in one click. Moving a slider switches to Custom.")
+                }
                 slider("Saturation", value: $model.saturation, range: 0...2, readout: "\(Int((model.saturation * 100).rounded()))%")
                 slider("Vibrance", value: $model.vibrance, range: -1...1, readout: signed(model.vibrance))
                 slider("Contrast", value: $model.contrast, range: -1...1, readout: signed(model.contrast))
