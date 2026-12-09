@@ -5,9 +5,10 @@ import MetalKit
 enum IntroPhase { case formed, opening, finished }
 
 /// The loading screen (Intro.metal), drawn on top of the picture while Tween starts up.
-/// It covers real work only: the drops gather into the mark while the capture card starts, and the
-/// moment the first frame is on screen underneath (`ready`), it melts open. Nothing is padded:
-/// if startup is quick, the drops gather faster.
+/// Same steady pace every launch (~2.8 s): the drops gather into the mark, it rests a moment,
+/// then melts open into the picture. If the capture card is slower than that, the mark waits
+/// (breathing) until the first frame is on screen underneath (`ready`). The capture card starts
+/// underneath the whole time, so the animation never delays the picture by more than its own length.
 struct IntroView: NSViewRepresentable {
     let ready: Bool
     let onPhase: (IntroPhase) -> Void
@@ -44,15 +45,16 @@ final class IntroRenderer: NSObject, MTKViewDelegate {
     var onPhase: ((IntroPhase) -> Void)?
 
     // Timing, in seconds.
-    private let gatherTime = 1.1        // drops gathering into the mark, while still waiting
-    private let gatherTimeReady = 0.55  // the same, once startup is already done
-    private let openTime = 0.9          // melting open into the picture
+    static let gatherTime = 1.4   // drops gathering into the mark (formed at ~85%)
+    static let restTime = 0.55    // the finished mark, with the wordmark
+    static let openTime = 1.1     // melting open into the picture
 
     private var start: CFTimeInterval = 0
     private var last: CFTimeInterval = 0
     private var form: Double = 0
     private var open: Double = 0
     private var sent: Set<IntroPhase> = []
+    private var formedAt: CFTimeInterval = 0
 
     private struct Uniforms {
         var size: SIMD2<Float>
@@ -86,11 +88,11 @@ final class IntroRenderer: NSObject, MTKViewDelegate {
         // If the GPU side couldn't be set up, step aside at once rather than hide the window.
         guard let queue, let pipeline else { finish(view); return }
 
-        form = min(1, form + dt / (ready ? gatherTimeReady : gatherTime))
-        if form >= 0.85 { send(.formed) }
-        if ready && form >= 0.85 {
+        form = min(1, form + dt / Self.gatherTime)
+        if form >= 0.85 && formedAt == 0 { formedAt = now; send(.formed) }
+        if ready && formedAt > 0 && now - formedAt >= Self.restTime {
             send(.opening)
-            open = min(1, open + dt / openTime)
+            open = min(1, open + dt / Self.openTime)
         }
 
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,

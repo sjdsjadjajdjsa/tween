@@ -1,0 +1,126 @@
+import SwiftUI
+
+/// Tween's settings (⌘,). Everything here is looks and sound: none of it touches the picture's path,
+/// so none of it can add delay.
+enum SettingKey {
+    static let introEnabled = "introEnabled"
+    static let introSounds = "introSounds"
+    static let appearance = "appearance"
+    static let panelStyle = "panelStyle"
+
+    static func registerDefaults() {
+        UserDefaults.standard.register(defaults: [
+            introEnabled: true,
+            introSounds: true,
+            appearance: Appearance.auto.rawValue,
+            panelStyle: PanelStyle.glass.rawValue,
+        ])
+    }
+}
+
+enum Appearance: String, CaseIterable, Identifiable {
+    case auto, light, dark
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .auto: return "Auto"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+    /// nil follows the Mac's own light/dark setting.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .auto: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+enum PanelStyle: String, CaseIterable, Identifiable {
+    case glass, solid
+    var id: String { rawValue }
+    var title: String { self == .glass ? "Liquid Glass" : "Solid" }
+}
+
+struct SettingsView: View {
+    @AppStorage(SettingKey.introEnabled) private var introEnabled = true
+    @AppStorage(SettingKey.introSounds) private var introSounds = true
+    @AppStorage(SettingKey.appearance) private var appearance = Appearance.auto.rawValue
+    @AppStorage(SettingKey.panelStyle) private var panelStyle = PanelStyle.glass.rawValue
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Play the intro", isOn: $introEnabled)
+                Toggle("Intro sounds", isOn: $introSounds)
+                    .disabled(!introEnabled)
+            } header: {
+                Text("Loading screen")
+            } footer: {
+                Text("The liquid animation when Tween opens. The capture card starts underneath it either way.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Picker("Theme", selection: $appearance) {
+                    ForEach(Appearance.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                Picker("Panels", selection: $panelStyle) {
+                    ForEach(PanelStyle.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Appearance")
+            } footer: {
+                Text("Auto follows your Mac's light or dark mode. These only change the panels: the picture and its delay stay the same.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 460)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Panel look, following the Panels setting
+
+extension View {
+    /// Liquid Glass, or a solid card, in the given shape.
+    func tweenPanel<S: Shape>(in shape: S) -> some View { modifier(TweenPanel(shape: shape)) }
+
+    /// Glass buttons, or ordinary bordered ones for the solid look.
+    func tweenButtonStyle(prominent: Bool = false) -> some View { modifier(TweenButton(prominent: prominent)) }
+}
+
+private struct TweenPanel<S: Shape>: ViewModifier {
+    @AppStorage(SettingKey.panelStyle) private var style = PanelStyle.glass.rawValue
+    let shape: S
+
+    func body(content: Content) -> some View {
+        if style == PanelStyle.solid.rawValue {
+            content
+                .background(Color(nsColor: .windowBackgroundColor), in: shape)
+                .overlay(shape.stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+                .shadow(color: .black.opacity(0.25), radius: 14, y: 4)
+        } else {
+            content.glassEffect(.regular, in: shape)
+        }
+    }
+}
+
+private struct TweenButton: ViewModifier {
+    @AppStorage(SettingKey.panelStyle) private var style = PanelStyle.glass.rawValue
+    let prominent: Bool
+
+    func body(content: Content) -> some View {
+        switch (style == PanelStyle.solid.rawValue, prominent) {
+        case (true, true): content.buttonStyle(.borderedProminent)
+        case (true, false): content.buttonStyle(.bordered)
+        case (false, true): content.buttonStyle(.glassProminent)
+        case (false, false): content.buttonStyle(.glass)
+        }
+    }
+}

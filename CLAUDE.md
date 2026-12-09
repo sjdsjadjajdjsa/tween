@@ -70,11 +70,14 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 ## Loading screen (shipped 2026-12-08)
 
 `Intro.metal` + `IntroView.swift`: galaxy sky (fbm nebula in banner colours, sparse twinkling stars), 8 glossy metaball drops (smooth-min SDF, normals from the SDF gradient, Blinn spec + fresnel, ~12 s violet/ice/pink shimmer). They gather into the **Tween mark** (designed here: two drops = frame and frame, joined by a small middle drop = the tween), then a liquid ring opens from the centre past the corners and the picture shows through (premultiplied alpha MTKView over the video layer).
-- Runs only while real work runs: it opens as soon as the first frame is on screen (`Renderer.onFirstPresent` → `model.firstFrameShown`) or startup fails. Gathering speeds up once ready. Startup measured at **~0.42 s**, so the whole intro is **~1.6 s**.
-- The "Tween" wordmark + status text only fade in if startup is still running 0.3 s after the mark forms.
+- **Pacing (CJ's call, 2026-12-08): same steady pace every launch, ~2.8 s**: gather 1.4 s → mark rests 0.55 s with the "Tween" wordmark → melts open 1.1 s. The capture card starts underneath (first frame ~0.33–0.42 s), so the intro is the only wait. If the card is slower, the mark keeps breathing until `model.firstFrameShown` (or failure). CJ wants it "slow and nice, not too slow". This replaces the old "never longer than real work" rule.
+- **Sound** (`IntroSound.swift`): synthesized in code, no files: airy chord + star chimes (gather), rising-pitch water "bloop" (form), filtered-noise whoosh (open). Own small AVAudioEngine, follows Tween volume/mute, shut down after the intro.
 - `live.log` gets a `startup: first frame on screen N ms` line each launch.
-- To check visuals, render stills offline: compile `Intro.metal` to a metallib and render with fixed time/form/open (no need to catch the live 1.6 s).
-- **Next:** sound effects (CJ asked): synthesized in code, soft shimmer while gathering, a "bloop" when the mark forms, a whoosh on opening; follow Tween's volume/mute.
+- To check visuals, render stills offline: compile `Intro.metal` to a metallib and render with fixed time/form/open (no need to catch it live).
+
+## Settings (⌘, or the gear in the bottom bar)
+
+`TweenSettings.swift`, all `@AppStorage`: **Play the intro** (on), **Intro sounds** (on), **Theme** Auto/Light/Dark (Auto follows macOS), **Panels** Liquid Glass/Solid (`.tweenPanel(in:)` / `.tweenButtonStyle()` instead of raw `.glassEffect` / `.buttonStyle(.glass)`). Looks only; nothing touches the video path. CJ wants Tween super lightweight: no feature may add delay.
 
 ## Diagnostics
 

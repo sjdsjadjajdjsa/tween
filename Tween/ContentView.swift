@@ -7,9 +7,9 @@ struct ContentView: View {
     @State private var model = TweenModel()
     @State private var openEdge: Edge?
     @State private var idleTask: Task<Void, Never>?
-    @State private var introDone = false
+    @State private var introDone = !UserDefaults.standard.bool(forKey: SettingKey.introEnabled)
+    @State private var introSound: IntroSound?
     @State private var showWordmark = false
-    @State private var introOpening = false
 
     var body: some View {
         GeometryReader { geo in
@@ -29,15 +29,15 @@ struct ContentView: View {
                     IntroView(ready: model.firstFrameShown || model.state == .failed) { phase in
                         switch phase {
                         case .formed:
-                            // Only if startup is slow enough to read it; a quick start shouldn't flash words.
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .seconds(0.3))
-                                if !introOpening { withAnimation(.easeOut(duration: 0.5)) { showWordmark = true } }
-                            }
+                            introSound?.play(.form)
+                            withAnimation(.easeOut(duration: 0.45)) { showWordmark = true }
                         case .opening:
-                            introOpening = true
-                            withAnimation(.easeIn(duration: 0.25)) { showWordmark = false }
-                        case .finished: withAnimation(.easeOut(duration: 0.3)) { introDone = true }
+                            introSound?.play(.open)
+                            withAnimation(.easeIn(duration: 0.3)) { showWordmark = false }
+                        case .finished:
+                            introSound?.finish()
+                            introSound = nil
+                            withAnimation(.easeOut(duration: 0.3)) { introDone = true }
                         }
                     }
                     Wordmark(message: model.message, size: geo.size)
@@ -78,7 +78,7 @@ struct ContentView: View {
                         Text(toast)
                             .font(.system(.callout, design: .rounded))
                             .padding(.horizontal, 16).padding(.vertical, 9)
-                            .glassEffect(.regular, in: .capsule)
+                            .tweenPanel(in: .capsule)
                             .transition(.opacity)
                     }
                     if openEdge == .bottom {
@@ -102,7 +102,15 @@ struct ContentView: View {
         .animation(.spring(duration: 0.35, bounce: 0.15), value: openEdge)
         .animation(.easeInOut(duration: 0.25), value: model.toast)
         .frame(minWidth: 720, minHeight: 405)
-        .onAppear { model.start() }
+        .onAppear {
+            if !introDone && UserDefaults.standard.bool(forKey: SettingKey.introSounds) {
+                introSound = IntroSound(volume: model.muted ? 0 : Float(model.volume))
+                introSound?.play(.gather)
+            }
+            model.start()
+        }
+        .onChange(of: model.volume) { introSound?.setVolume(model.muted ? 0 : Float(model.volume)) }
+        .onChange(of: model.muted) { introSound?.setVolume(model.muted ? 0 : Float(model.volume)) }
     }
 
     /// Opens the panel for the edge the pointer is near, keeps it open while the pointer is on it,
@@ -168,7 +176,7 @@ private struct StatsPill: View {
         .font(.system(.callout, design: .rounded))
         .padding(.horizontal, 18)
         .padding(.vertical, 11)
-        .glassEffect(.regular, in: .capsule)
+        .tweenPanel(in: .capsule)
         .help("Signal: what the console sends. Game: new pictures per second. Mac delay: from the Mac receiving a frame to it being on screen.")
     }
 
@@ -293,6 +301,13 @@ private struct ControlBar: View {
                     NSApp.keyWindow?.toggleFullScreen(nil)
                 }
                 .keyboardShortcut("f", modifiers: [.command, .control])
+                SettingsLink {
+                    Label("Settings", systemImage: "gearshape")
+                        .padding(.horizontal, 4)
+                }
+                .tweenButtonStyle()
+                .controlSize(.large)
+                .help("Settings (⌘,)")
             }
         }
     }
@@ -314,7 +329,7 @@ private struct ControlButton: View {
             Label(title, systemImage: systemImage)
                 .padding(.horizontal, 4)
         }
-        .buttonStyle(.glass)
+        .tweenButtonStyle()
         .controlSize(.large)
         .help(title)
     }
@@ -334,7 +349,7 @@ private struct PanelCard<Content: View>: View {
             content
         }
         .padding(20)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .tweenPanel(in: .rect(cornerRadius: 26))
     }
 }
 
@@ -390,10 +405,10 @@ private struct StatusCard: View {
                 .frame(maxWidth: 360)
             if model.state == .failed {
                 Button("Reconnect") { model.reconnect() }
-                    .buttonStyle(.glassProminent)
+                    .tweenButtonStyle(prominent: true)
             }
         }
         .padding(28)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .tweenPanel(in: .rect(cornerRadius: 24))
     }
 }
