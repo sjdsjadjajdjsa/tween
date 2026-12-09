@@ -19,6 +19,7 @@ enum SettingKey {
             "frameGenTarget": "sixty",
             "motionGuardLevel": "gentle",
             "instant": true,
+            "sharpen": 0.0,
             "volume": 1.0,
             "muted": false,
         ])

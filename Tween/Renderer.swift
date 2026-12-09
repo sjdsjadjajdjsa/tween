@@ -160,6 +160,19 @@ final class Renderer: NSObject {
 
     /// Instant: show each frame the moment it's drawn instead of waiting for the screen's next refresh.
     /// Lowest delay; a thin tear line can show when the picture moves fast.
+    private let lookLock = NSLock()
+    private var sharpenLevel: Float = 0
+
+    /// Picture sharpening, 0...1, brightness only. Done in the display shader: no extra pass, no delay.
+    func setSharpen(_ amount: Float) {
+        lookLock.lock(); sharpenLevel = min(max(amount, 0), 1); lookLock.unlock()
+    }
+
+    private var sharpen: Float {
+        lookLock.lock(); defer { lookLock.unlock() }
+        return sharpenLevel
+    }
+
     var instant = false {
         didSet { layer.displaySyncEnabled = !instant }
     }
@@ -508,6 +521,8 @@ final class Renderer: NSObject {
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+        var sharpenAmount = sharpen
+        encoder.setFragmentBytes(&sharpenAmount, length: MemoryLayout<Float>.stride, index: 1)
         for (i, t) in textures.enumerated() {
             encoder.setFragmentTexture(CVMetalTextureGetTexture(t), index: i)
         }

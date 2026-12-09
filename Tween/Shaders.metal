@@ -18,11 +18,25 @@ vertex VOut tween_vertex(uint vid [[vertex_id]], constant float2 &scale [[buffer
 
 // NV12 straight from the capture card: brightness (Y) and colour (CbCr) planes,
 // turned into RGB here on the GPU (BT.709, video range) instead of on the CPU.
+// Sharpening: a four-tap unsharp mask on brightness only, inside the same draw call. Colour is left
+// alone, so edges gain definition without fringing, and nothing is copied or added to the path.
+static inline float tween_sharpen(texture2d<float> luma, sampler s, float2 uv, float amount) {
+    float y = luma.sample(s, uv).r;
+    if (amount <= 0.001) { return y; }
+    float2 texel = 1.0 / float2(luma.get_width(), luma.get_height());
+    float around = luma.sample(s, uv + float2(0.0, -texel.y)).r
+                 + luma.sample(s, uv + float2(0.0,  texel.y)).r
+                 + luma.sample(s, uv + float2(-texel.x, 0.0)).r
+                 + luma.sample(s, uv + float2( texel.x, 0.0)).r;
+    return saturate(y + amount * (4.0 * y - around));
+}
+
 fragment float4 tween_fragment_nv12(VOut in [[stage_in]],
                                     texture2d<float> luma [[texture(0)]],
-                                    texture2d<float> chroma [[texture(1)]]) {
+                                    texture2d<float> chroma [[texture(1)]],
+                                    constant float &sharpen [[buffer(1)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
-    float y = luma.sample(s, in.uv).r;
+    float y = tween_sharpen(luma, s, in.uv, sharpen);
     float2 cbcr = chroma.sample(s, in.uv).rg;
     y = (y - 16.0 / 255.0) * (255.0 / 219.0);
     cbcr = (cbcr - 128.0 / 255.0) * (255.0 / 224.0);
@@ -39,12 +53,13 @@ fragment float4 tween_fragment_warp(VOut in [[stage_in]],
                                     texture2d<float> luma [[texture(0)]],
                                     texture2d<float> chroma [[texture(1)]],
                                     texture2d<float> motion [[texture(2)]],
-                                    constant float3 &params [[buffer(0)]]) {   // phase * sign, 1/W, 1/H
+                                    constant float3 &params [[buffer(0)]],     // phase * sign, 1/W, 1/H
+                                    constant float &sharpen [[buffer(1)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
     float2 vector = motion.sample(nearest, in.uv).rg;
     float2 uv = clamp(in.uv + vector * float2(params.y, params.z) * params.x, 0.0, 1.0);
-    float y = luma.sample(s, uv).r;
+    float y = tween_sharpen(luma, s, uv, sharpen);
     float2 cbcr = chroma.sample(s, uv).rg;
     y = (y - 16.0 / 255.0) * (255.0 / 219.0);
     cbcr = (cbcr - 128.0 / 255.0) * (255.0 / 224.0);
@@ -69,7 +84,17 @@ fragment float4 tween_fragment_yuy2(VOut in [[stage_in]], texture2d<float> frame
 }
 
 // Fallback if a card only hands over ready-made RGB frames.
-fragment float4 tween_fragment_rgb(VOut in [[stage_in]], texture2d<float> frame [[texture(0)]]) {
+fragment float4 tween_fragment_rgb(VOut in [[stage_in]], texture2d<float> frame [[texture(0)]],
+                                   constant float &sharpen [[buffer(1)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
-    return frame.sample(s, in.uv);
+    float3 rgb = frame.sample(s, in.uv).rgb;
+    if (sharpen > 0.001) {
+        float2 texel = 1.0 / float2(frame.get_width(), frame.get_height());
+        float3 around = frame.sample(s, in.uv + float2(0.0, -texel.y)).rgb
+                      + frame.sample(s, in.uv + float2(0.0,  texel.y)).rgb
+                      + frame.sample(s, in.uv + float2(-texel.x, 0.0)).rgb
+                      + frame.sample(s, in.uv + float2( texel.x, 0.0)).rgb;
+        rgb = saturate(rgb + sharpen * (4.0 * rgb - around));
+    }
+    return float4(rgb, 1);
 }

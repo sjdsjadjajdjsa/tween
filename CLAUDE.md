@@ -143,6 +143,10 @@ Thin details (Arthur's hair) glitch in generated frames during fast spins, worst
 
 Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagnostics/usage.log`, sampled with `ps`). No Neural-off baseline yet. CJ wants Tween to cost the Mac next to nothing: find what the 39% is (render-thread sleep/semaphores, per-frame grids, SwiftUI stats timer).
 
+## Sharpening (shipped 2026-12-08)
+
+A four-tap unsharp mask on brightness, inside the existing display shaders (`tween_sharpen` in `Shaders.metal`; NV12, warp and RGB paths), driven by `renderer.setSharpen(0...1)` and the `sharpen` setting, 0-100 % slider in the left panel under the frame-gen controls. Default 0 (off). Cost: four texture taps in the same draw call - no extra pass, no frame, no measurable delay. Verified by rendering one still through the real `tween_fragment_rgb` at 0 and 0.8: edge energy (mean |Laplacian| of luma) 1.77 -> 6.36, i.e. 3.6x, same input.
+
 ## Upscaling: what Apple actually offers (probed 2026-12-08)
 
 `VTLowLatencySuperResolutionScalerConfiguration` (VideoToolbox, macOS 26+) is **supported** on this Mac: `maximumDimensions` 1280×1280, `minimumDimensions` 96×96, scale factors 1.5 / 2.0 / 4.0. Measured with a standalone probe: **1280×720 → 1920×1080 (×1.5) works at 1.4 ms per frame** (median, n=10); a **1920×1080 source is refused** (destination pool comes back nil), and 1280×720 ×2.0 is refused too. So it cannot upscale a 1080p capture — don't promise 1080p → 4K with it. MetalFX (`MTLFXSpatialScaler`, `MTLFXTemporalScaler`, `MTLFXFrameInterpolator`) is the other local option: spatial takes any size; temporal needs the game's motion vectors and depth, which a capture card never provides.

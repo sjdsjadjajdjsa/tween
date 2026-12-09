@@ -49,6 +49,7 @@ Capture-card frame generation took off with Windows apps, and every project we c
 | Liquid launch animation with sound, Metal shaders, no files | ✅ |
 | Settings: intro, theme (Auto / Light / Dark), Liquid Glass or Solid panels | ✅ |
 | Live stats: signal, real game FPS, shown FPS, Mac delay | ✅ |
+| **Sharpen** (0-100 %): edge definition from four taps in the display shader, no extra frame, no delay | ✅ |
 | Screenshots to Pictures/Tween | ✅ |
 | **Motion guard** (Off / Gentle / Strong): skips the generated frame in camera turns and shows the real frame at once (~5 ms instead of ~40) | ✅ |
 | **Diagnostics**: live delay graph and a breakdown of where each generated frame's time goes | ✅ |
@@ -79,7 +80,6 @@ What's being considered, and how honest each one can be about what it will show:
 
 | | |
 |---|---|
-| **Sharpen** — contrast-adaptive sharpening in the display shader (CAS-style) | Next. Costs nothing: same draw call, no extra frame, no delay. The one quality feature that is visible on any display |
 | **60 FPS games to 120** — Lookahead filling the 8 ms half-gap | Next, and it needs a real ride to judge |
 | **ML upscale** — probed on this Mac: Apple's `VTLowLatencySuperResolutionScaler` accepts sources up to **1280×1280** and scaled 1280×720 to 1920×1080 in **1.4 ms**; it refuses 1920×1080 outright | Not the route for a 1080p capture, as measured. Bigger output would need MetalFX's spatial scaler — and on a 1080p display neither is visible |
 | **Lookahead on Apple's optical flow** — `VTOpticalFlowConfiguration` instead of Vision | Worth trying: Apple's flow may smear less on thin detail than the Vision request does |
@@ -193,6 +193,7 @@ Keyboard: **⌃⌘F** fullscreen, **⌘,** settings. Every panel choice, includi
 |---|---|
 | **Method: Off / Neural / Lookahead** | *Neural* adds a generated frame between every two real ones (smooth; the real frame waits ~37 ms). *Lookahead* shows the real frame the moment it arrives and predicts the rest of the gap from the camera's motion (responsive, ~5 ms; the prediction can smear at the edges). Neural is the default; [the two methods in full](#frame-generation). |
 | **Smooth to: 60 fps / Double** | *60 fps* smooths 30 FPS games to 60 and leaves 60 FPS games alone. *Double* fills every gap: 30 → 60 always, and 60 → 120 where the method can keep up (Lookahead; Neural needs ~16 ms per frame and won't attempt it). |
+| **Sharpen: 0-100 %** | Edge definition for the picture, brightness only, done in the shader that already draws the frame. Measured on one still: 3.6x the edge energy at 80 %. Costs nothing - no extra pass, no extra frame. |
 | **Motion guard: Off / Gentle / Strong** | In camera turns, thin details like hair can glitch in a generated frame. The guard measures camera speed and, where it fires, drops the generated frame and shows the real one immediately — the most responsive the picture gets, at the game's own frame rate. *Gentle* fires on really fast spins, *Strong* on ordinary turns. It can't add delay. |
 | **Instant** | Shows each frame the moment it's ready instead of waiting for the screen's refresh. Lowest delay; a thin tear line can appear in fast motion. |
 

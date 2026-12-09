@@ -27,6 +27,11 @@ final class TweenModel {
     var instant = false {
         didSet { renderer?.instant = instant; Self.defaults.set(instant, forKey: Keys.instant) }
     }
+
+    /// Picture sharpening, 0...1 (0 = off). Brightness only, in the display shader.
+    var sharpen: Double = 0 {
+        didSet { renderer?.setSharpen(Float(sharpen)); Self.defaults.set(sharpen, forKey: Keys.sharpen) }
+    }
     var volume: Double = 1.0 {
         didSet { applyVolume(); Self.defaults.set(volume, forKey: Keys.volume) }
     }
@@ -64,6 +69,7 @@ final class TweenModel {
     private static let defaults = UserDefaults.standard
     private enum Keys {
         static let instant = "instant", volume = "volume", muted = "muted"
+        static let sharpen = "sharpen"
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
     }
@@ -105,6 +111,7 @@ final class TweenModel {
         }
         let d = Self.defaults
         instant = d.bool(forKey: Keys.instant)
+        sharpen = d.double(forKey: Keys.sharpen)
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
@@ -112,6 +119,7 @@ final class TweenModel {
         motionGuardLevel = d.string(forKey: Keys.motionGuard) ?? "gentle"
         applyMotionGuard()
         renderer?.instant = instant  // didSet doesn't run inside init
+        renderer?.setSharpen(Float(sharpen))
         renderer?.onFirstPresent = { [weak self] in
             DispatchQueue.main.async {
                 guard let self, !self.firstFrameShown else { return }

@@ -291,6 +291,26 @@ private struct FrameGenPanel: View {
 
             Divider().padding(.vertical, 4)
 
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Sharpen")
+                    Spacer()
+                    Text(model.sharpen < 0.005 ? "Off" : "\(Int((model.sharpen * 100).rounded()))%")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Slider(value: $model.sharpen, in: 0...1) {
+                    Text("Sharpen")
+                }
+                .labelsHidden()
+                Text("Edge definition, brightness only, four taps in the display shader. No extra frame, no delay.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider().padding(.vertical, 4)
+
             Toggle(isOn: $model.instant) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Instant")
