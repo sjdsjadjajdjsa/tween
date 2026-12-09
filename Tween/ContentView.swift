@@ -427,8 +427,9 @@ private struct ControlBar: View {
                     NSApp.keyWindow?.toggleFullScreen(nil)
                 }
                 .keyboardShortcut("f", modifiers: [.command, .control])
+                // Command-comma belongs to the Play menu item: registering it here as well would leave the
+                // shortcut working only while the bar happens to be on screen.
                 ControlButton("Settings", systemImage: "gearshape") { model.settingsShown = true }
-                    .keyboardShortcut(",", modifiers: .command)
                     .help("Settings (⌘,)")
             }
         }
