@@ -19,9 +19,12 @@
   <img src=".github/assets/frame-gen.png" alt="The Frame Gen panel over a game: Method Off / Neural / Lookahead, Target 60 or 90, Motion guard, Instant, Sharpen" width="49%">
 </p>
 <p align="center">
+  <img src=".github/assets/compare.png" alt="Record Compare on a night highway: the left half is the last real frame, the right half is the frame Tween generated between it and the next one" width="100%">
+</p>
+<p align="center">
   <img src=".github/assets/diagnostics.png" alt="The diagnostics card: two minutes of Mac delay as a graph, and where the last two seconds went" width="49%">
 </p>
-<p align="center"><sub>The launch animation · Frame generation in one panel · The honest delay meter, live</sub></p>
+<p align="center"><sub>The launch animation · Frame generation in one panel · <b>Record Compare</b>: left, the last real frame; right, the frame Tween generated between it and the next · The honest delay meter, live</sub></p>
 
 ## Why Tween
 

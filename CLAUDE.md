@@ -192,6 +192,10 @@ The multi-frame rewrite moved the camera-motion estimate *inside* the generation
 - All panels use one corner radius, 26, `style: .continuous` (the macOS squircle) - earlier there were 24 and 26 and two corner styles.
 - The Sound panel's device line is truncated in the middle with the full name in a tooltip, so a long DAC name can't push the panel's layout.
 
+## README image from a real Compare clip (2026-12-09)
+
+`scripts`-free: the clip is pulled from `Movies/Tween`, and `/tmp/pick.swift`-style sampling picks the **frame whose two halves differ most** (mean absolute difference between left and right on a 192×108 grid) instead of a guessed timestamp - a still with no motion shows nothing. The chosen frame (27.5 s clip, best at 20.5 s, difference 8.2) is `.github/assets/compare.png` and leads the Screenshots section. Clips stay out of the repo (129 MB); only the still is committed.
+
 ## Colour grading and the quality setting that did not ship (2026-12-09)
 
 - **Picture panel** (right edge, under Sound): Saturation 0-200 %, Vibrance / Contrast / Warmth -100…+100, neutral by default, Reset. All of it is a `ColourParams` uniform applied in `tween_fragment_nv12`, `tween_fragment_warp` and the RGB fallback, in the draw that already happens - no extra pass, no delay. Neutral values keep the picture bit-identical, so it cannot regress anyone who leaves it alone.
