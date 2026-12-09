@@ -1,0 +1,39 @@
+#!/bin/zsh
+# Builds Tween (Release) and relaunches it, so nobody has to remember the
+# DEVELOPER_DIR / DerivedData dance. Pass --no-run to only build.
+#   scripts/build-run.sh
+#   scripts/build-run.sh --no-run
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+
+echo "Building…"
+if ! build=$(xcodebuild -project Tween.xcodeproj -scheme Tween -configuration Release \
+        -allowProvisioningUpdates build 2>&1); then
+    print -r -- "$build" | grep -E "error:|BUILD FAILED" | head -30
+    exit 1
+fi
+print -r -- "$build" | grep -E "^(\*\* BUILD|.*warning: .*Tween/)" | head -10
+
+app=$(ls -d "$HOME"/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app 2>/dev/null | head -1)
+if [[ -z $app ]]; then
+    echo "Couldn't find the built app in DerivedData."
+    exit 1
+fi
+
+if [[ ${1:-} == --no-run ]]; then
+    echo "Built $app"
+    exit 0
+fi
+
+# A sheet can make the AppleScript quit come back as "user canceled", so wait for it to go
+# and fall back to a plain terminate signal.
+osascript -e 'tell application id "io.github.sjdsjadjajdjsa.tween" to quit' 2>/dev/null
+for _ in {1..15}; do pgrep -f "Tween.app/Contents/MacOS/Tween" >/dev/null || break; sleep 0.2; done
+if pgrep -f "Tween.app/Contents/MacOS/Tween" >/dev/null; then
+    pkill -TERM -f "Tween.app/Contents/MacOS/Tween" 2>/dev/null
+    sleep 1
+fi
+open "$app"
+echo "Running $app"

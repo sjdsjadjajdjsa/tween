@@ -16,7 +16,17 @@ final class FrameStats {
     private var generated: [CFTimeInterval] = []
     private var guarded: [CFTimeInterval] = []
     private var latencies: [Double] = []
+    private var samples: [Sample] = []
     private var stampGaps: [Double] = []
+
+    /// One reading from the stats timer, for the diagnostics graph.
+    struct Sample: Identifiable {
+        let time: CFTimeInterval
+        let latencyMs: Double
+        let gameFPS: Double
+        let shownFPS: Double
+        var id: CFTimeInterval { time }
+    }
 
     struct Snapshot {
         var signalFPS: Double
@@ -64,6 +74,12 @@ final class FrameStats {
         guarded.append(now); trim(&guarded)
     }
 
+    /// The last ~2.5 minutes of readings, oldest first.
+    func history() -> [Sample] {
+        lock.lock(); defer { lock.unlock() }
+        return samples
+    }
+
     func snapshot() -> Snapshot {
         let now = CACurrentMediaTime()
         lock.lock(); defer { lock.unlock() }
@@ -72,8 +88,11 @@ final class FrameStats {
             let recent = list.suffix(60)
             return recent.isEmpty ? 0 : recent.reduce(0, +) / Double(recent.count) * 1000
         }
-        return Snapshot(signalFPS: perSecond(captures), gameFPS: perSecond(uniques),
-                        shownFPS: perSecond(presents), generatedFPS: perSecond(generated), guardedFPS: perSecond(guarded), latencyMs: avgMs(latencies),
+        let game = perSecond(uniques), shown = perSecond(presents), latency = avgMs(latencies)
+        samples.append(Sample(time: now, latencyMs: latency, gameFPS: game, shownFPS: shown))
+        if samples.count > 600 { samples.removeFirst(samples.count - 600) }   // 4 readings a second
+        return Snapshot(signalFPS: perSecond(captures), gameFPS: game,
+                        shownFPS: shown, generatedFPS: perSecond(generated), guardedFPS: perSecond(guarded), latencyMs: latency,
                         stampMs: avgMs(stampGaps))
     }
 

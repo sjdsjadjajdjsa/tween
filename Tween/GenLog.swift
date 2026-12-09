@@ -7,6 +7,15 @@ import QuartzCore
 /// picture nothing. Every 2 s the stats timer writes the last ~20 s of rows to `Diagnostics/gen.csv` and
 /// puts the averages in the `live.log` line, which is how the pacing gets checked and tuned.
 final class GenLog {
+    /// Averages of the gaps since the last `flush()`, for the diagnostics panel. Read on the main thread.
+    struct Averages {
+        var samples = 0
+        var mid = Double.nan, pool = Double.nan, proc = Double.nan, queue = Double.nan
+        var idle = Double.nan, est = Double.nan, sleepAsked = Double.nan, sleep = Double.nan
+        var drawable = Double.nan, present = Double.nan, busy = Double.nan, total = Double.nan
+    }
+
+    private(set) var averages = Averages()
     /// A moment that happens on Metal's own thread when the frame reaches the screen. Filled in later,
     /// so the row is written after the presents have landed.
     final class Mark {
@@ -41,6 +50,7 @@ final class GenLog {
     private var batch: [Row] = []       // rows since the last flush, for the averages
     private let lock = NSLock()
     private let startTime = CACurrentMediaTime()
+    private var lastFlush = 0.0
     private let url: URL = {
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Tween/Diagnostics")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -58,7 +68,11 @@ final class GenLog {
         let rows = batch
         batch.removeAll(keepingCapacity: true)
         lock.unlock()
-        guard !rows.isEmpty else { return "" }
+        if rows.isEmpty {
+            if CACurrentMediaTime() - lastFlush > 3 { averages = Averages() }   // stale: stop showing it
+            return ""
+        }
+        lastFlush = CACurrentMediaTime()
 
         recent.append(contentsOf: rows)
         if recent.count > 4000 { recent.removeFirst(recent.count - 4000) }   // ~2 min at 30 gaps/s
@@ -77,6 +91,11 @@ final class GenLog {
             for r in rows { let v = pick(r); if v.isFinite { sum += v; n += 1 } }
             return n == 0 ? .nan : sum / Double(n)
         }
+        averages = Averages(samples: rows.count, mid: mean(\.mid), pool: mean(\.midPool), proc: mean(\.midProc),
+                            queue: mean(\.queue), idle: mean(\.idle), est: mean(\.est),
+                            sleepAsked: mean(\.sleepAsked), sleep: mean(\.slp), drawable: mean(\.realND),
+                            present: mean { $0.realPres?.ms ?? .nan }, busy: mean(\.busy),
+                            total: mean { $0.realTotal?.ms ?? .nan })
         return String(format: "mid=%.1f pool=%.1f proc=%.1f q=%.1f idle=%.1f est=%.1f slp=%.1f nd=%.1f pres=%.1f busy=%.1f tot=%.1f",
                       mean(\.mid), mean(\.midPool), mean(\.midProc), mean(\.queue), mean(\.idle), mean(\.est),
                       mean(\.slp), mean(\.realND), mean { $0.realPres?.ms ?? .nan }, mean(\.busy),

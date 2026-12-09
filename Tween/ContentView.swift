@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var idleTask: Task<Void, Never>?
     @State private var introDone = !UserDefaults.standard.bool(forKey: SettingKey.introEnabled)
     @State private var introSound: IntroSound?
+    @State private var diagnosticsShown = false
 
     var body: some View {
         GeometryReader { geo in
@@ -80,7 +81,7 @@ struct ContentView: View {
                             .transition(.opacity)
                     }
                     if openEdge == .bottom {
-                        ControlBar(model: model)
+                        ControlBar(model: model) { diagnosticsShown = true }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -101,6 +102,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.25), value: model.toast)
         .animation(.spring(duration: 0.35, bounce: 0.15), value: model.recordingSince)
         .frame(minWidth: 720, minHeight: 405)
+        .sheet(isPresented: $diagnosticsShown) { DiagnosticsPanel(model: model) }
         .onAppear {
             if !introDone && UserDefaults.standard.bool(forKey: SettingKey.introSounds) {
                 introSound = IntroSound(volume: model.muted ? 0 : Float(model.volume))
@@ -315,6 +317,7 @@ private struct SoundPanel: View {
 
 private struct ControlBar: View {
     let model: TweenModel
+    let onDiagnostics: () -> Void
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
@@ -332,6 +335,8 @@ private struct ControlBar: View {
                 .help(model.canRecordCompare || model.recordingSince != nil
                       ? "Records a split-screen video: original on the left, Neural on the right. Saved to Movies → Tween."
                       : "Turn on Neural in the left panel to compare.")
+                ControlButton("Diagnostics", systemImage: "chart.xyaxis.line") { onDiagnostics() }
+                    .help("Live delay graph and where each generated frame's time goes.")
                 ControlButton("Reconnect", systemImage: "arrow.clockwise") { model.reconnect() }
                 ControlButton("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") {
                     NSApp.keyWindow?.toggleFullScreen(nil)

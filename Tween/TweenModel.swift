@@ -84,6 +84,10 @@ final class TweenModel {
 
     var rendererForView: Renderer? { renderer }
 
+    /// Diagnostics for the panel: the delay history and where each generated frame's time went.
+    func delayHistory() -> [FrameStats.Sample] { renderer?.stats.history() ?? [] }
+    var genAverages: GenLog.Averages { renderer?.genLog.averages ?? .init() }
+
     init() {
         renderer = Renderer.make()
         if renderer == nil {
