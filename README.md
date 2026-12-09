@@ -195,7 +195,7 @@ None of these touch the picture, so none of them add delay.
 
 ## Diagnostics
 
-Tween writes plain-text logs to `~/Projects/Tween/Diagnostics/` (git-ignored) so a play session can be read back afterwards:
+Tween writes plain-text logs so a play session can be read back afterwards: to `~/Projects/Tween/Diagnostics/` when the source tree is there (that folder is git-ignored), otherwise to `~/Library/Logs/Tween/`.
 
 | File | What's in it |
 |---|---|

@@ -80,7 +80,7 @@ final class DuplicateDetector {
             text += String(format: "%6.2f – %-6@ %6d  %@\n", Self.bins[i],
                            Self.bins[i + 1] > 1e8 ? "up" : String(format: "%.2f", Self.bins[i + 1]), counts[i], bar)
         }
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Tween/Diagnostics")
+        let dir = DiagnosticsFolder.url
         try? text.write(to: dir.appendingPathComponent("dupdiff.txt"), atomically: true, encoding: .utf8)
     }
 }

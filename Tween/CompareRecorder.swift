@@ -148,7 +148,7 @@ final class CompareRecorder {
             audioInput?.markAsFinished()
             writer.finishWriting { [self] in
                 let ok = writer.status == .completed && frames > 0
-                if !ok { try? FileManager.default.removeItem(at: url) }
+                if !ok { try? FileManager.default.removeItem(at: self.url) }
                 DispatchQueue.main.async { done(ok ? url : nil) }
             }
         }

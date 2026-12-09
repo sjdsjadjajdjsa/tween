@@ -189,7 +189,6 @@ fragment float4 intro_fragment(IntroOut in [[stage_in]], constant IntroUniforms 
     float3 L = normalize(float3(-0.45, 0.65, 0.65));
     float3 V = float3(0, 0, 1);
     float3 H = normalize(L + V);
-    float diffuse = 0.55 + 0.45 * max(dot(n, L), 0.0);
     float spec = pow(max(dot(n, H), 0.0), 70.0) * 1.1 + pow(max(dot(n, H), 0.0), 10.0) * 0.18;
     float fresnel = pow(1 - n.z, 3.0);
 

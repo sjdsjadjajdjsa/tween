@@ -77,7 +77,7 @@ final class TweenModel {
     private let ciContext = CIContext()
     private var logTick = 0
     private let logURL: URL = {
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Tween/Diagnostics")
+        let dir = DiagnosticsFolder.url
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("live.log")
     }()

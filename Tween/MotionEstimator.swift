@@ -103,7 +103,7 @@ final class MotionLog {
         let text = "Camera motion between real frames (\(seen) gaps, \(guarded) guarded)\n\n"
             + table("Slide (pixels at 1080p)", pixelBins, pixelCounts) + "\n"
             + table("Leftover difference once lined up (0–255)", errorBins, errorCounts)
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Tween/Diagnostics")
+        let dir = DiagnosticsFolder.url
         try? text.write(to: dir.appendingPathComponent("motion.txt"), atomically: true, encoding: .utf8)
     }
 }

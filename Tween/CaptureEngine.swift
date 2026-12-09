@@ -207,7 +207,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         lines.append("")
         lines.append("Game Mode keys in built app: LSSupportsGameMode=\(Bundle.main.object(forInfoDictionaryKey: "LSSupportsGameMode") ?? "missing") GCSupportsGameMode=\(Bundle.main.object(forInfoDictionaryKey: "GCSupportsGameMode") ?? "missing") category=\(Bundle.main.object(forInfoDictionaryKey: "LSApplicationCategoryType") ?? "missing")")
         lines.append("Active: \(CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)) \(fourCC(CMFormatDescriptionGetMediaSubType(device.activeFormat.formatDescription))) min duration \(device.activeVideoMinFrameDuration.seconds)")
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Tween/Diagnostics")
+        let dir = DiagnosticsFolder.url
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("formats.txt"), atomically: true, encoding: .utf8)
     }
@@ -283,9 +283,18 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     /// Puts the chosen format back. Called on the capture queue right after a commit,
     /// because that is when macOS resets the card.
     private func restoreChosenFormat() {
-        guard let fallen = fallenRate(), let chosen, let device else { return }
-        Self.apply(chosen, to: device)
-        onFormatRestored?(fallen)
+        guard let fallen = fallenRate() else { return }
+        scheduleFormatFix(fallen)
+    }
+
+    /// Applying a format takes the device lock, which can block for a few milliseconds: never do that
+    /// on the capture thread, where it would delay a frame.
+    private func scheduleFormatFix(_ fallen: Double) {
+        fixQueue.async { [weak self] in
+            guard let self, let chosen = self.chosen, let device = self.device else { return }
+            Self.apply(chosen, to: device)
+            self.onFormatRestored?(fallen)
+        }
     }
 
     /// A slow safety net for a fallback Tween did not cause (HDMI re-sync, display change):
@@ -293,10 +302,6 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     /// capture thread so a frame never waits on it.
     private func watchFormat() {
         guard let fallen = fallenRate() else { return }
-        fixQueue.async { [weak self] in
-            guard let self, let chosen = self.chosen, let device = self.device else { return }
-            Self.apply(chosen, to: device)
-            self.onFormatRestored?(fallen)
-        }
+        scheduleFormatFix(fallen)
     }
 }
