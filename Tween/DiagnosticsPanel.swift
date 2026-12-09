@@ -43,6 +43,18 @@ struct DiagnosticsPanel: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
+            if model.frameGenMethod == "neural" {
+                HStack(spacing: 12) {
+                    Button("Measure frame quality") { model.measureFrameQuality() }
+                        .disabled(model.qualityText == "Measuring…")
+                    Text(model.qualityText.isEmpty
+                         ? "Takes a real frame the model never saw, rebuilds it, and scores the rebuild against the original (PSNR). Pauses generation for a second."
+                         : model.qualityText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Text("Mac delay runs from the frame reaching your Mac to it being on screen. The capture card's own delay can't be seen by software.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

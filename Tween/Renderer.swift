@@ -264,6 +264,94 @@ final class Renderer: NSObject {
     /// What the last generated gap decided (diagnostics: "ok 2x", "none", "guard").
     private(set) var lastNote = ""
 
+    // MARK: - Quality measurement (PSNR)
+
+    /// While a measurement runs, three consecutive real frames are collected: the model is given the first
+    /// and the third and asked for the one in between, and the result is scored against the middle frame it
+    /// never saw. Frame generation pauses for the second or two this takes, so nothing else is disturbed.
+    private var qualitySamplesWanted = 0
+    private var qualitySamples: [CVPixelBuffer] = []
+    private var qualityMSE = 0.0
+    private var qualityCount = 0
+    private var qualityDone: ((Double?) -> Void)?
+    private var qualityBusy = false
+
+    var isMeasuringQuality: Bool { qualitySamplesWanted > 0 }
+
+    /// The Neural model, when it is the selected method - a measurement needs it.
+    private var neuralInterpolator: NeuralInterpolator? {
+        if case .neural(let interpolator)? = frameGen?.method { return interpolator }
+        return nil
+    }
+
+    func measureQuality(samples: Int = 8, done: @escaping (Double?) -> Void) {
+        qualitySamplesWanted = samples
+        qualitySamples.removeAll()
+        qualityMSE = 0
+        qualityCount = 0
+        qualityDone = done
+    }
+
+    /// Render thread: collect and score. Called for each new real frame while a measurement is armed.
+    private func collectForQuality(_ buffer: CVPixelBuffer) {
+        guard qualitySamplesWanted > 0, !qualityBusy else { return }
+        qualitySamples.append(buffer)
+        guard qualitySamples.count == 3 else { return }
+        let first = qualitySamples[0], middle = qualitySamples[1], last = qualitySamples[2]
+        qualitySamples.removeAll()
+        qualityBusy = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            var mse: Double?
+            if let generated = (self.neuralInterpolator?.midpoint(previous: first, previousTime: 0,
+                                                                   current: last, currentTime: 0, phase: 0.5)) {
+                mse = Self.lumaMSE(generated, middle)
+            }
+            DispatchQueue.main.async {
+                self.qualityBusy = false
+                if let mse {
+                    self.qualityMSE += mse
+                    self.qualityCount += 1
+                }
+                if self.qualityCount >= self.qualitySamplesWanted || self.qualitySamplesWanted == 0 {
+                    self.qualitySamplesWanted = 0
+                    let done = self.qualityDone
+                    self.qualityDone = nil
+                    let psnr = self.qualityCount > 0 && self.qualityMSE > 0
+                        ? 10 * log10((255.0 * 255.0) / (self.qualityMSE / Double(self.qualityCount)))
+                        : nil
+                    done?(psnr)
+                }
+            }
+        }
+    }
+
+    /// Mean squared error over the luma plane: the standard way to score a rebuilt frame.
+    private static func lumaMSE(_ a: CVPixelBuffer, _ b: CVPixelBuffer) -> Double? {
+        let w = min(CVPixelBufferGetWidthOfPlane(a, 0), CVPixelBufferGetWidthOfPlane(b, 0))
+        let h = min(CVPixelBufferGetHeightOfPlane(a, 0), CVPixelBufferGetHeightOfPlane(b, 0))
+        CVPixelBufferLockBaseAddress(a, .readOnly)
+        CVPixelBufferLockBaseAddress(b, .readOnly)
+        defer {
+            CVPixelBufferUnlockBaseAddress(a, .readOnly)
+            CVPixelBufferUnlockBaseAddress(b, .readOnly)
+        }
+        guard let pa = CVPixelBufferGetBaseAddressOfPlane(a, 0),
+              let pb = CVPixelBufferGetBaseAddressOfPlane(b, 0) else { return nil }
+        let ra = CVPixelBufferGetBytesPerRowOfPlane(a, 0)
+        let rb = CVPixelBufferGetBytesPerRowOfPlane(b, 0)
+        var total = 0.0
+        for y in stride(from: 0, to: h, by: 2) {
+            let rowA = pa.assumingMemoryBound(to: UInt8.self) + y * ra
+            let rowB = pb.assumingMemoryBound(to: UInt8.self) + y * rb
+            for x in stride(from: 0, to: w, by: 2) {
+                let d = Double(Int(rowA[x]) - Int(rowB[x]))
+                total += d * d
+            }
+        }
+        return total / Double((w / 2) * (h / 2))
+    }
+
     private let visibilityLock = NSLock()
     private var visible = true
     private var resyncNeeded = false
@@ -313,7 +401,9 @@ final class Renderer: NSObject {
         guard consumeVisibility() else { return }
         let showBegan = CACurrentMediaTime()
         let recorder = self.recorder
-        guard let fg = frameGen, frame.isNew else {
+        if frame.isNew && isMeasuringQuality { collectForQuality(frame.buffer) }
+        // A measurement pauses generation so the frames it looks at are the card's own, undistributed.
+        guard let fg = frameGen, frame.isNew, !isMeasuringQuality else {
             if frameGen == nil { lastReal = nil }
             draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
             recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)

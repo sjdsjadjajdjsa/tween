@@ -175,6 +175,12 @@ CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` 
 - Bonus: Record Compare no longer reconfigures the session at all (`beginAudioTap`/`endAudioTap` only set/clear a closure), so the 20 Hz fallback cannot be triggered by recording.
 - `live.log` carries `audio=on/<buffers>`; it should climb ~94/s at 48 kHz with 512-frame buffers.
 
+## Quality check (PSNR) and card recovery (2026-12-08)
+
+- **PSNR quality check**: a button in the diagnostics card (Neural only). While it runs, frame generation pauses, three consecutive real frames are collected, the model is asked for the middle one from the outer two, and the result is scored against the frame it never saw (mean squared error over luma -> dB). 8 samples, ~1 s. It changes no setting and stops by itself. CJ has not pressed it yet: the number is unverified until he does.
+- **Card recovery**: if the signal is 0 for ~2 s while the app believes it is live, `TweenModel.beginRecovery()` retries opening the card at 1 s, 2 s, then every 5 s until it comes back, showing "Looking for your capture card?". It never runs while frames flow, never touches a setting, and Reconnect cancels it. Unverified by unplugging (that needs CJ's hardware).
+- **Dropped on purpose**: auto-profile by game FPS. The dashboard reports ~0 fps, menus 30, cutscenes 24-30, and hitching games dip constantly - an automatic switch would thrash the owner's own settings. CJ's call, and the right one.
+
 ## Target rates: what multi-frame really costs (measured 2026-12-08)
 
 The renderer can make several interpolations inside one gap (the target divides the gap into slots; the real frame closes it). Measured on the pause screen, 30 FPS game, 1080p:

@@ -22,6 +22,11 @@ final class TweenModel {
     /// True once the first frame from the card is on screen (the loading screen waits for this).
     var firstFrameShown = false
     private let launchTime = CACurrentMediaTime()
+    /// The card can vanish (cable pulled, HDMI re-sync, another app grabbing it). When that happens Tween
+    /// looks for it again - 1 s, 2 s, then every 5 s - and never touches a setting. Nothing here runs while
+    /// frames are flowing, so a normal session behaves exactly as before.
+    private var recovery: Task<Void, Never>?
+    private var emptySignalTicks = 0
 
     // Settings, remembered between launches.
     var instant = false {
@@ -77,6 +82,8 @@ final class TweenModel {
 
     /// A short note that fades out, e.g. after saving a screenshot.
     var toast: String?
+    /// Result of the last quality measurement, shown in the diagnostics card.
+    var qualityText = ""
 
     private let renderer: Renderer?
     private let capture = CaptureEngine()
@@ -224,21 +231,7 @@ final class TweenModel {
             }
         }
         capture.start { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                switch result {
-                case .success(let info):
-                    self.state = .live
-                    self.deviceName = info.deviceName
-                    self.resolution = "\(info.width)×\(info.height)"
-                    self.hasAudio = info.hasAudio
-                    self.message = ""
-                    self.applyVolume()
-                case .failure(let failure):
-                    self.state = .failed
-                    self.message = failure.description
-                }
-            }
+            DispatchQueue.main.async { self?.apply(result) }
         }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -251,6 +244,7 @@ final class TweenModel {
             self.generatedFPS = s.generatedFPS
             self.logTick += 1
             if self.logTick % 8 == 0 { self.appendLog(s) }
+            self.watchForLostSignal(s)
         }
     }
 
@@ -311,8 +305,57 @@ final class TweenModel {
     }
 
     func reconnect() {
+        recovery?.cancel()
+        recovery = nil
         capture.stop()
         start()
+    }
+
+    // MARK: - Losing and finding the card
+
+    private func apply(_ result: Result<CaptureEngine.Info, CaptureEngine.Failure>) {
+        switch result {
+        case .success(let info):
+            state = .live
+            deviceName = info.deviceName
+            resolution = "\(info.width)×\(info.height)"
+            hasAudio = info.hasAudio
+            message = ""
+            emptySignalTicks = 0
+            applyVolume()
+        case .failure(let failure):
+            state = .failed
+            message = failure.description
+        }
+    }
+
+    /// Two seconds of no frames while we thought the card was live means it went away.
+    private func watchForLostSignal(_ snapshot: FrameStats.Snapshot) {
+        guard state == .live, recovery == nil else { return }
+        emptySignalTicks = snapshot.signalFPS < 1 ? emptySignalTicks + 1 : 0
+        guard emptySignalTicks >= 8 else { return }
+        beginRecovery()
+    }
+
+    private func beginRecovery() {
+        guard recovery == nil else { return }
+        state = .starting
+        message = "Looking for your capture card…"
+        recovery = Task { @MainActor [weak self] in
+            var attempt = 1
+            while !Task.isCancelled {
+                guard let self else { return }
+                let result = await withCheckedContinuation { (done: CheckedContinuation<Result<CaptureEngine.Info, CaptureEngine.Failure>, Never>) in
+                    self.capture.start { done.resume(returning: $0) }
+                }
+                self.apply(result)
+                if self.state == .live { break }
+                let pause = attempt == 1 ? 1 : (attempt == 2 ? 2 : 5)
+                attempt += 1
+                try? await Task.sleep(for: .seconds(pause))
+            }
+            self?.recovery = nil
+        }
     }
 
     private func applyVolume() {
@@ -333,6 +376,24 @@ final class TweenModel {
             showToast("Saved to Pictures → Tween")
         } catch {
             showToast("Couldn't save the screenshot")
+        }
+    }
+
+    /// Hold back a frame, rebuild it with the model, and score the rebuild against the original (PSNR).
+    /// Pauses frame generation for a second while it samples; changes no setting.
+    func measureFrameQuality() {
+        guard let renderer, frameGenMethod == "neural" else { return }
+        guard !renderer.isMeasuringQuality else { return }
+        qualityText = "Measuring…"
+        renderer.measureQuality(samples: 8) { [weak self] psnr in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let psnr {
+                    self.qualityText = String(format: "%.1f dB", psnr)
+                } else {
+                    self.qualityText = "No frames to measure"
+                }
+            }
         }
     }
 
