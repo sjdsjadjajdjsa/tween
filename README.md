@@ -186,6 +186,8 @@ In Xcode, pick your own team under *Signing & Capabilities* (any free Apple ID w
 
 ### Install without building it
 
+[![Download](https://img.shields.io/github/v/release/sjdsjadjajdjsa/tween?label=download&color=7c5cff)](https://github.com/sjdsjadjajdjsa/tween/releases/latest)
+
 Download **`Tween-0.2.0.dmg`** from [Releases](../../releases), open it, and drag **Tween** onto the Applications folder in the same window. The image is laid out for that one move, and the instruction macOS will need is printed on it.
 
 macOS will refuse the first launch with *"Apple could not verify Tween"* - this project has **no Apple Developer account** (no $99/year), so the app is signed ad-hoc instead of with a Developer ID, and it isn't notarised. To open it once:
@@ -231,7 +233,7 @@ The chart button in the bottom bar opens a live view: the last two minutes of Ma
 
 ### Settings
 
-**Updates** live in the card too: *Check for Updates* compares this build with the newest GitHub release and, if there is one, downloads the disk image and installs it in place. That is the only network traffic Tween ever makes, it happens only when you press the button, and it says plainly when it cannot check (for example, while the repository is private).
+**Updates** live in the card too: *Check for Updates* asks GitHub for the newest release, compares versions numerically, and - if there is a newer one - downloads the disk image and installs it in place, then reopens. That is the **only** network traffic Tween ever makes, and it happens only when you press the button.
 
 Settings is a **glass card over the picture** - the same `.glassEffect` treatment as the panels, because the picture is what the glass refracts (⌘, or the gear opens it, `Esc`/click away closes it). *Reset to defaults* sits at the bottom.
 
