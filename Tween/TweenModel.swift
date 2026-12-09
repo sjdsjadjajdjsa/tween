@@ -403,7 +403,10 @@ final class TweenModel {
             showToast("Turn on Neural in the left panel first")
             return
         }
-        guard canRecordClip else { return }
+        guard canRecordClip else {
+            showToast("No picture to record yet")
+            return
+        }
         guard let renderer, let recorder = CompareRecorder(device: renderer.device, withAudio: hasAudio, kind: kind) else {
             showToast("Couldn't start recording")
             return

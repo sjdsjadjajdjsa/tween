@@ -7,9 +7,9 @@
 
 Read this first. It sums up everything decided so far, so a new session can pick up without the old chat.
 
-## Where things stand (2026-12-09, v1.0 shipped)
+## Where things stand (2026-12-09, v1.1 shipped)
 
-**State:** repo is **public**, release **v1.0** is Latest with `Tween-1.0.dmg` and the 11-second comparison clip, the installed app at `/Applications/Tween.app` is 1.0, and the working tree is clean at the commit below this note. Nothing is half-finished.
+**State:** repo is **public**; release **v1.1** is Latest with `Tween-1.1.dmg` and a 12-second Record Compare clip (`tween-compare.mp4`, correct split). v1.1 = v1.0 + **Record** (⌃⌘R), the Record Compare squeeze fix, and the motion-guard stutter fix; Instant Replay was built and removed the same day. README leads with `reel.gif` (the opening of CJ's L.L.L edit, silent - **the full edit is never uploaded: it carries a copyrighted song**) and `compare.jpg`. CJ's edit toolkit lives outside the repo in `~/Projects/tween-edit` (`make.sh`, `plan.py`, `edit.metal`).
 
 **Shipped since the notes below were written:**
 - **Colour grading + Look presets** (`Neutral / Vivid / Cinematic / Warm`) and **deband**, all inside the display shader - no extra pass, no extra frame, no delay (measured: delay and frame spacing identical with the grade on).
@@ -20,7 +20,6 @@ Read this first. It sums up everything decided so far, so a new session can pick
 - **README**: 130 lines with the comparison video inline, screenshots, charts, and `docs/` for the long-form material.
 
 **Open, and only these:**
-0. **Record Compare was squeezing the picture** (fixed 2026-12-09, after v1.0): re-record the README still and the release clip.
 1. **PSNR was never measured.** The button exists in the diagnostics card. One press gives the number the README is missing.
 2. **90 beta has never been judged** by CJ in play - keep or drop.
 3. **Interactive compare** (freeze the picture, drag a divider between real and generated) - designed, not built. Pure GPU composite; the flashiest thing left.
@@ -398,12 +397,11 @@ Verified and fine: Info.plist strings, Game Mode keys and category in the built 
 
 ## Next steps, in order (2026-12-09)
 
-1. **Re-record the comparison** (v1.0's still and clip are squeezed, see "Record Compare" above): one Record Compare in motion, then refresh `.github/assets/compare.png` and the release clip.
-2. **CJ's two calls**: press Measure frame quality once; judge 90 beta in play.
-3. **Interactive compare** - the strongest remaining feature and the only one that shows frame generation honestly in one gesture.
-4. ~~Instant replay~~ - removed; do not rebuild without CJ asking (see "Instant Replay (removed)").
-5. **A real even 60** - half-size interpolation done properly (scale on the capture thread or in Metal), then judge the softness with CJ's eye.
-6. Only then: more picture features (the sharpening line needs an overshoot measurement of the shipped formula first).
+1. **CJ's two calls**: press Measure frame quality once; judge 90 beta in play.
+2. **Interactive compare** - the strongest remaining feature and the only one that shows frame generation honestly in one gesture.
+3. ~~Instant replay~~ - removed; do not rebuild without CJ asking (see "Instant Replay (removed)").
+4. **A real even 60** - half-size interpolation done properly (scale on the capture thread or in Metal), then judge the softness with CJ's eye.
+5. Only then: more picture features (the sharpening line needs an overshoot measurement of the shipped formula first).
 
 CJ's standards: test everything with real play before calling it done, no bloat, every feature must actually be good, no extra delay or resource cost.
 

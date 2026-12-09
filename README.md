@@ -13,15 +13,14 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/compare.png" alt="Record Compare on a night highway: the left half is the last real frame, the right half is the frame Tween generated between it and the next one" width="100%">
+  <img src=".github/assets/reel.gif" alt="The opening of a gameplay edit made from Tween recordings: twelve windows of GTA 6 and Red Dead Redemption 2 footage pop in pixelated and merge into one shot of a highway" width="100%">
 </p>
-<p align="center"><sub><b>Record Compare</b> · left: the last real frame · right: the frame Tween generated between it and the next</sub></p>
+<p align="center"><sub>The opening of an edit cut entirely from <b>Record</b> clips · GTA 6 and Red Dead Redemption 2 on an Xbox Series S, 60 fps with Neural</sub></p>
 
-https://github.com/user-attachments/assets/415121c7-b918-4cd8-965e-ad4a34d3ea26
-
-<p align="center"><sub>11 seconds, 60 fps · <a href="https://github.com/sjdsjadjajdjsa/tween/releases/download/v1.0/tween-compare.mp4">download it</a></sub></p>
-
-
+<p align="center">
+  <img src=".github/assets/compare.jpg" alt="Record Compare on a GTA 6 highway: the left half is the original picture, the right half is Tween's generated frame at the same moment" width="100%">
+</p>
+<p align="center"><sub><b>Record Compare</b> · left: the original picture · right: the frame Tween generated, same moment · <a href="https://github.com/sjdsjadjajdjsa/tween/releases/download/v1.1/tween-compare.mp4">watch the clip (60 fps)</a></sub></p>
 
 ## The numbers
 
@@ -42,14 +41,14 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 | **Neural frame generation** | Apple's low-latency interpolation model on the **Neural Engine**: a new frame between every two of the console's. Zero copies — the card's NV12 picture goes straight to the GPU. |
 | **Lookahead** *(experimental)* | Shows the real frame the moment it arrives and predicts the gap with Vision optical flow + a Metal warp. ~5 ms, at the cost of smearing on HUD and fast-moving characters. |
 | **Target: 60 / 90 beta** | *60* smooths 30 FPS games; *90 beta* fills what fits inside each gap (measured ~75 fps, +4 ms). Best effort by design — the pill shows what you actually got. |
-| **Motion guard** | Thin details glitch when something moves on its own — a head turning, a limb swinging — even if the camera is calm. The guard measures **both** the camera's slide and the share of the frame moving locally, drops the generated frame where it matters and shows the real one immediately. Off / Gentle / Strong, no added delay. |
+| **Motion guard** | Generated frames can glitch thin details in the most extreme moments: a whip-fast spin, a camera cut, half the screen moving on its own. The guard measures the camera's slide and the share of the frame moving locally, and skips the generated frame only there. *Gentle* (default) leaves normal play alone — 0.2 % of frames skipped in a real session; *Strong* catches more. No added delay. |
 | **Instant** | Shows each frame the moment it is ready instead of waiting for the display's refresh. Lowest delay; a thin tear line can appear in fast motion. |
 | **Picture + Look presets** | *Neutral · Vivid · Cinematic · Warm* set colour, sharpening and deband in one click; touch a slider and it becomes *Custom*. Everything runs inside the draw that already happens — no extra pass, no extra frame. |
 | **Record** (⌃⌘R) | Records the picture exactly as you see it, smooth frames included, full 1080p with sound, to Movies → Tween. |
-| **Record Compare** | Records a split-screen clip: the last real frame beside the frame Tween generated, at the same moment, with the card's sound. |
+| **Record Compare** | Records a split-screen clip: the original picture on the left, Tween's on the right, at the same moment, with the card's sound. |
 | **Honest stats** | Signal, real game FPS (repeats are detected, not counted), frames on screen, Mac delay, frame spacing, and the audio queue live in `live.log`. |
 | **Diagnostics card** | The last two minutes of delay as a graph, where each generated frame's time went, and a PSNR quality check on your own picture. |
-| **Hotkeys** | `⌃⌘S` screenshot · `⌃⌘M` next method · `⌃⌘G` next guard · `⌃⌘F` fullscreen · `⌘,` settings. All in the **Play** menu too. |
+| **Hotkeys** | `⌃⌘S` screenshot · `⌃⌘R` record · `⌃⌘M` next method · `⌃⌘G` next guard · `⌃⌘F` fullscreen · `⌘,` settings. All in the **Play** menu too. |
 
 <img src=".github/assets/methods.svg" alt="One 33 ms gap under three methods: Off shows one frame, Neural adds a generated frame in the middle, Lookahead predicts the next one early" width="100%">
 
@@ -88,7 +87,7 @@ The Windows projects are further along in features, and their own READMEs are th
 | Built for | **macOS 26, Apple Silicon** — Swift, Metal, SwiftUI | Windows 11 + DirectX 12; macOS exists as a smaller preview port |
 | Frame generation | **Apple's model, on the Neural Engine** | Their own models on the GPU (RIFE/DirectML, ANR from Apex Compute, vendor DLSS/FSR paths) |
 | Picture path | **NV12 from the card straight into a Metal texture — nothing copied** | not measured here |
-| Delay | **published per stage**, shown live, ~34 ms with generation | not published in this form |
+| Delay | **published per stage**, shown live, ~37 ms with generation | not published in this form |
 | Checking the result | **Record Compare**: split-screen video of the same moment | a PSNR frame test on the PC |
 | Setup | one app, no packages, no model downloads, no network | setup EXE plus a GPU runtime |
 | They have, Tween doesn't *(yet)* | — | super resolution, denoising, HDR, video playback mode, streaming sources, 120–240 Hz targets |
@@ -119,7 +118,7 @@ Tween is written against Apple's own frameworks, not on top of someone else's en
 
 | Framework | What Tween uses it for |
 |---|---|
-| [VideoToolbox](https://developer.apple.com/documentation/videotoolbox) | Apple's [frame processor](https://developer.apple.com/documentation/videotoolbox/frame-processing) for the Neural method — the [low-latency interpolation configuration](https://developer.apple.com/documentation/videotoolbox/vtlowlatencyframeinterpolationconfiguration) — and H.264 encoding for Record Compare |
+| [VideoToolbox](https://developer.apple.com/documentation/videotoolbox) | Apple's [frame processor](https://developer.apple.com/documentation/videotoolbox/frame-processing) for the Neural method — the [low-latency interpolation configuration](https://developer.apple.com/documentation/videotoolbox/vtlowlatencyframeinterpolationconfiguration) — and H.264 encoding for Record and Record Compare |
 | [Vision](https://developer.apple.com/documentation/vision) | [optical flow](https://developer.apple.com/documentation/vision/vngenerateopticalflowrequest) — the camera motion Lookahead warps with |
 | [Metal](https://developer.apple.com/metal/) | every pixel: the NV12 shaders, the Lookahead warp, the split-screen composite, the colour grade |
 | [CoreVideo](https://developer.apple.com/documentation/corevideo) | the card's buffers as GPU textures, with no copy at any point |
