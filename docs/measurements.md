@@ -1,21 +1,74 @@
 # Measurements
 
-Every number in the README comes from one of the runs below, taken with the app running against a real console on a real capture card.
+Every number in the README comes from a run below, taken with the app running against a real console (Xbox Series S) on a real capture card. The hardware was a Mac mini (Apple Silicon, 24 GB), a ~255 Hz monitor, and a MacroSilicon USB capture card at 1080p60. Tween writes the raw figures to its own logs (see [Diagnostics](diagnostics.md)).
 
-Capture-card frame generation started on Windows, and that is still where it is most developed. Tween is the Mac answer: written for macOS and Apple Silicon, for the whole path from the card to the screen, and built so the delay is a number you can watch instead of a claim you have to trust.
+## Mac delay: from the frame reaching the Mac to it being on screen
 
-- **Written as a Mac app, not ported to one.** Swift, Metal and Apple's own model: no compatibility layer, no Windows app in a VM, nothing to install beside it. The Windows projects offer macOS as a smaller preview port.
-- **Delays, not adjectives.** 1080p60 arrives at the Mac and is on screen **~3.4 ms** later. **Neural** fills the gaps in a 30 FPS game for **~35–39 ms** — the model's real cost, measured every frame. **Lookahead** predicts instead and lands at **~5 ms**.
-- **It gets better with the hardware.** The generated frame comes from Apple's low-latency interpolation model on the Neural Engine, not from a CPU fallback three generations behind.
+| Setup | Mac delay |
+|---|---|
+| Windowed, vsync | ~10.5 ms |
+| Fullscreen, vsync | ~10.2 ms |
+| Windowed, Instant | ~4.8 ms |
+| **Fullscreen, Instant** | **~3.4 ms** |
+| Lookahead (first real-play ride) | p50 4.6, mean 5.3, p90 6.6 ms |
+| **Neural, fullscreen, Instant** | **~37 ms** (36.9 on a calm scene, 37-39 in play) |
 
-- **Zero-copy pipeline.** Frames go from the capture card to the screen, and through frame generation, in the same memory. No copies, no format conversions.
-- **NV12 straight from the card.** 25% less data over USB than YUY2, turned into RGB on the GPU.
-- **Newest frame wins.** Capture and drawing run on separate threads with a one-slot handoff, so delay can't build up over time.
-- **Honest numbers.** *Signal* is what the console sends, *Game* is the real frame rate (repeats are detected from measured data and not counted), *Mac delay* runs from the frame reaching the Mac to it being on screen. The card's own delay is invisible to software, so Tween doesn't pretend to know it.
-- **Game Mode ready.** Declared as a game so macOS can give it priority in fullscreen.
+The capture card's own delay (HDMI in to Mac) is invisible to software. Its timestamps tick at an exact 1/60 s and are not real capture times, so Tween measures from the frame's **arrival**.
+
+<img src="../.github/assets/delay.svg" alt="Mac delay by method: Off 3.4 ms, Lookahead 5 ms, Neural 37 ms" width="100%">
+
+## Where Neural's delay goes
+
+| Part | ms | Notes |
+|---|---|---|
+| Apple's model | 12-15 | 7-8 ms in a bare probe; slower while the display is being driven, because the two share memory bandwidth |
+| Even-spacing hold | 16.7 | half a 30 FPS gap, so generated and real frames come out evenly spaced |
+| Queue + timer | ~1.8 | ~1 ms queue (it was 10-22 before the queue fix), ~0.8 ms of `usleep` overshoot |
+| Commit → on screen | 4-4.8 | with Instant |
+
+That sums to ~37 ms. Interpolation can't go below this: it always waits for the next real frame. Lookahead is the way under it.
+
+## Frame spacing (a 30 FPS game shown at 60)
+
+| Method | Shown | Median | p95 |
+|---|---|---|---|
+| Off | 60 | 16.6 ms | 19.4 ms |
+| Neural | 60 | 16.8 ms | 23.9 ms |
+
+After the pacing fix, the generated frame is presented *on* its slot instead of a draw late: shown fps went 56 → 60, p95 25.9 → 23.9 ms, for +0.6 ms of delay.
+
+## Targets
+
+| Target | Generated per gap | Shown | Delay |
+|---|---|---|---|
+| 60 | 1 | 60 | 36.9 ms |
+| 90 beta | 1-2, best effort | ~75 | ~41 ms |
+
+## Motion guard
+
+Over 11,700 real-play gaps with *Gentle*, the guard skipped 25 generated frames (0.2 %). Its limits were set from real play: an earlier *Gentle* skipped 27 % of frames in open-world scenes, and the skips themselves were felt as stutter.
+
+## Cost to the Mac
+
+- **CPU:** 38-41 % of one core with Neural and the guard on (sampled with `ps`).
+- **Memory:** ~265 MB resident, ~355 MB footprint including GPU buffers; flat after a few minutes of warm-up. `leaks` finds nothing of Tween's.
+- **Recording:** ~1.7 ms while it runs (present 5.9 → 7.3 ms), nothing after.
+- **Sound:** 13.8 ms card input buffer and an 11.2 ms output buffer (USB DAC); Tween's own queue stays at 11-21 ms and can't grow.
 
 ## The delay does not drift
 
-Median Mac delay for every minute of a 45-minute session of a 30 FPS game, straight from Tween's own log. Flat means the pipeline does not accumulate anything.
+Median Mac delay for every minute of a 45-minute Neural session, from Tween's own log. A flat line means nothing builds up over time.
 
 <img src="../.github/assets/stability.svg" alt="Median Mac delay per minute over a 45-minute session: flat at about 36 ms" width="100%">
+
+## Tried and rejected
+
+- **A third drawable**: +4.4 ms of delay.
+- **Pacing off the card's own repeat**: p95 frame spacing went to 45 ms.
+- **Dropping a late generated frame**: p95 47 ms, and shown fps fell to ~54.
+- **Phases 0.25 and 0.75**: one 0.75 frame costs 27-28 ms; each extra phase adds ~10 ms.
+- **Half-size interpolation, attempt one**: the capture buffers can't be locked on the render thread, so generation silently stopped. It needs scaling in Metal (see the [roadmap](../ROADMAP.md)).
+- **Adaptive sharpening**: less edge energy than the shipped sharpener at a lower setting, and no evidence of fewer halos.
+- **Instant Replay**: about +3 ms of delay in real play, so it was removed.
+
+The charts are drawn by `scripts/charts.py` from the numbers on this page. Change a number there and re-run it; the SVGs are never edited by hand.

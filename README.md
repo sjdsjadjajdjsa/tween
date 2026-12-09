@@ -32,7 +32,7 @@
 
 Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Diagnostics/live.log` and draws the same numbers over the picture, because "low latency" is not a number.
 
-<img src=".github/assets/delay.svg" alt="What each method costs: Off 3.4 ms, Lookahead 5 ms, Neural 35.7 ms made of a 14 ms model, 16.7 ms of holding the real frame and 5 ms to the screen" width="100%">
+<img src=".github/assets/delay.svg" alt="What each method costs: Off 3.4 ms, Lookahead 5 ms, Neural 37 ms made of a 14 ms model, a 16.7 ms even-spacing hold, 1.8 ms of queue and 4.5 ms to the screen" width="100%">
 
 ## Features
 
@@ -50,7 +50,7 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 | **Diagnostics card** | The last two minutes of delay as a graph, where each generated frame's time went, and a PSNR quality check on your own picture. |
 | **Hotkeys** | `⌃⌘S` screenshot · `⌃⌘R` record · `⌃⌘M` next method · `⌃⌘G` next guard · `⌃⌘F` fullscreen · `⌘,` settings. All in the **Play** menu too. |
 
-<img src=".github/assets/methods.svg" alt="One 33 ms gap under three methods: Off shows one frame, Neural adds a generated frame in the middle, Lookahead predicts the next one early" width="100%">
+<img src=".github/assets/methods.svg" alt="One 33 ms gap under three methods: Off shows each real frame 3.4 ms after it arrives, Neural shows a generated frame half a gap after the next real one arrives and the real one 37 ms after, Lookahead shows each real frame after 5 ms and a predicted one in between" width="100%">
 
 ## Requirements
 
@@ -111,6 +111,7 @@ What Tween aims at isn't more switches: it's the Mac app of the bunch — native
 - [Frame generation in detail](docs/frame-generation.md) — how Neural and Lookahead work, and where the milliseconds go
 - [Measurements](docs/measurements.md) — every number in this README, how it was taken, and what was rejected
 - [Diagnostics](docs/diagnostics.md) — what each field in `live.log` means
+- [Roadmap](ROADMAP.md) — what comes next, and what each item may cost while you play
 
 ## Built on
 
@@ -134,8 +135,8 @@ Tween/            the app (Swift, Metal, no third-party code)
   Renderer.swift  the render thread: newest frame wins, frame generation, pacing
   Neural…/Look…   Apple's interpolation model; Vision flow + Metal warp
 Support/          Info.plist (Game Mode keys)
-scripts/          build-run.sh, package.sh
-.github/assets/   the images in this README, generated from real measurements
+scripts/          build-run.sh, package.sh, charts.py (draws the charts from measured numbers)
+.github/assets/   the images in this README
 ```
 
 Nothing here is a port. Every line was written for this project; the only frameworks are Apple's.
