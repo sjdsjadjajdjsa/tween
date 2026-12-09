@@ -112,9 +112,14 @@ final class TweenModel {
     var frameGenStatus = ""
     var generatedFPS: Double = 0
 
-    /// Record Compare is running since this moment.
+    /// A recording (Record or Record Compare) is running since this moment.
     var recordingSince: Date?
+    /// Which kind is running, while `recordingSince` is set.
+    var recordingKind: CompareRecorder.Kind?
     private var recorder: CompareRecorder?
+
+    /// Record works whenever there's a picture: with frame gen on it saves the smooth picture you see.
+    var canRecordClip: Bool { state == .live }
 
     /// Frame gen is running, so there's something to compare against.
     var canRecordCompare: Bool { frameGenMethod == "neural" && frameGenStatus.isEmpty && state == .live }
@@ -232,7 +237,7 @@ final class TweenModel {
         guard let renderer else { return }
         // A split-screen comparison only means something while Neural is the method: stop the clip
         // rather than keep writing one with both halves identical.
-        if frameGenMethod != "neural", recorder != nil { toggleCompareRecording() }
+        if frameGenMethod != "neural", recordingKind == .compare { toggleCompareRecording() }
         let target = Renderer.FrameGenTarget(rawValue: Int(frameGenTarget) ?? 60) ?? .fps60
         if frameGenMethod == "lookahead" {   // no model to load: Vision's flow is ready when called
             interpolator?.stop()
@@ -372,10 +377,17 @@ final class TweenModel {
     }
 
     /// Starts or stops Record Compare (split-screen video in Movies/Tween).
-    func toggleCompareRecording() {
+    func toggleCompareRecording() { toggleRecording(.compare) }
+
+    /// Starts or stops Record (the picture as shown, full size, in Movies/Tween).
+    func toggleClipRecording() { toggleRecording(.clip) }
+
+    private func toggleRecording(_ kind: CompareRecorder.Kind) {
         if let recorder {
+            // Either button (or the hotkey) stops whatever is running.
             self.recorder = nil
             recordingSince = nil
+            recordingKind = nil
             renderer?.setRecorder(nil)
             capture.endAudioTap()
             showToast("Saving…")
@@ -384,15 +396,17 @@ final class TweenModel {
             }
             return
         }
-        guard canRecordCompare else {
+        if kind == .compare, !canRecordCompare {
             showToast("Turn on Neural in the left panel first")
             return
         }
-        guard let renderer, let recorder = CompareRecorder(device: renderer.device, withAudio: hasAudio) else {
+        guard canRecordClip else { return }
+        guard let renderer, let recorder = CompareRecorder(device: renderer.device, withAudio: hasAudio, kind: kind) else {
             showToast("Couldn't start recording")
             return
         }
         self.recorder = recorder
+        recordingKind = kind
         recordingSince = Date()
         renderer.setRecorder(recorder)
         // The card's sound goes into the same file; the tap is removed when recording stops.

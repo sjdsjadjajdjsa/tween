@@ -12,8 +12,20 @@ import CoreVideo
 /// The split-screen is put together on the GPU and encoded by the Mac's video engine, all on the
 /// recorder's own queue: the live picture never waits for it. If the encoder ever falls behind,
 /// a frame is left out of the file rather than slowing anything down.
+///
+/// The same recorder also makes plain clips (`Kind.clip`): just the picture as shown, full size,
+/// for edits and sharing.
 final class CompareRecorder {
     static let width = 1920, height = 1080
+
+    enum Kind {
+        /// Split-screen: original left, Neural right, labelled.
+        case compare
+        /// The picture exactly as shown, full size, no labels.
+        case clip
+    }
+
+    let kind: Kind
 
     let url: URL
     private let writer: AVAssetWriter
@@ -32,11 +44,12 @@ final class CompareRecorder {
     private var dropped = 0
     private var closed = false          // recorder's queue only: no appends after finish()
 
-    init?(device: MTLDevice, withAudio: Bool) {
+    init?(device: MTLDevice, withAudio: Bool, kind: Kind = .compare) {
+        self.kind = kind
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Tween")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let stamp = Date.fileStamp()
-        url = folder.appendingPathComponent("Tween Compare \(stamp).mp4")
+        url = folder.appendingPathComponent(kind == .compare ? "Tween Compare \(stamp).mp4" : "Tween Clip \(stamp).mp4")
 
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return nil }
         let settings: [String: Any] = [
@@ -74,7 +87,7 @@ final class CompareRecorder {
         guard let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else { return nil }
         let desc = MTLRenderPipelineDescriptor()
         desc.vertexFunction = library.makeFunction(name: "compare_vertex")
-        desc.fragmentFunction = library.makeFunction(name: "compare_fragment")
+        desc.fragmentFunction = library.makeFunction(name: kind == .compare ? "compare_fragment" : "clip_fragment")
         desc.colorAttachments[0].pixelFormat = .bgra8Unorm
         guard let pipeline = try? device.makeRenderPipelineState(descriptor: desc),
               let overlay = Self.makeOverlay(device: device) else { return nil }

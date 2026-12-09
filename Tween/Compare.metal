@@ -39,3 +39,10 @@ fragment float4 compare_fragment(CompareOut in [[stage_in]],
     float4 o = overlay.sample(s, in.uv);          // premultiplied
     return float4(rgb * (1 - o.a) + o.rgb, 1);
 }
+
+// Record: the picture exactly as shown (real and generated frames, at the rate they were shown),
+// full size, no labels. Uses the "right" input, which is always what was on screen.
+fragment float4 clip_fragment(CompareOut in [[stage_in]],
+                              texture2d<float> shownY [[texture(2)]], texture2d<float> shownC [[texture(3)]]) {
+    return float4(nv12(shownY, shownC, in.uv), 1);
+}

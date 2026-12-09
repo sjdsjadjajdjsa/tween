@@ -42,7 +42,7 @@ struct ContentView: View {
 
                 VStack {
                     if let since = model.recordingSince, openEdge != .top {
-                        RecordingBadge(since: since)
+                        RecordingBadge(since: since, title: model.recordingKind == .compare ? "Recording compare" : "Recording")
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     if introDone && (openEdge == .top || model.state != .live) {
@@ -482,16 +482,26 @@ private struct ControlBar: View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
                 ControlButton("Screenshot", systemImage: "camera") { model.takeScreenshot() }
-                Button { model.toggleCompareRecording() } label: {
-                    Label(model.recordingSince == nil ? "Record Compare" : "Stop",
-                          systemImage: model.recordingSince == nil ? "rectangle.split.2x1" : "stop.fill")
+                let clipOn = model.recordingKind == .clip, compareOn = model.recordingKind == .compare
+                Button { model.toggleClipRecording() } label: {
+                    Label(clipOn ? "Stop" : "Record", systemImage: clipOn ? "stop.fill" : "record.circle")
                         .padding(.horizontal, 4)
                 }
-                .tweenButtonStyle(prominent: model.recordingSince != nil)
-                .tint(model.recordingSince != nil ? .red : nil)
+                .tweenButtonStyle(prominent: clipOn)
+                .tint(clipOn ? .red : nil)
                 .controlSize(.large)
-                .disabled(model.recordingSince == nil && !model.canRecordCompare)
-                .help(model.canRecordCompare || model.recordingSince != nil
+                .disabled(compareOn || (!clipOn && !model.canRecordClip))
+                .help("Records the picture exactly as you see it, smooth frames included, with sound. Saved to Movies → Tween. ⌃⌘R")
+                Button { model.toggleCompareRecording() } label: {
+                    Label(compareOn ? "Stop" : "Record Compare",
+                          systemImage: compareOn ? "stop.fill" : "rectangle.split.2x1")
+                        .padding(.horizontal, 4)
+                }
+                .tweenButtonStyle(prominent: compareOn)
+                .tint(compareOn ? .red : nil)
+                .controlSize(.large)
+                .disabled(clipOn || (!compareOn && !model.canRecordCompare))
+                .help(model.canRecordCompare || compareOn
                       ? "Records a split-screen video: original on the left, Neural on the right. Saved to Movies → Tween."
                       : "Turn on Neural in the left panel to compare.")
                 ControlButton("Diagnostics", systemImage: "chart.xyaxis.line") { onDiagnostics() }
@@ -572,9 +582,10 @@ private struct LabeledRow<Content: View>: View {
     }
 }
 
-/// Stays at the top while Record Compare runs, even with the panels hidden.
+/// Stays at the top while a recording runs, even with the panels hidden.
 private struct RecordingBadge: View {
     let since: Date
+    let title: String
     @State private var pulse = false
 
     var body: some View {
@@ -582,7 +593,7 @@ private struct RecordingBadge: View {
             Circle().fill(.red).frame(width: 9, height: 9)
                 .opacity(pulse ? 0.35 : 1)
                 .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
-            Text("Recording compare")
+            Text(title)
             Text(since, style: .timer).monospacedDigit().foregroundStyle(.secondary)
         }
         .font(.system(.callout, design: .rounded))

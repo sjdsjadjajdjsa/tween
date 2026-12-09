@@ -174,6 +174,10 @@ Read these before writing anything comparative, and never claim a fact about the
 
 So: do **not** claim Tween is the only macOS option, and do **not** claim they need an RTX card. The honest pitch is the one the README now makes: written as a Mac app rather than ported, Apple's model on the Neural Engine, zero-copy, delay published per stage — and an explicit list of what they have that Tween does not yet.
 
+## Record (2026-12-09)
+
+Same recorder as Record Compare (`CompareRecorder`, `Kind.clip`), with `clip_fragment`: the shown picture only (the renderer's "right" input is always what was on screen), full 1080p, no labels, card sound. Works with frame gen off too. Bottom bar **Record** + Play menu **⌃⌘R**; one recording at a time, either button stops it. Tested: 1920x1080, 60.0 fps, AAC audio. Files: `Movies/Tween/Tween Clip <date>.mp4`. In Lookahead the warped frames aren't pixel buffers, so a clip holds the real frames only. **Instant replay is not planned in Tween:** CJ's own Rewind (`tnrjns/Rewind`, FSL, co-owned) already does 30 s replay on macOS; run it next to Tween and check `live.log` that it adds no delay.
+
 ## Record Compare: the split was right, the "fix" squeezed it (corrected 2026-12-09)
 
 Commit 8553045 decided the split-screen was wrong because the left half of a clip is the left half of the original and the right half is the right half of the generated frame. That **is** a split-screen: one scene cut down the middle, the same moment on both sides, which is how frame-generation comparisons are normally shown. Its replacement (`fract(uv.x * 2)`) fitted each whole 16:9 frame into a 960-px half, squeezing the picture to 56 % of its width, and v1.0's README still and release clip were recorded that way. Restored to the plain split (verified offline: a ramp across both inputs now comes out as one continuous 0 -> 255 across the width, seamless at the divider). **Re-record the README still and the comparison clip.** If a full-frame-per-side view is ever wanted, it has to be 3840x1080 (two unsqueezed frames), never two frames in one 1920.
@@ -387,7 +391,7 @@ Verified and fine: Info.plist strings, Game Mode keys and category in the built 
 1. **Re-record the comparison** (v1.0's still and clip are squeezed, see "Record Compare" above): one Record Compare in motion, then refresh `.github/assets/compare.png` and the release clip.
 2. **CJ's two calls**: press Measure frame quality once; judge 90 beta in play.
 3. **Interactive compare** - the strongest remaining feature and the only one that shows frame generation honestly in one gesture.
-4. **Instant replay** - reuse `CompareRecorder`'s encoder, keyframe-aligned segments, 30 s ring, hotkey saves.
+4. ~~Instant replay~~ - use CJ's Rewind alongside Tween instead (see "Record").
 5. **A real even 60** - half-size interpolation done properly (scale on the capture thread or in Metal), then judge the softness with CJ's eye.
 6. Only then: more picture features (the sharpening line needs an overshoot measurement of the shipped formula first).
 

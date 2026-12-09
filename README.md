@@ -45,6 +45,7 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 | **Motion guard** | Thin details glitch when something moves on its own — a head turning, a limb swinging — even if the camera is calm. The guard measures **both** the camera's slide and the share of the frame moving locally, drops the generated frame where it matters and shows the real one immediately. Off / Gentle / Strong, no added delay. |
 | **Instant** | Shows each frame the moment it is ready instead of waiting for the display's refresh. Lowest delay; a thin tear line can appear in fast motion. |
 | **Picture + Look presets** | *Neutral · Vivid · Cinematic · Warm* set colour, sharpening and deband in one click; touch a slider and it becomes *Custom*. Everything runs inside the draw that already happens — no extra pass, no extra frame. |
+| **Record** (⌃⌘R) | Records the picture exactly as you see it, smooth frames included, full 1080p with sound, to Movies → Tween. |
 | **Record Compare** | Records a split-screen clip: the last real frame beside the frame Tween generated, at the same moment, with the card's sound. |
 | **Honest stats** | Signal, real game FPS (repeats are detected, not counted), frames on screen, Mac delay, frame spacing, and the audio queue live in `live.log`. |
 | **Diagnostics card** | The last two minutes of delay as a graph, where each generated frame's time went, and a PSNR quality check on your own picture. |
