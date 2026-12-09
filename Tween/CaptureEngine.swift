@@ -5,15 +5,21 @@ import QuartzCore
 
 /// Opens the capture card and hands every video frame to `onFrame` as soon as it arrives.
 /// Frames stay in the IOSurface the capture driver filled: nothing is copied on the way to the GPU.
-final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     private let videoOutput = AVCaptureVideoDataOutput()
     private let audioPreview = AVCaptureAudioPreviewOutput()
+    private let audioOutput = AVCaptureAudioDataOutput()
+    private let audioQueue = DispatchQueue(label: "tween.audio", qos: .userInitiated)
+    private var audioDevice: AVCaptureDevice?
+    private var audioTapped = false
     private let queue = DispatchQueue(label: "tween.capture", qos: .userInteractive)
 
     /// Called on the capture queue: the frame, the host time the card stamped it with,
     /// and the host time it actually reached Tween.
     var onFrame: ((CVPixelBuffer, CFTimeInterval, CFTimeInterval) -> Void)?
+    /// The card's sound as it arrives, while `beginAudioTap` is on (Record Compare's audio track).
+    private var onAudio: ((CMSampleBuffer) -> Void)?
 
     struct Info {
         var deviceName: String
@@ -52,6 +58,44 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         queue.async { if self.session.isRunning { self.session.stopRunning() } }
     }
 
+    // MARK: - Sound for recordings
+
+    /// Hands the card's sound to `tap` until `endAudioTap`. Off by default: a tap costs a little CPU,
+    /// so it only exists while a recording does, and it can't add delay to the picture.
+    func beginAudioTap(_ tap: @escaping (CMSampleBuffer) -> Void) {
+        queue.async {
+            self.onAudio = tap
+            guard !self.audioTapped, self.audioDevice != nil, self.session.isRunning else { return }
+            self.audioOutput.audioSettings = [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: 48_000.0,
+                AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false,
+            ]
+            self.session.beginConfiguration()
+            if self.session.canAddOutput(self.audioOutput) {
+                self.audioOutput.setSampleBufferDelegate(self, queue: self.audioQueue)
+                self.session.addOutput(self.audioOutput)
+                self.audioTapped = true
+            }
+            self.session.commitConfiguration()
+        }
+    }
+
+    func endAudioTap() {
+        queue.async {
+            self.onAudio = nil
+            guard self.audioTapped else { return }
+            self.session.beginConfiguration()
+            self.session.removeOutput(self.audioOutput)
+            self.session.commitConfiguration()
+            self.audioTapped = false
+        }
+    }
+
     // MARK: - Setup
 
     private func configure(allowAudio: Bool) -> Result<Info, Failure> {
@@ -88,6 +132,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if allowAudio, let mic = Self.audioDevice(matching: device),
            let audioInput = try? AVCaptureDeviceInput(device: mic),
            session.canAddInput(audioInput) {
+            audioDevice = mic
             session.addInput(audioInput)
             audioPreview.volume = 1.0
             if session.canAddOutput(audioPreview) {
@@ -191,6 +236,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
+        if output === audioOutput { onAudio?(sampleBuffer); return }
         let arrived = CACurrentMediaTime()
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         var pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)

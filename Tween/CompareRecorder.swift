@@ -18,6 +18,8 @@ final class CompareRecorder {
     let url: URL
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
+    /// The card's sound, encoded as AAC in the same file. Optional: the picture is the point.
+    private let audioInput: AVAssetWriterInput?
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
@@ -29,7 +31,7 @@ final class CompareRecorder {
     private var frames = 0
     private var dropped = 0
 
-    init?(device: MTLDevice) {
+    init?(device: MTLDevice, withAudio: Bool) {
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Tween")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let stamp = Date.fileStamp()
@@ -59,6 +61,15 @@ final class CompareRecorder {
         guard writer.canAdd(input) else { return nil }
         writer.add(input)
 
+        let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 48_000.0,
+            AVNumberOfChannelsKey: 2,
+            AVEncoderBitRateKey: 192_000,
+        ])
+        audio.expectsMediaDataInRealTime = true
+        if withAudio && writer.canAdd(audio) { writer.add(audio); audioInput = audio } else { audioInput = nil }
+
         guard let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else { return nil }
         let desc = MTLRenderPipelineDescriptor()
         desc.vertexFunction = library.makeFunction(name: "compare_vertex")
@@ -76,15 +87,20 @@ final class CompareRecorder {
         CVMetalTextureCacheCreate(nil, nil, device, nil, &cache)
 
         guard writer.startWriting() else { return nil }
-        writer.startSession(atSourceTime: .zero)
+        // The session starts at the first frame, so picture and sound share one clock.
     }
 
     /// One moment of the video: `left` is the original picture, `right` the Neural one, at game time `time`.
     func append(left: CVPixelBuffer, right: CVPixelBuffer, time: CFTimeInterval) {
         work.async { [self] in
             guard input.isReadyForMoreMediaData else { dropped += 1; return }
-            if start == nil { start = time }
-            guard time > last, let start else { return }
+            if start == nil {
+                start = time
+                // Start a little early: the card's first audio packet can timestamp just before
+                // the first picture, and nothing may be appended before the session's start time.
+                writer.startSession(atSourceTime: CMTime(seconds: time - 0.15, preferredTimescale: 60_000))
+            }
+            guard time > last, start != nil else { return }
             guard let pool = adaptor.pixelBufferPool else { return }
             var out: CVPixelBuffer?
             guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let out,
@@ -106,10 +122,20 @@ final class CompareRecorder {
             commands.commit()
             commands.waitUntilCompleted()
 
-            if adaptor.append(out, withPresentationTime: CMTime(seconds: time - start, preferredTimescale: 60_000)) {
+            if adaptor.append(out, withPresentationTime: CMTime(seconds: time, preferredTimescale: 60_000)) {
                 last = time
                 frames += 1
             }
+        }
+    }
+
+    /// One packet of the card's sound. Its timestamp is on the same clock as the frames, so it lands
+    /// in the file next to the picture it belongs to.
+    func appendAudio(_ buffer: CMSampleBuffer) {
+        // On the recorder's own queue, so it can't race the first frame starting the session.
+        work.async { [self] in
+            guard start != nil, let audioInput, audioInput.isReadyForMoreMediaData else { return }
+            audioInput.append(buffer)
         }
     }
 
@@ -117,6 +143,7 @@ final class CompareRecorder {
     func finish(done: @escaping (URL?) -> Void) {
         work.async { [self] in
             input.markAsFinished()
+            audioInput?.markAsFinished()
             writer.finishWriting { [self] in
                 let ok = writer.status == .completed && frames > 0
                 if !ok { try? FileManager.default.removeItem(at: url) }

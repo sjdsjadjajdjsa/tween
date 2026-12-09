@@ -46,7 +46,7 @@ struct ContentView: View {
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     if introDone && (openEdge == .top || model.state != .live) {
-                        StatsPill(model: model)
+                        StatsPill(model: model) { diagnosticsShown = true }
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     Spacer()
@@ -70,6 +70,10 @@ struct ContentView: View {
                     }
                 }
                 .padding(.trailing, 14)
+
+                if diagnosticsShown {
+                    diagnosticsCard
+                }
 
                 VStack(spacing: 10) {
                     Spacer()
@@ -102,7 +106,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.25), value: model.toast)
         .animation(.spring(duration: 0.35, bounce: 0.15), value: model.recordingSince)
         .frame(minWidth: 720, minHeight: 405)
-        .sheet(isPresented: $diagnosticsShown) { DiagnosticsPanel(model: model) }
+        .animation(.spring(duration: 0.35, bounce: 0.15), value: diagnosticsShown)
         .onAppear {
             if !introDone && UserDefaults.standard.bool(forKey: SettingKey.introSounds) {
                 introSound = IntroSound(volume: model.muted ? 0 : Float(model.volume))
@@ -140,6 +144,22 @@ struct ContentView: View {
         }
     }
 
+    /// The delay graph, floating over the picture like the other panels.
+    private var diagnosticsCard: some View {
+        ZStack {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .onTapGesture { diagnosticsShown = false }
+                .transition(.opacity)
+            DiagnosticsPanel(model: model) { diagnosticsShown = false }
+                .tweenPanel(in: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                            tint: .black.opacity(0.35))
+                .shadow(color: .black.opacity(0.35), radius: 26, y: 10)
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
+        }
+        .zIndex(3)
+    }
+
     private func isOnPanel(_ p: CGPoint, _ edge: Edge, _ size: CGSize) -> Bool {
         switch edge {
         case .top: return p.y < 96
@@ -154,6 +174,7 @@ struct ContentView: View {
 
 private struct StatsPill: View {
     let model: TweenModel
+    var onOpen: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 14) {
@@ -181,7 +202,9 @@ private struct StatsPill: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 11)
         .tweenPanel(in: .capsule)
-        .help("Signal: what the console sends. Game: new pictures per second. Mac delay: from the Mac receiving a frame to it being on screen.")
+        .contentShape(.capsule)
+        .onTapGesture { onOpen() }
+        .help("Signal: what the console sends. Game: new pictures per second. Mac delay: from the Mac receiving a frame to it being on screen. Click for the delay graph.")
     }
 
     private var dotColor: Color {

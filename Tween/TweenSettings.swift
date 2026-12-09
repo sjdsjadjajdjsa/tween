@@ -88,8 +88,11 @@ struct SettingsView: View {
 // MARK: - Panel look, following the Panels setting
 
 extension View {
-    /// Liquid Glass, or a solid card, in the given shape.
-    func tweenPanel<S: Shape>(in shape: S) -> some View { modifier(TweenPanel(shape: shape)) }
+    /// Liquid Glass, or a solid card, in the given shape. A tint darkens the glass for big cards
+    /// that sit over bright picture.
+    func tweenPanel<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
+        modifier(TweenPanel(shape: shape, tint: tint))
+    }
 
     /// Glass buttons, or ordinary bordered ones for the solid look.
     func tweenButtonStyle(prominent: Bool = false) -> some View { modifier(TweenButton(prominent: prominent)) }
@@ -98,6 +101,7 @@ extension View {
 private struct TweenPanel<S: Shape>: ViewModifier {
     @AppStorage(SettingKey.panelStyle) private var style = PanelStyle.glass.rawValue
     let shape: S
+    var tint: Color?
 
     func body(content: Content) -> some View {
         if style == PanelStyle.solid.rawValue {
@@ -105,6 +109,8 @@ private struct TweenPanel<S: Shape>: ViewModifier {
                 .background(Color(nsColor: .windowBackgroundColor), in: shape)
                 .overlay(shape.stroke(Color(nsColor: .separatorColor), lineWidth: 1))
                 .shadow(color: .black.opacity(0.25), radius: 14, y: 4)
+        } else if let tint {
+            content.glassEffect(.regular.tint(tint), in: shape)
         } else {
             content.glassEffect(.regular, in: shape)
         }

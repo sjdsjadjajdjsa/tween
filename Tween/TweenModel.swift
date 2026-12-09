@@ -241,6 +241,7 @@ final class TweenModel {
             self.recorder = nil
             recordingSince = nil
             renderer?.setRecorder(nil)
+            capture.endAudioTap()
             showToast("Saving…")
             recorder.finish { [weak self] url in
                 self?.showToast(url == nil ? "Nothing was recorded" : "Saved to Movies → Tween")
@@ -251,13 +252,15 @@ final class TweenModel {
             showToast("Turn on Neural in the left panel first")
             return
         }
-        guard let renderer, let recorder = CompareRecorder(device: renderer.device) else {
+        guard let renderer, let recorder = CompareRecorder(device: renderer.device, withAudio: hasAudio) else {
             showToast("Couldn't start recording")
             return
         }
         self.recorder = recorder
         recordingSince = Date()
         renderer.setRecorder(recorder)
+        // The card's sound goes into the same file; the tap is removed when recording stops.
+        capture.beginAudioTap { [weak recorder] buffer in recorder?.appendAudio(buffer) }
     }
 
     func reconnect() {

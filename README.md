@@ -27,23 +27,57 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 |---|---|
 | Capture card picture and sound, 1080p60, NV12 | ✅ |
 | **Mac delay** ~10 ms, or **~3.4 ms** fullscreen with **Instant** | ✅ |
-| **Neural** frame generation: Apple's low-latency interpolation model, ~6.5 ms per frame | ✅ |
-| Even frame pacing: 30 → 60, or **Double** (60 → 120), still screens and pauses left alone | ✅ |
-| **Record Compare**: split-screen video, original vs Neural, 1080p60 | ✅ |
+| **Neural** frame generation: Apple's low-latency interpolation model, ~16 ms per generated frame | ✅ |
+| Even frame pacing: 30 → 60, or **Double** (60 → 120, see the note below), still screens and pauses left alone | ✅ |
+| **Record Compare**: split-screen video, original vs Neural, 1080p60, with the card's sound | ✅ |
 | Liquid launch animation with sound, Metal shaders, no files | ✅ |
 | Settings: intro, theme (Auto / Light / Dark), Liquid Glass or Solid panels | ✅ |
 | Live stats: signal, real game FPS, shown FPS, Mac delay | ✅ |
 | Screenshots to Pictures/Tween | ✅ |
 | **Motion guard** (Off / Gentle / Strong): skips the generated frame in very fast camera turns, no added delay | ✅ |
+| **Diagnostics**: live delay graph and a breakdown of where each generated frame's time goes | ✅ |
 | Neural delay measured and trimmed (full screen 63 → 39 ms) | ✅ |
 | **Flow**: fast GPU frame generation | 🧪 planned |
 | **Lookahead**: experimental frame extrapolation for lower delay | 🧪 planned |
 
 Every experimental feature is tested against *off* and only ships if it looks or feels better.
 
+### Roadmap
+
+1. **Lookahead** — show the real frame the moment it arrives and extrapolate the frames after it. The only way below the ~39 ms interpolation floor.
+2. **Flow** — GPU motion estimation, for thin details like hair in fast turns.
+3. **Audio** in Record Compare.
+4. **120 FPS** output, once generating a frame is cheap enough to fit twice in a 30 FPS gap.
+
+### How it works
+
+```mermaid
+flowchart LR
+    console[Console] -->|HDMI| card[Capture card]
+    card -->|USB · NV12 · nothing copied| cap[Capture thread]
+    cap -->|newest frame, one slot| ren[Render thread]
+    ren -->|two real frames| neural[Neural]
+    neural -->|the frame in between| ren
+    ren -->|Metal, zero copy| layer[CAMetalLayer]
+    layer --> screen[Screen]
+```
+
+Capture never waits for drawing, and drawing never waits for capture: the card drops each frame into a one-slot mailbox and the render thread draws the newest one. With Neural on, the render thread asks the model for the frame between the last two real ones while the capture thread measures how fast the camera is moving, then shows both at an even spacing.
+
 ### About delay
 
-Frame generation has to wait for the next real frame before it can make the one in between, so turning **Neural** on adds delay. Measured at 1080p, full screen with Instant on: **~39 ms** with Neural against ~3.4 ms without. That splits into ~16 ms for the model, ~17 ms of holding the real frame back so both are spaced evenly, and ~4 ms from the frame reaching the screen. That is the floor for interpolation; **Lookahead** (extrapolation, planned) is the only way lower. Neural is off by default, and the stats always show the real cost.
+Frame generation has to wait for the next real frame before it can make the one in between, so turning **Neural** on adds delay. Measured at 1080p, full screen with Instant on:
+
+| Neural on, 30 FPS game | ms |
+|---|---|
+| Neural's interpolation | ~16 |
+| Holding the real frame so both are spaced evenly | ~17 |
+| Frame to the screen | ~4 |
+| **Total, frame reaches the Mac → on screen** | **~39** |
+
+Without Neural the same measurement is **~3.4 ms**. The ~39 ms is the floor for interpolation: the model has to wait for the next frame, and the real frame has to wait for the model. Neural is off by default, and the stats always show the real cost. **Lookahead** (extrapolation, planned) is the only way lower.
+
+**Double** on a 60 FPS game would need a generated frame inside an 8 ms half-gap, and the model takes ~16 ms, so it is experimental rather than promised: try it, watch *Shown*, and expect it to fall short on 60 FPS games.
 
 ## Requirements
 
@@ -60,14 +94,14 @@ open tween/Tween.xcodeproj
 
 In Xcode, pick your own team under *Signing & Capabilities* (any free Apple ID works), then press **Run** (⌘R). The scheme runs a Release build. The first launch asks for camera access (that is the capture card's picture) and microphone access (its sound); with a signed build it only asks once.
 
-From the command line:
+From the command line, one command builds and restarts it:
 
 ```sh
-xcodebuild -project Tween.xcodeproj -scheme Tween -configuration Release -allowProvisioningUpdates build
-open ~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app
+./scripts/build-run.sh          # build Release, then quit and reopen Tween
+./scripts/build-run.sh --no-run # build only
 ```
 
-If `xcodebuild` says it needs Xcode but the developer directory is the Command Line Tools, either run `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` once, or put `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in front of the command. The first signed build may ask for your Mac password in a Keychain prompt: choose **Always Allow**.
+The script sets `DEVELOPER_DIR` itself and finds the app in DerivedData. If `xcodebuild` complains that Xcode is missing while the developer directory points at the Command Line Tools, run `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` once. The first signed build may ask for your Mac password in a Keychain prompt: choose **Always Allow**.
 
 ## Using it
 
@@ -80,7 +114,7 @@ Move the pointer to an edge of the window:
 | Top | Live stats: Signal, Game FPS, Shown FPS (with frame gen), Mac delay |
 | Left | Frame Gen: Method, Smooth to, Motion guard · Instant |
 | Right | Sound: volume and mute |
-| Bottom | Screenshot · Record Compare · Reconnect · Fullscreen (⌃⌘F) · Settings (⌘,) |
+| Bottom | Screenshot · Record Compare · Diagnostics · Reconnect · Fullscreen (⌃⌘F) · Settings (⌘,) |
 
 In the middle of the picture everything hides, including the pointer. Settings and panel choices are remembered between launches.
 
@@ -95,7 +129,13 @@ In the middle of the picture everything hides, including the pointer. Settings a
 
 ### Record Compare
 
-With Neural on, **Record Compare** in the bottom bar records a split-screen video: the original picture on the left, Neural on the right, at the same moment in the game. Press it again to stop. Videos are saved to **Movies → Tween** as 1080p 60 FPS (watch them at 60 FPS to see the difference). Screenshots go to **Pictures → Tween**.
+With Neural on, **Record Compare** in the bottom bar records a split-screen video: the original picture on the left, Neural on the right, at the same moment in the game, with the console's sound. Press it again to stop. Videos are saved to **Movies → Tween** as 1080p 60 FPS (watch them at 60 FPS to see the difference). Screenshots go to **Pictures → Tween**.
+
+The sound is only tapped while a recording runs: when it stops, the capture session drops that output again, so nothing pays for it the rest of the time.
+
+### Diagnostics panel
+
+The chart button in the bottom bar opens a live view: the last two minutes of Mac delay, the average, and (with Neural on) where the last two seconds went — the model, the queue, the pacing hold, the drawable and the commit to screen. It is read-only, so opening it can't change the delay.
 
 ### Settings (⌘,)
 
@@ -111,7 +151,8 @@ Tween writes plain-text logs to `~/Projects/Tween/Diagnostics/` (git-ignored) so
 
 | File | What's in it |
 |---|---|
-| `live.log` | One line every 2 s: signal, game, shown and generated FPS, guard skips, Mac delay, and which settings were on. Also startup time and Neural model load time. |
+| `live.log` | One line every 2 s: signal, game, shown and generated FPS, guard skips, Mac delay, which settings were on, and with Neural the per-gap breakdown |
+| `gen.csv` | The same breakdown for every generated frame, last two minutes |
 | `formats.txt` | Every format the capture card offers and the one Tween picked |
 | `dupdiff.txt` | How different consecutive frames are (how repeats are told from new frames) |
 | `motion.txt` | How fast the camera moved between real frames, and how many the motion guard caught |
@@ -130,11 +171,15 @@ Tween/
 ├─ NeuralInterpolator.swift Neural frame generation (Video Toolbox)
 ├─ MotionEstimator.swift    Camera speed, for the motion guard
 ├─ DuplicateDetector.swift  Tells new game frames from repeats
-├─ FrameStats.swift         Live figures
+├─ FrameStats.swift         Live figures, delay history
+├─ GenLog.swift             Where each generated frame's time goes
 ├─ CompareRecorder.swift    Record Compare video (with Compare.metal)
 ├─ IntroView.swift          Launch animation (with Intro.metal)
-└─ IntroSound.swift         Launch sounds, made in code
+├─ IntroSound.swift         Launch sounds, made in code
+└─ DiagnosticsPanel.swift   Live delay graph and breakdown
 ```
+
+`scripts/build-run.sh` builds a Release copy and restarts Tween.
 
 ## Acknowledgements
 

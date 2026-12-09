@@ -117,7 +117,9 @@ Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagn
 
 ## Record Compare (shipped 2026-12-08)
 
-`CompareRecorder.swift` + `Compare.metal`: bottom-bar button (needs Neural running), red badge + timer at top. Saves `Movies/Tween/Tween Compare <local date>.mp4`: 1080p60 H.264 40 Mbps, left half = original, right half = Neural, same game moment (next to a generated frame the left shows the previous real frame). GPU composite + hardware encode on its own queue; drops a frame rather than stall. Overlay (divider, "Original" / "Tween Neural" pills) drawn once with AppKit. No audio yet. CJ's first clips: 59.9 fps, max gap 26.7 ms.
+`CompareRecorder.swift` + `Compare.metal`: bottom-bar button (needs Neural running), red badge + timer at top. Saves `Movies/Tween/Tween Compare <local date>.mp4`: 1080p60 H.264 40 Mbps, left half = original, right half = Neural, same game moment (next to a generated frame the left shows the previous real frame). GPU composite + hardware encode on its own queue; drops a frame rather than stall. Overlay (divider, "Original" / "Tween Neural" pills) drawn once with AppKit. CJ's first clips: 59.9 fps, max gap 26.7 ms.
+
+**Sound (2026-12-08):** the card's audio goes in as AAC 192 kbps. `CaptureEngine.beginAudioTap` adds an `AVCaptureAudioDataOutput` (LPCM 48 kHz stereo) only while a recording runs and removes it on stop, so it costs nothing the rest of the time. The writer session starts at the first picture, 150 ms early, and both tracks keep their absolute host-clock timestamps, so audio and video share one clock. Verified: a 5.7 s test clip has avc1 1920x1080 + AAC, both starting at 0. **A/V sync against real sound has not been judged yet** — listen to one clip with CJ before calling it done.
 
 ## Settings (⌘, or the gear in the bottom bar)
 
@@ -128,6 +130,8 @@ Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagn
 - `~/Projects/Tween/Diagnostics/formats.txt`: every format the card offers, the chosen one (`*`), the active format, and whether the Game Mode keys are in the built app.
 - `~/Projects/Tween/Diagnostics/live.log`: one line every 2 s: signal, game, shown, delay (arrival → screen), stamp (diagnostic only), instant, fullscreen, drawable size, and with Neural on the per-gap averages: `mid` (Neural call), `pool`/`proc` (getting a buffer vs the model), `q` (arrival → render thread starts), `idle`, `est` (motion guard wait), `slp` (pacing sleep), `nd` (blocked for a drawable), `pres` (commit → screen), `busy` (whole render pass), `tot` (arrival → screen, real frame). Use it to watch a play session without interrupting CJ.
 - `~/Projects/Tween/Diagnostics/gen.csv`: the same figures per generated gap, last ~2 min, rewritten every 2 s by the stats timer (nothing is written on the render thread). This is how the delay budget was found, and how to check any future pacing change.
+
+**Diagnostics panel:** the chart button in the bottom bar (or a click on the stats pill) opens a Liquid Glass card over the picture: the last two minutes of Mac delay as a filled line with the average, and with Neural on, where the last two seconds went. `tweenPanel(in:tint:)` takes an optional tint, used to darken this big card so text stays readable over bright picture. Read-only — nothing in it is on the picture's path.
 - `Diagnostics/` is git-ignored.
 
 ## Known issues / to check

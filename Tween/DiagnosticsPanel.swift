@@ -6,7 +6,7 @@ import Combine
 /// picture's path, so opening it can't add delay.
 struct DiagnosticsPanel: View {
     let model: TweenModel
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @State private var samples: [FrameStats.Sample] = []
     private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
@@ -16,7 +16,7 @@ struct DiagnosticsPanel: View {
                 Label("Diagnostics", systemImage: "chart.xyaxis.line")
                     .font(.system(.title3, design: .rounded).weight(.semibold))
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { onClose() }.keyboardShortcut(.defaultAction)
             }
 
             HStack(spacing: 26) {
@@ -50,6 +50,7 @@ struct DiagnosticsPanel: View {
         }
         .padding(22)
         .frame(width: 560)
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear { samples = model.delayHistory() }
         .onReceive(tick) { _ in samples = model.delayHistory() }
     }
