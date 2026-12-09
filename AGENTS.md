@@ -1,15 +1,406 @@
-# Tween: instructions for AI coding agents
+# Tween: handoff for any AI coding agent
 
-**Read [`CLAUDE.md`](CLAUDE.md) first.** It is the full handoff: who the owner is and how they like to work, what Tween is, the hardware, every measurement so far, what's been decided and why, and the next steps in order. It's written for Claude but applies to any agent.
+**This is the canonical handoff** — read it before touching anything: who the owner is and how they work, what Tween is, the hardware, every measurement, what was decided and why, what is open, and the attempts that failed so they are not repeated blind.
 
-The short version:
+(Some tools look for a file called `CLAUDE.md`; that file is a two-line pointer to this one. Everything lives here, in the vendor-neutral name.)
 
-- **Owner:** CJ (Colin Jaxon). Wants short, plain answers; polish matters; check things (screen, files, logs) before telling CJ to do something. No spoilers for games past where CJ says he is.
-- **App:** native macOS (Swift 5 mode, SwiftUI with Liquid Glass, Metal, AVFoundation, VideoToolbox), no third-party packages. Capture-card viewer with Neural frame generation for an Xbox Series S.
-- **Build and run:** `scripts/build-run.sh` (or `--no-run` to only build). It sets `DEVELOPER_DIR`, builds Release, refreshes `/Applications/Tween.app` with `ditto`, quits the running copy and opens the installed one. Never launch the binary directly: macOS re-asks for camera/microphone when it isn't started through `open`.
-- **Restarting:** only restart Tween when CJ says so; he is usually playing through it.
-- **Check results** in `Diagnostics/live.log` (and `dupdiff.txt`, `motion.txt`). Test with CJ actually playing: give a short timed script and which settings to flip; settings appear in `live.log`.
-- **Never** add extra delay or heavy CPU/RAM use. Never make numbers look better than they are. No code from Veyra or PushFPS (GPL); Tween is FSL-1.1-ALv2.
-- **Commit** in small named steps, push to `main` when a step works, keep README and CLAUDE.md up to date.
-- **Where things stand (2026-12-08):** Neural at ~35-39 ms full screen (63 → 37 by trimming the pipeline), Lookahead experimental at ~5 ms, two audit passes done and their high/medium findings fixed (`Audit` in CLAUDE.md lists what's left). Audio has shipped; 0.2.0 is installed in `/Applications`.
-- **Next candidates:** 60 FPS games via Lookahead (needs real play to judge the prediction), packaging/notarization (`get-task-allow` is set, app is not sandboxed), and a README before/after image cut from a fresh Record Compare clip (every clip before commit `8553045` is wrong - each side showed half a frame).
+
+Read this first. It sums up everything decided so far, so a new session can pick up without the old chat.
+
+## Where things stand (2026-12-09, v1.0 shipped)
+
+**State:** repo is **public**, release **v1.0** is Latest with `Tween-1.0.dmg` and the 11-second comparison clip, the installed app at `/Applications/Tween.app` is 1.0, and the working tree is clean at the commit below this note. Nothing is half-finished.
+
+**Shipped since the notes below were written:**
+- **Colour grading + Look presets** (`Neutral / Vivid / Cinematic / Warm`) and **deband**, all inside the display shader - no extra pass, no extra frame, no delay (measured: delay and frame spacing identical with the grade on).
+- **Local motion guard**: `MotionEstimator` reports `localShare` (share of cells that disagree after the best global shift); the guard fires on it. First session: p50 0 %, p90 2.3 %, p99 18.9 %, skips in 7 of 90 samples. CJ: spins "pretty much perfect".
+- **Pacing**: the sleep now subtracts the measured draw lead, so the generated frame is presented *on* its slot rather than ~4 ms after it (cadence p95 25.9 → 23.9, worst-decile 49 → 33). Gaps with no generated frame re-present the real frame at the halfway slot so the spacing never collapses to 33 ms.
+- **Packaging and servicing**: app icon, drag-to-Applications DMG (`scripts/package.sh`, Finder layout needs a *browsable* mount), in-app updater (works now the repo is public), automatic card re-detection.
+- **Diagnostics**: `live.log` carries `model=`, `eng=`/`wake=` (engine vs our wake), `cad=<median>/<p95>`, `loc=`, `out=`; it trims itself past 4 MB.
+- **README**: 130 lines with the comparison video inline, screenshots, charts, and `docs/` for the long-form material.
+
+**Open, and only these:**
+1. **PSNR was never measured.** The button exists in the diagnostics card. One press gives the number the README is missing.
+2. **90 beta has never been judged** by CJ in play - keep or drop.
+3. **Interactive compare** (freeze the picture, drag a divider between real and generated) - designed, not built. Pure GPU composite; the flashiest thing left.
+4. **Instant replay** (30 s ring buffer, hotkey saves to `Movies/Tween`) - designed, not built. CJ says a project of his ("Rewind", with a friend) already does this on macOS; it is **not** under his GitHub account, so ask him for the URL.
+5. **A perfectly even 60** needs the model to finish ~4 ms before its slot. It costs 12-16 ms while the display is live (contention; 7.9 ms with the window hidden), so ~3 ms of slack remains. The only route is half-size interpolation, and that attempt is documented as broken below.
+
+**Do not rebuild these without reading why they failed:** adaptive/CAS sharpener (weaker, halos unproven), Full/Auto/Fast interpolation quality (card buffers cannot be CPU-locked on the render thread), pacing off the card's own repeat (p95 45 ms), a third drawable (+4.4 ms delay).
+
+## Who you're working with
+
+- **CJ / Colin Jaxon** (GitHub: `sjdsjadjajdjsa`). Solo developer, comfortable with Rust/Slint, new to macOS and Swift.
+- Wants **simple, easy-to-read answers**: short sections, plain words, no walls of text.
+- Cares a lot about **polish**: clean design, smooth animations, well-named controls. Nothing sloppy ships.
+- Likes niche, lightweight, "cool" tools over mainstream ones.
+- Hates being sent to chase things that don't exist. **Check before telling him to do something.** Look at the screen or the file first.
+- Don't spoil video games past where he says he is.
+
+## What Tween is
+
+A **Mac-native capture-card viewer with frame generation** for consoles (CJ plays on an **Xbox Series** through a capture card). The goal is to beat PushFPS (a Veyra fork; its Mac build is a thin port with CPU motion estimation) on delay, looks and features, using what Apple Silicon is good at.
+
+- Private repo: https://github.com/sjdsjadjajdjsa/tween
+- Local project: `~/Projects/Tween`, Xcode project `Tween.xcodeproj`
+- Credit Veyra and PushFPS as inspiration only. **Tween shares no code with them**; keep it that way unless CJ decides otherwise (both are GPL-3.0).
+- **License: FSL-1.1-ALv2** (`LICENSE.md`, official Sentry text, "Copyright 2026 Colin Jaxon (CJ)"; CJ chose it 2026-12-08): no competing use, each version becomes Apache 2.0 after 2 years. Repo stays **private** until CJ says it's done. Never add GPL code.
+
+## Hardware
+
+- **Mac mini (Apple Silicon, 24 GB)**, macOS 26+, **Xcode 27.2**, Metal Toolchain installed.
+- Monitor: **~255 Hz**.
+- Capture card: **"HDMI Capture", MacroSilicon chip** (UVC, vendor 0x345F, product 0x2131). Offers `yuvs` (YUY2) and `420v` (NV12), 640×480 up to **1920×1080 at 60/50/30/20/10 fps**. One app can use it at a time.
+- Xbox sends **1080p 60 Hz**; GTA 6 runs at 30 fps inside that (every frame sent twice).
+
+## Stack
+
+Swift 5 mode · SwiftUI (Liquid Glass: `.glassEffect`, `.buttonStyle(.glass)`) · Metal · AVFoundation · VideoToolbox (next). No Rust, no third-party packages so far.
+
+## How the pipeline works now (all measured, all working)
+
+1. **CaptureEngine** opens the card with AVFoundation, picks **1920×1080, highest rate, uncompressed, preferring `preferredPixelFormat`** and re-applies the format/frame rate after `commitConfiguration()` and after `startRunning()`. macOS silently fell back to 20 fps before this was done.
+2. **NV12 (`420v`) from the card** is the current choice: it cut the capture delay from ~24 ms (YUY2) to **~15 ms**, since it's 25% less data over USB. The YUY2 path (`.gbgr422` texture + `tween_fragment_yuy2`) is still in the shaders as a fallback.
+3. Frames are wrapped as Metal textures with `CVMetalTextureCache`, with **no copies**, and converted to RGB in the shader (BT.709 video range).
+4. **Newest frame wins**: the capture thread drops the frame into a one-slot mailbox and wakes a dedicated **render thread**, which draws immediately. Capture never waits on drawing, so delay can't build up. (A `CAMetalDisplayLink` version dropped frames, so it was replaced.)
+5. `CAMetalLayer`: `maximumDrawableCount = 2`, `displaySyncEnabled = true` unless **Instant** is on.
+6. **Audio**: `AVCaptureAudioPreviewOutput` from the card's own audio device, with volume and mute.
+7. **DuplicateDetector** samples a 96×54 grid of brightness values from each frame to tell new game frames from repeats, which gives the real **Game FPS**. Frame gen will use the same thing.
+8. **Game Mode**: `LSSupportsGameMode`, `GCSupportsGameMode` and the games category are in the built app (verified). It turns on in fullscreen after a few seconds.
+9. The scheme runs a **Release** build with no debugger attached (shared scheme in `xcshareddata`).
+
+## Measured delay (Mac delay = frame reaches the Mac → on screen)
+
+| Setup | Mac delay |
+|---|---|
+| Windowed, vsync | ~10.5 ms |
+| Fullscreen, vsync | ~10.2 ms |
+| Windowed, Instant on | ~4.8 ms |
+| **Fullscreen, Instant on** | **~3.4 ms** (no dropped frames) |
+| Windowed, Instant on, Neural | ~35 ms (36–39 typical) |
+| Fullscreen, Instant on, Neural | **~39 ms** (63 before the queue fix) |
+
+**The card's timestamps aren't real capture times** (per-frame trace, 2026-12-08): they tick at exactly 1/60 s from an anchor, while frames really arrive ~200 ppm faster and skip one slot (a 35 ms gap) every ~90 s. So "card stamp → arrival" was a sawtooth between ~12 and ~33 ms that measured nothing; the old "capture ~15/24 ms" figures were points on it. Since then **Mac delay starts at arrival** and the pill shows only that (tooltip says the card's own delay is invisible to software). `live.log` keeps the old gap as `stamp=` for diagnostics only.
+
+The card's real delay (HDMI in → Mac) needs a hardware test, e.g. a **loopback**: Mac HDMI out → capture card, Tween flashes a patch and times when it comes back in.
+
+The ~90 s skipped slot is real: one frame shows twice. Barely matters at 30 fps game, but frame gen should treat that gap as a hiccup, not a scene change.
+
+## UI (CJ likes it; keep the feel)
+
+The picture fills the window. Panels hide until the pointer nears an edge, with spring animations and a fade:
+- **Top:** stats pill: Tween · device · Signal (res · Hz) · Game (fps) · Mac delay (+ capture · display)
+- **Left:** Frame Gen panel (Method / Target pickers, disabled until frame gen exists) + **Instant** toggle
+- **Right:** Sound: volume slider, mute
+- **Bottom:** Screenshot (saves to `~/Pictures/Tween`), Reconnect, Fullscreen (⌃⌘F)
+- The pointer hides after 2 s of stillness in the middle.
+- Instant, volume and mute are remembered between launches (UserDefaults: `instant`, `volume`, `muted`).
+
+## Loading screen (shipped 2026-12-08)
+
+`Intro.metal` + `IntroView.swift`: galaxy sky (fbm nebula in banner colours, sparse twinkling stars), 8 glossy metaball drops (smooth-min SDF, normals from the SDF gradient, Blinn spec + fresnel, ~12 s violet/ice/pink shimmer). They gather into the **Tween mark** (designed here: two drops = frame and frame, joined by a small middle drop = the tween), then a liquid ring opens from the centre past the corners and the picture shows through (premultiplied alpha MTKView over the video layer).
+- **Look (CJ picked, 2026-12-08): "clear liquid"**: see-through drops that refract the galaxy behind them, tinted by the violet/ice/pink shimmer, white spec + coloured fresnel rim. No text: CJ found the "Tween" wordmark sloppy, so it was removed.
+- **Pacing (CJ's call, 2026-12-08): same steady pace every launch, ~2.8 s**: gather 1.4 s → mark rests 0.55 s → melts open 1.1 s. The capture card starts underneath (first frame ~0.33–0.42 s), so the intro is the only wait. If the card is slower, the mark keeps breathing until `model.firstFrameShown` (or failure). CJ wants it "slow and nice, not too slow". This replaces the old "never longer than real work" rule.
+- **Sound** (`IntroSound.swift`): synthesized in code, no files: airy chord + star chimes (gather), rising-pitch water "bloop" (form), filtered-noise whoosh (open). Own small AVAudioEngine, follows Tween volume/mute, shut down after the intro.
+- `live.log` gets a `startup: first frame on screen N ms` line each launch.
+- To check visuals, render stills offline: compile `Intro.metal` to a metallib and render with fixed time/form/open (no need to catch it live).
+
+## Frame generation: Neural (shipped 2026-12-08; CJ: "feels and looks great")
+
+`NeuralInterpolator.swift`: `VTLowLatencyFrameInterpolationConfiguration` (1920×1080, 1 interpolated frame, phase 0.5). Probe on this Mac: supported, **420v only** (= card format, zero copies), max 1920×1080, **startSession ~1.6 s** cold (61 ms when cached). Loaded in the background at launch when Neural is on (during the intro).
+- Renderer (`show(_:)`): with frame gen on, repeats arriving <50 ms after a new frame are skipped; on a new frame R after real P (gap 10–70 ms, and >25 ms unless "Double"), make mid(P,R), show it, sleep gap/2, show R. Still screens pass repeats through.
+- Settings (UserDefaults): `frameGenMethod` off/neural (default **off**), `frameGenTarget` sixty/double. Panel: Method Off/Neural, "Smooth to" 60 fps/Double; pill shows **Shown** fps when generating.
+- **DuplicateDetector threshold is now 0.05** (was 0.6): `Diagnostics/dupdiff.txt` over 28,800 frames: card repeats are 0.00–0.02, real frames ≥0.05 (thousands in 0.05–0.2 that 0.6 missed).
+- `live.log` adds `gen=` and `framegen=`.
+
+## Neural delay: where it goes (measured 2026-12-08, fixed)
+
+Tween with Neural on was 34–38 ms windowed and **63 ms fullscreen**. A per-gap trace (`Diagnostics/gen.csv`, new) plus a bare probe (no capture, no drawing) split it up:
+
+| Part | ms | Notes |
+|---|---|---|
+| Neural mid frame | **15–16** | one call per 30 fps gap. Back-to-back calls run at ~7 ms, which is *throughput*: the old "6.5 ms" figure was throughput, not latency. Every config has the same ~16 ms base. |
+| Even-pacing hold | 16.7 | half a 30 fps gap: the mid is displayed for the part of the gap it represents |
+| Commit → on screen | 4–4.8 | Instant; exists without Neural too (that is most of the 3.4–4.8 ms off-mode figure) |
+| Sleep overshoot | ~0.8 | `usleep` granularity |
+| Queue (was 10–22) | **~1** | see below |
+
+**The bug that cost the most:** the render thread's work per gap (mid + hold ≈ 33.4 ms) was almost exactly the 33.3 ms gap, so it had *zero* slack. Any hiccup left the thread a millisecond behind and the backlog never drained: it random-walked up to 22 ms (p50 9.2, p90 21.8 over a 133 s take), added to every frame after it. Fullscreen made it worse (63 ms).
+
+**Fix:** when a frame has already waited, the pacing hold gives up to 4 ms back (floor: a quarter gap), so the queue drains within a few frames. Fullscreen 63 → **39 ms**; queue now p50 0.5 ms, p90 2.5.
+
+**Phase experiments (rejected):** the API offers only phase 0.5 at `numberOfInterpolatedFrames: 1`; 0.25/0.5/0.75 need 2. One 0.75 frame costs **27–28 ms** (n=2), three phases cost 37 ms, and every extra phase adds ~10 ms. So there is no cheaper variant; a "Snappy" mode (phase 0.75, real frame ~8 ms sooner) lost 6 ms to the model and was removed.
+
+**Honest floor:** 16 model + 16.7 hold + 4.5 present ≈ **37 ms** fullscreen, measured 39. The 23 ms in the old notes counted the model as 6.5 ms and forgot present latency. Going lower needs **Lookahead** (extrapolation): interpolation always has to wait for the next real frame.
+
+## Lookahead (built 2026-12-08, needs judging on real play)
+
+Goal: show the real frame the instant it arrives and fill the rest of the gap with a *predicted* frame, instead of a delayed in-between one — the only route below the ~37 ms interpolation floor.
+
+**Motion source: Vision's optical flow**, not VideoToolbox's. `VTOpticalFlowConfiguration` (macOS 26) is supported and fast (5.6 ms) but its field is undocumented and its destination buffers were never written in probes — identical values for opposite motion — so it was dropped. `VNGenerateOpticalFlowRequest` is documented, gives a per-pixel float2 field, and costs **12–18 ms at 1080p** at `.low` accuracy; it runs on its own queue (`MotionField.swift`) so the real frame never waits.
+
+**Calibration (synthetic pans, 1080p):** content moving right gives a negative vector (so the shader *adds* the field), and one unit is about **5.5 px** — 4 px pan → 0.93, 8 → 1.69, 16 → 3.14, 32 → 5.61. Baked in as `flowPixelsPerUnit`. **Re-check on real gameplay**: the fit is good at large pans and looser at small ones, and under-shooting the displacement only slows the prediction (it does not smear), while the wrong direction would be obvious.
+
+Pipeline: `showLookahead` draws the real frame at once, starts the flow, waits until arrival + half a gap, then draws the same frame with `tween_fragment_warp` (edges clamped; the sample is taken from behind, so the picture moves forward). If the field isn't ready in 4 ms, the real frame simply stays up. Guard and Record Compare are Neural-only; the guard picker is disabled for Lookahead.
+
+**First ride with CJ (2026-12-08):** Lookahead delay **p50 4.6 ms, mean 5.3, p90 6.6** (vs 37 with Neural), and CJ: "feels better than the other stuff". Worth keeping as the experimental Method.
+
+**CJ's verdict on the picture (2026-12-08):** latency is great, but the minimap and a running character glitch — inherent to prediction (the HUD does not move with the camera; limbs occlude each other), not a tuning bug. The motion guard is not a fix: it disables generation on fast motion, exactly where the delay is felt. Decision: **Lookahead stays experimental, off by default**, with the caveat in the UI; Neural remains the mode for a clean picture. Do not build the 60 fps path on prediction unless CJ accepts that look.
+
+**Open question:** `live.log` showed `shown=0` for long stretches while `game=30` during that ride, which should be impossible if real frames are presented — either a counting bug or real stalls. `showLookahead` now writes a `GenLog` row per gap (`note` = `warp` / `miss` / `idle`, `mid` = flow latency, `tot` = real-frame delay), so `gen.csv` and the `live.log` averages answer it on the next ride. Check that before calling Lookahead done.
+
+**What to judge with CJ:** how often `note=miss` (flow not ready in 4 ms), whether the predicted frame holds up in slow pans, and how bad the smear is at the frame edges. Then tune `flowPixelsPerUnit` and possibly raise the accuracy level.
+
+**Version and install (2026-12-08):** 0.2.0 (2), shown in Settings. `scripts/build-run.sh` now also installs a copy at `/Applications/Tween.app` with `ditto` and opens that, so the app CJ uses is a real app rather than a DerivedData path.
+
+## Neural is Apple's model (naming)
+
+Neural = `VTLowLatencyFrameInterpolationConfiguration` (VideoToolbox, macOS 26), Apple's low-latency frame interpolation model; it runs on the **Neural Engine** (ANE) and GPU. "ANR" is not a thing - CJ saw it somewhere; the chip block is the ANE. Tween ships no network of its own; the README says so. Lookahead is ours: Vision optical flow + a Metal warp (extrapolation, ~5 ms).
+
+## Motion guard (2026-12-08)
+
+Thin details (Arthur's hair) glitch in generated frames during fast spins, worst at a standstill (CJ saw the same on Veyra with a 4060: inherent to interpolation). First try used mean brightness change: **never fired** (spins over grass barely change brightness). Now `MotionEstimator.swift`: 80×45 grid (each cell = avg of 4×4 points, from the capture buffer on the capture thread, only while the guard is on), exhaustive shift search ±14×±7 cells (24 px/cell), ~0.45 ms, accurate to one cell in offline tests (4 points/cell was fooled by fine texture). Runs on a global queue **while** Neural makes the mid frame, so **no added delay**; if slide > limit or leftover error > cut limit, the mid is dropped and the real frame keeps its slot. **Tuned from a 4-min RDR2 session (6,900 gaps):** slides were 0–24 px for 81%, and spins topped out at ~144–192 px per game frame (only 2 above 240); leftover error mostly <12. The first limits (216/120 px) almost never fired, so now **Gentle = 140 px or error >15 (~1.3% of gaps), Strong = 90 px or error >12 (~3%)**. CJ: still a bit glitchy, doesn't want to spend much more on it; the rest is inherent (Flow later). Setting `motionGuardLevel` off/gentle(default)/strong, segmented picker in the Frame Gen panel. `live.log` `guard=` = frames skipped per second.
+
+**Predictive skip (2026-12-08):** if the *previous* gap was too fast for a good generated frame, the next one doesn't call the model at all — the real frame goes up the moment it arrives (~6 ms). Measured before this change: guard-skipped frames were 21 ms (the 16 ms hold removed, but the 16 ms model still ran first), normal frames 37 ms. `gen.csv` note `instant` = predicted skip, `guard` = model ran and was then dropped, `ok` = generated frame shown.
+
+**A skipped frame means an instant real frame (2026-12-08):** when the guard drops the generated frame (or the model returns nothing), the real frame is drawn at once instead of waiting out the half-gap hold. On a turn that is ~5 ms instead of ~40 ms — the place where delay is felt. Trade: during those frames the picture runs at the game's own rate (no inserted frame), which is the right call exactly when interpolation looks worst. A 40 px Strong limit was tried the same day and **reverted**: it dropped generated frames on ordinary turns, which CJ felt as *worse* (game-rate frames with the pacing flipping between hold and no hold) and bought only 16 ms. Strong is back to 90 px. Lesson: dropping frames is not a latency lever; only predicting them is.
+
+## Resource use (2026-12-08, Neural + Gentle guard, RDR2)
+
+Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagnostics/usage.log`, sampled with `ps`). No Neural-off baseline yet. CJ wants Tween to cost the Mac next to nothing: find what the 39% is (render-thread sleep/semaphores, per-frame grids, SwiftUI stats timer).
+
+## What the Windows apps actually do (verified 2026-12-08 from their own READMEs)
+
+Read these before writing anything comparative, and never claim a fact about them that isn't in this list:
+
+- **Veyra** (Likely7/Veyra-NRVideo, GPL-3.0, 7k stars): Windows 11 x64 + DirectX 12, C++. Super resolution, denoising, HDR, frame generation, capture, streaming. **NVIDIA and AMD unified under DirectML** plus HLSL VFG; DLSS/XeSS/FSR options; vendor model variants (SF, NVIDIA original for RTX 50, AMD NR experimental). Most of their own tests used an RTX 5070. **No macOS build.**
+- **PushFPS** (DosukaSOL/PushFPS) is built on Veyra. GPU: "any capture card, NVIDIA, AMD or Intel" — RTX 30/40/50 get NVIDIA's methods, every DX12 card gets **PushFlow** (RIFE on DirectML, 2x-4x) and FSR. Also: a frame quality test with **PSNR**, "Optimise for my PC", HUD Lock, Crosshair Hold, hitch fill, video playback mode, streaming sources. **ANR frame generation is by Apex Compute** (that is the "ANR" CJ had seen). Ships a **Linux and macOS preview port** (separate, smaller app, Metal on macOS).
+- **Lossless Scaling** (Steam, $6.99) adds frame generation to any window, so it covers a capture preview too.
+
+So: do **not** claim Tween is the only macOS option, and do **not** claim they need an RTX card. The honest pitch is the one the README now makes: written as a Mac app rather than ported, Apple's model on the Neural Engine, zero-copy, delay published per stage — and an explicit list of what they have that Tween does not yet.
+
+## Record Compare showed half a frame per side (fixed 2026-12-08)
+
+Found while cutting a README image: `compare_fragment` sampled its source with the output's own `uv`, so the left half of every clip was the **left 50% of the original frame** and the right half the **right 50% of the generated one** - the two sides were never the same picture. Fixed by mapping each half's uv onto the whole frame (`fract(uv.x * 2)`), verified offline by rendering the real shader with a ramp on both inputs (before: 0->127 and 127->255; after: both 0->170). **Every clip recorded before commit 8553045 is wrong**; CJ deleted them.
+
+## Memory: warms up, then stops (measured 2026-12-08)
+
+Five separate `footprint` sessions, same shape: +7-12 MB during the first minutes, then flat (349 -> 356 MB with the last samples identical). RSS ~265 MB, footprint ~355 MB (the difference is GPU/IOSurface buffers). `leaks` reports nothing of ours. The texture-cache flush and the "stop drawing while hidden" change both came out of this hunt; the flush did not change the slope, so the growth was warm-up, not a leak. Do not run `heap`/`vmmap` against the live app - they suspend it.
+
+## Sound: played by Tween, not the preview node (2026-12-08)
+
+CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` was the path: its buffering is invisible and unchangeable, and the audio code had not changed all day (only a format re-apply on record start). Replaced with `AudioOut.swift`: the card's audio arrives through the same `AVCaptureAudioDataOutput` the recorder uses (Float32, planar, 48 kHz, always in the session). Measured device buffers: **13.8 ms** in (card), **11.2 ms** out (TANCHJIM USB DAC).
+
+**Two designs failed before the third worked - read this before touching audio again:**
+1. `AVAudioPlayerNode` + `scheduleBuffer`: the queue has no limit, so any hiccup left a permanent backlog and the sound drifted behind the picture again (CJ hit exactly that). `heap`/`vmmap` probes suspend the app and are enough to cause it - never run them on the live app.
+2. The ring design has to *bound* the backlog, not just buffer it: writing into an 80 ms ring still settled at 32 ms queued, because producer and consumer run at the same rate and a one-off burst never drains.
+3. **What works:** `AVAudioSourceNode` pulling from a fixed ring, oldest frames dropped when the ring is full or when the backlog passes 30 ms (trimming to ~15 ms). `live.log` carries `audio=on/<frames>/<queued ms>`, which reads 11-21 ms and cannot climb.
+
+- Planning buffers must be **planar**; an interleaved `AVAudioPCMBuffer` makes `connect`/`start` fail and the engine retried ~2,600 times a minute before that was caught.
+- macOS 27 renamed `play()` -> `playAudio()` and `connect(_:to:format:)` -> `connectNode(...)`; `AudioOut` uses `#available` branches so the macOS 26 target still builds without warnings.
+- Bonus: Record Compare no longer reconfigures the session at all (`beginAudioTap`/`endAudioTap` only set/clear a closure), so the 20 Hz fallback cannot be triggered by recording.
+- `live.log` carries `audio=on/<buffers>`; it should climb ~94/s at 48 kHz with 512-frame buffers.
+
+## Never let a latch clear itself inside the code it gates (fixed 2026-12-08)
+
+The multi-frame rewrite moved the camera-motion estimate *inside* the generation loop. `lastGapFast` (a fast turn skips a generated frame) is set from that estimate, so once it latched true the loop was skipped, the estimate never ran again, and **frame generation stayed off for the rest of the session** - seen in the log as `gen=0` for 29 of 40 samples after a fast turn. Fixed by measuring every gap, before deciding, and assigning `lastGapFast = tooFast` unconditionally each gap. The estimator is 0.45 ms on the render thread now instead of running in parallel with the model; that is the price of the invariant.
+
+## Packaging and updates (2026-12-08)
+
+- **Icon**: `Tween/Assets.xcassets/AppIcon` - the loading-screen mark (two glass drops joined by a small middle one) drawn at 1024 and cut to every size. `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon` is set in both configurations; the bundle carries `AppIcon.icns` and `CFBundleIconName`.
+- **DMG**: `scripts/package.sh` builds into `build/package`, signs ad-hoc, and lays out a drag-to-Applications image with the mark and the "Open Anyway" line drawn on the background (`.github/assets/dmg/`). **Trap:** the Finder AppleScript only takes effect on a volume Finder can browse - attaching with `-nobrowse` silently ships the default layout. Mount has to be at a fixed `/Volumes/Tween` for `tell disk "Tween"` to resolve.
+- **Updater** (`Updater.swift`): no third-party framework, no background checks. One request to the GitHub releases API when you press Check, then download + mount + replace in place + reopen. Version compare is numeric (0.10 > 0.9). **The repository is private**, so an unauthenticated check gets a 404 and the panel says exactly that; the install path is only exercisable once the repo (or its releases) are public.
+
+## Glass polish, and a window trick that had to be undone (2026-12-08)
+
+- **Do not fake a transparent window.** Making the Settings window `isOpaque = false` with a clear background did not produce Liquid Glass - it produced a see-through panel with nothing refracting, and it broke dragging and placement. Reverted: Settings is an ordinary titled, draggable window with one `.tweenPanel` inside it over a soft vertical gradient (`SettingsBackdrop`). That is where Liquid Glass belongs; a window with no background layer behind it has nothing to blur.
+- Glass surfaces now use `.interactive()` where they respond to the pointer (the stats pill opens the diagnostics card), which is Apple's own specular pointer response.
+- All panels use one corner radius, 26, `style: .continuous` (the macOS squircle) - earlier there were 24 and 26 and two corner styles.
+- The Sound panel's device line is truncated in the middle with the full name in a tooltip, so a long DAC name can't push the panel's layout.
+
+## README restructure (2026-12-09)
+
+The front page was 317 lines. It is now ~128, with the long material moved to `docs/`: `frame-generation.md` (how the methods work and where the milliseconds go), `measurements.md` (every number and how it was taken) and `diagnostics.md` (what each `live.log` field means). Charts live where they earn their space: the compare still leads, the delay bar sits under the numbers table, the methods timeline and the app screenshots come after. When adding a feature: one row in the Features table, one line in the docs it belongs to, and a measured number if it claims anything.
+
+## README image from a real Compare clip (2026-12-09)
+
+`scripts`-free: the clip is pulled from `Movies/Tween`, and `/tmp/pick.swift`-style sampling picks the **frame whose two halves differ most** (mean absolute difference between left and right on a 192×108 grid) instead of a guessed timestamp - a still with no motion shows nothing. The chosen frame (27.5 s clip, best at 20.5 s, difference 8.2) is `.github/assets/compare.png` and leads the Screenshots section. Clips stay out of the repo (129 MB); only the still is committed.
+
+## Sharpening: the adaptive version was built, measured, and not shipped (2026-12-09)
+
+Idea: replace the plain unsharp mask with a contrast-adaptive one so 80-100 % stops making halos. Built it, measured on the paused console frame with `/tmp/measure.swift` (mean |Laplacian| for edge energy, overshoot beyond the neighbours' min/max for halos):
+
+| | edge energy | overshoot |
+|---|---|---|
+| sharpen 0 | 3.26 | 0.156 % |
+| adaptive, full | **5.01** | 0.489 % |
+| plain formula, 0.8 (documented earlier) | **3.6x of flat** | not measured |
+
+So the adaptive kernel sharpens *less* than the formula it would replace at a lower slider position, and without the old formula's overshoot number there is no evidence the halos are better. Reverted; the shipped sharpener is unchanged. The missing piece before this can be judged is an overshoot measurement of the plain formula on the same frame - cheap, and it should be taken before the idea is tried again. CJ's verdict on the shipped sharpener stands as the baseline.
+
+## Motion guard: local motion, measured (2026-12-09)
+
+The guard only knew the camera's global slide and leftover error, so a character turning its head - a few cells moving hard while the camera stays put - never fired it, and the generated frame glitched on the head. `MotionEstimator` now does a second pass at the winning shift and reports `localShare`: the share of grid cells that still differ by more than 20/255. The guard fires when that passes a limit (Gentle 8 %, Strong 5 %), and `live.log` carries `loc=` (per cent).
+
+First play session with it: `loc` p50 0 %, p90 2.3 %, p99 18.9 %; the guard skipped frames in only 7 of 90 samples (max 11 per second). CJ: "normal play perfect, spins so good, pretty much perfect - barely noticeable shake". So the local rule is conservative by design: it fires in the extreme moments and leaves ordinary play alone. If the residual shake ever bothers him, the next step is comparing Gentle with Strong rather than lowering both.
+
+## Colour grading and the quality setting that did not ship (2026-12-09)
+
+- **Picture panel** (right edge, under Sound): Saturation 0-200 %, Vibrance / Contrast / Warmth -100…+100, neutral by default, Reset. All of it is a `ColourParams` uniform applied in `tween_fragment_nv12`, `tween_fragment_warp` and the RGB fallback, in the draw that already happens - no extra pass, no delay. Neutral values keep the picture bit-identical, so it cannot regress anyone who leaves it alone.
+- **Half-size interpolation (Full / Auto / Fast) was built and reverted the same night.** The idea: run the model at 960x540 when 1080p cannot finish in its slot, so the cadence becomes exact. It fails because the card's frames cannot be locked on the render thread (`CVPixelBufferLockBaseAddress` fails while the GPU holds the texture), so the scaled pair was never produced and the model returned nil - frame generation silently stopped (`note=nil1/2`, `model=0.0`). The fix is to scale on the capture thread or in Metal. Do not re-add the setting until that is done.
+
+## The pacing was presenting a draw late, every gap (fixed 2026-12-09)
+
+The generated frame's slot is `arrival + gap/2`, but the code slept *until* that slot and only then issued the draw - so the frame was presented a draw (3-5 ms) after its slot, every single gap. Subtracting the measured draw lead (`drawLeadMs`, an exponential average of drawable + encode + commit) from the sleep puts the present on the slot instead.
+
+Measured on a 30 fps game, 70 samples before and 40 after:
+
+| | shown | delay | cadence median / p95 | p90 of p95 |
+|---|---|---|---|---|
+| before | 56 | 37.6 | 16.9 / 25.9 | 49.1 |
+| after | **60** | 38.2 | 16.8 / **23.9** | **32.6** |
+
+Costs +0.6 ms of delay and removes the worst spacing. The remainder (~24 ms p95 against ~19 for plain passthrough) is the model's own 12-16 ms against a 16.7 ms slot.
+
+## Why the model costs 14 ms during play: it is contention, not scheduling (2026-12-09)
+
+Split the interpolation call into engine time and wake time (`live.log` now carries `eng=`/`wake=`):
+
+| state | engine | wake |
+|---|---|---|
+| window hidden, not drawing | **7.9 ms** (matches a bare probe: 6.5-7.6) | 0.0 |
+| window visible, presenting 60 fps | **11.5-13.4 ms** | 0.0 |
+
+Same buffers as the probe (`Diagnostics/firstframe.txt`: 420v, 1920x1080, IOSurface, 2 planes, row 1920). So **VideoToolbox's engine itself runs ~5 ms slower while the display is being driven** - it shares memory bandwidth with presentation. That is the whole 8.8-vs-15 mystery: the cheap readings were taken with the window hidden (or occluded), which is why the earlier "8.8 ms" baseline was optimistic and the pause menu now reads 15.
+
+Consequences: during play the model is 12-14 ms against a 16.7 ms half-gap, i.e. ~3 ms of slack, and cadence p95 sits at ~23 ms against ~19 for passthrough. This is the floor with Apple's model on this machine; a cheaper interpolator is the only way past it.
+
+## Frame cadence: measured, and two pacing fixes that made it worse (2026-12-09)
+
+`live.log` now carries `cad=<median>/<p95>` of the interval between presented frames. On a 60 fps picture both should be ~16.7 ms. Measured in one sitting:
+
+| method | shown | median | p95 |
+|---|---|---|---|
+| Neural | 56-60 | 16.9-17.5 | **22.5-27.1** |
+| Off (passthrough) | 60 | 16.6 | 19.4 |
+| Lookahead | 30-33 | 33.2 | 35.9 (its flow took 10.7 ms against a 4 ms budget, so it generated nothing) |
+
+**Why the judder is real:** during gameplay Apple's model costs ~15 ms (8.8 ms in menus - it *is* content dependent, contrary to the synthetic probe), and the generated frame's slot is 16.7 ms. ~1.5 ms of slack means the mid lands late whenever the model wobbles, and the mid-to-real interval shrinks.
+
+**Two fixes, both measured worse, both reverted:**
+1. **Pace off the card's repeat** (the repeat arrives exactly half a gap later, by hardware). Waiting for it instead of sleeping pushed the present *past* the slot by the present latency: p95 45 ms.
+2. **Skip the mid when it is late** (threshold 0.35 gap). p95 47 ms, shown down to ~54 - the mid was being dropped often.
+
+So the current best-effort pacing stands (16.9 / 23.5). Even 60 fps pacing would need the model at ~12 ms or less in gameplay; that is Apple's floor, not a scheduling bug. Left to try: `maximumDrawableCount` (currently 2) - passthrough alone shows ~3 ms of present-side jitter (16.6 / 19.4), so a third drawable may shave the base wobble.
+
+## Panel width, and a widget that stuck out (2026-12-08)
+
+The Frame Gen card was 300 pt wide and one of its controls did not fit: a small rounded block of the panel's own background leaked past the card's right edge, at the height of the header. It was invisible in code review and obvious in a capture. Widening `PanelCard.width` to **340** gave the layout room and the block disappeared - measure the panel, do not assume the width is enough for the controls inside it.
+
+## UI additions (2026-12-08, after the target work)
+
+- **Sound panel** names the Mac output device (`AudioRoute.swift`, CoreAudio default-output name, refreshed every second, also logged as `out=` in live.log). Tonight's audio confusion was the sound going to the TUNDA/TANCHJIM USB DAC - now the panel says so.
+- **Hotkeys** in the **Play** menu: `⌃⌘M` method cycle, `⌃⌘G` guard cycle, `⌃⌘S` screenshot. Verified end to end by sending the keystrokes and watching `framegen=`/`mguard=` change in live.log. The model moved to `TweenApp` so the menu can reach it (`ContentView` takes `@Bindable var model`).
+- **Frame quality figure** in the diagnostics card next to Mac delay, from the last PSNR measurement.
+- **Settings**: "Reset to defaults" for the four look settings, and the version row that was already there.
+- The pill shows `Shown` as `achieved / target` when the target is above 60. The Frame Gen row is labelled **Target** (it said "Smooth to" while offering 60 / 90 beta).
+
+## Quality check (PSNR) and card recovery (2026-12-08)
+
+- **PSNR quality check**: a button in the diagnostics card (Neural only). While it runs, frame generation pauses, three consecutive real frames are collected, the model is asked for the middle one from the outer two, and the result is scored against the frame it never saw (mean squared error over luma -> dB). 8 samples, ~1 s. It changes no setting and stops by itself. CJ has not pressed it yet: the number is unverified until he does.
+- **Card recovery**: if the signal is 0 for ~2 s while the app believes it is live, `TweenModel.beginRecovery()` retries opening the card at 1 s, 2 s, then every 5 s until it comes back, showing "Looking for your capture card?". It never runs while frames flow, never touches a setting, and Reconnect cancels it. Unverified by unplugging (that needs CJ's hardware).
+- **Dropped on purpose**: auto-profile by game FPS. The dashboard reports ~0 fps, menus 30, cutscenes 24-30, and hitching games dip constantly - an automatic switch would thrash the owner's own settings. CJ's call, and the right one.
+
+## Target rates: what multi-frame really costs (measured 2026-12-08)
+
+The renderer can make several interpolations inside one gap (the target divides the gap into slots; the real frame closes it). Measured on the pause screen, 30 FPS game, 1080p:
+
+| target | generated per gap | shown | delay | model time |
+|---|---|---|---|---|
+| 60 | 1 | 60 | 36.9 ms | ~9 ms |
+| 90 | 1-2 (best effort) | **75** | **41 ms** | ~30 ms for two calls |
+
+So 90 works, reaches about 75 fps on a calm scene, and costs ~4 ms of delay because two calls leave no slack in a 33 ms gap. 120 needs three calls (42-51 ms) and does not fit. It ships as **"90 beta"** in the picker, with the cost written under it; 60 stays the default and is byte-identical to before (same delay, same pacing).
+
+Two traps found on the way, both worth remembering:
+- `floor(target / gameFPS)` flips between 2 and 3 slots when the game measures 29.8 instead of 30; **round()**, clamped to 1...4.
+- The "can this call finish before its slot" pre-check rejected almost every gap, because the render thread starts each gap 6-9 ms late (it was drawing the previous real frame). Ask only whether the slot has **already passed**.
+- **The model is not the bottleneck, and an earlier note here was wrong.** A bare probe on **the card's own dumped frames** (`Diagnostics/frames`, written when a `Diagnostics/dump` file exists) gives **6.9 ms** per call, exactly like synthetic content: 6.8 ms smooth, 6.8 ms noise, 6.9 ms uncorrelated. Inside the app it is **8.8-9.2 ms** for one call, ~10 ms per call when two run back to back. The old "median 14 ms" was a **measurement bug**: after the multi-frame rewrite the logged `mid` included the pacing sleeps. `live.log` now carries `model=` (the calls alone); `mid=` is the whole gap step.
+- What limits 90 and 120 is the **draw path**, not the model: three interpolations plus the real frame is four draws inside 33 ms, which leaves nothing for the present. 90 measures 74 shown at 41 ms; 60 is 37 ms.
+
+## Sharpening (shipped 2026-12-08)
+
+A four-tap unsharp mask on brightness, inside the existing display shaders (`tween_sharpen` in `Shaders.metal`; NV12, warp and RGB paths), driven by `renderer.setSharpen(0...1)` and the `sharpen` setting, 0-100 % slider in the left panel under the frame-gen controls. Default 0 (off). Cost: four texture taps in the same draw call - no extra pass, no frame, no measurable delay. Verified by rendering one still through the real `tween_fragment_rgb` at 0 and 0.8: edge energy (mean |Laplacian| of luma) 1.77 -> 6.36, i.e. 3.6x, same input.
+
+## Upscaling: what Apple actually offers (probed 2026-12-08)
+
+`VTLowLatencySuperResolutionScalerConfiguration` (VideoToolbox, macOS 26+) is **supported** on this Mac: `maximumDimensions` 1280×1280, `minimumDimensions` 96×96, scale factors 1.5 / 2.0 / 4.0. Measured with a standalone probe: **1280×720 → 1920×1080 (×1.5) works at 1.4 ms per frame** (median, n=10); a **1920×1080 source is refused** (destination pool comes back nil), and 1280×720 ×2.0 is refused too. So it cannot upscale a 1080p capture — don't promise 1080p → 4K with it. MetalFX (`MTLFXSpatialScaler`, `MTLFXTemporalScaler`, `MTLFXFrameInterpolator`) is the other local option: spatial takes any size; temporal needs the game's motion vectors and depth, which a capture card never provides.
+
+Also present and untried: `VTOpticalFlowConfiguration` (Apple's optical flow, with quality prioritisation) for Lookahead, and `MTLFXFrameInterpolator` as a second interpolation engine to compare against VideoToolbox.
+
+## The card can fall back to 20 fps (fixed 2026-12-08)
+
+Pressing **Record Compare** dropped the card from 60 to 20 Hz at that instant (proven in `live.log` at 7:49:57): adding the recorder's audio tap reconfigures the session and macOS resets the device to its default format - the same fallback guarded against at startup. At 20 Hz the even-spacing half-gap is 25 ms, so delay went ~37 → ~45 and stayed there after stopping, which read as "recording and then Tween both add delay". Fixed: `CaptureEngine.restoreChosenFormat()` after every audio-tap commit, plus a ~2 s watchdog (`watchFormat`) that puts the chosen format back for any cause and shows a toast. `live.log` now has `rec=on/off`. Recording costs ~1.7 ms while it runs (present 5.9 → 7.3), nothing after.
+
+## Record Compare (shipped 2026-12-08)
+
+`CompareRecorder.swift` + `Compare.metal`: bottom-bar button (needs Neural running), red badge + timer at top. Saves `Movies/Tween/Tween Compare <local date>.mp4`: 1080p60 H.264 40 Mbps, left half = original, right half = Neural, same game moment (next to a generated frame the left shows the previous real frame). GPU composite + hardware encode on its own queue; drops a frame rather than stall. Overlay (divider, "Original" / "Tween Neural" pills) drawn once with AppKit. CJ's first clips: 59.9 fps, max gap 26.7 ms.
+
+**Sound (2026-12-08):** the card's audio goes in as AAC 192 kbps. `CaptureEngine.beginAudioTap` adds an `AVCaptureAudioDataOutput` (LPCM 48 kHz stereo) only while a recording runs and removes it on stop, so it costs nothing the rest of the time. The writer session starts at the first picture, 150 ms early, and both tracks keep their absolute host-clock timestamps, so audio and video share one clock. Verified: a 5.7 s test clip has avc1 1920x1080 + AAC, both starting at 0. **A/V sync against real sound has not been judged yet** — listen to one clip with CJ before calling it done.
+
+## Settings (⌘, or the gear in the bottom bar)
+
+`TweenSettings.swift`, all `@AppStorage`: **Play the intro** (on), **Intro sounds** (on), **Theme** Auto/Light/Dark (Auto follows macOS), **Panels** Liquid Glass/Solid (`.tweenPanel(in:)` / `.tweenButtonStyle()` instead of raw `.glassEffect` / `.buttonStyle(.glass)`). Looks only; nothing touches the video path. CJ wants Tween super lightweight: no feature may add delay.
+
+## Diagnostics
+
+- `~/Projects/Tween/Diagnostics/formats.txt`: every format the card offers, the chosen one (`*`), the active format, and whether the Game Mode keys are in the built app.
+- `~/Projects/Tween/Diagnostics/live.log`: one line every 2 s: signal, game, shown, delay (arrival → screen), stamp (diagnostic only), instant, fullscreen, drawable size, and with Neural on the per-gap averages: `mid` (Neural call), `pool`/`proc` (getting a buffer vs the model), `q` (arrival → render thread starts), `idle`, `est` (motion guard wait), `slp` (pacing sleep), `nd` (blocked for a drawable), `pres` (commit → screen), `busy` (whole render pass), `tot` (arrival → screen, real frame). Use it to watch a play session without interrupting CJ.
+- `~/Projects/Tween/Diagnostics/gen.csv`: the same figures per generated gap, last ~2 min, rewritten every 2 s by the stats timer (nothing is written on the render thread). This is how the delay budget was found, and how to check any future pacing change.
+
+**Screenshots (2026-12-08):** `.github/assets/intro.png`, `frame-gen.png` and `diagnostics.png`, cropped 26 px to drop the window buttons, shown in the README. They were taken with a temporary `TWEEN_SHOT` launch variable (left panel / diagnostics card) because a synthetic mouse can't open the hover panels; the hook is removed again. To redo one: add the hook back, `launchctl setenv TWEEN_SHOT diag`, launch through `open` (never the binary), `screencapture -l <window id>`, then unset.
+
+**Stability (2026-12-08):** no crash reports across the day's sessions. A 4.3-minute watch during play: RSS 252 → 257 MB with the steps getting smaller (cache/page warm-up, not a straight line), **30 threads, unchanged**, and `leaks` finding only 160-byte CFStrings inside Apple's CinematicCommunication framework — nothing of ours. `footprint` reports 358 MB (peak 470 MB), which includes the card's IOSurfaces, two drawables and the model. CPU 38–41 % of one core with Neural. Nothing unbounded in the code: stat rings, `GenLog`'s 4000 rows and the frame pools are all capped. If a future long session still creeps, diff `heap` between two snapshots.
+
+**Theme check (2026-12-08):** Solid panels + Light theme were launched and screenshotted: white card, separator stroke, readable dark text; the glass-only tint is correctly ignored in Solid. The two preferences were written and deleted again afterwards, so CJ's settings are untouched.
+
+**Diagnostics panel:** the chart button in the bottom bar (or a click on the stats pill) opens a Liquid Glass card over the picture: the last two minutes of Mac delay as a filled line with the average, and with Neural on, where the last two seconds went. `tweenPanel(in:tint:)` takes an optional tint, used to darken this big card so text stays readable over bright picture. Read-only — nothing in it is on the picture's path.
+- `Diagnostics/` is git-ignored. The app writes there while the source tree is next to it; on any machine without it, the same files go to `~/Library/Logs/Tween` (`DiagnosticsFolder.swift`), so nothing writes to a path that doesn't exist.
+- **Nothing personal in the repo:** the signing team lives in `scripts/local.env` (git-ignored) and `build-run.sh` passes it to `xcodebuild`; the project file carries no `DEVELOPMENT_TEAM`. Note that the *built app's signature* contains CJ's Apple ID email, so a binary from a Personal Team should never be published.
+
+## Audit (2026-12-08, two passes)
+
+Fixed: `instant` were never registered as a default, so a fresh install ran at 42 ms instead of the documented 37 (now Neural/60/Gentle/Instant out of the box); `NeuralInterpolator` serialises `process` against `endSession` (switching Method mid-play used to tear the session down under a running frame); `CompareRecorder` has a `closed` flag checked on its own queue (an audio packet could append after `markAsFinished` and the clip got deleted); changing Method away from Neural stops a running comparison; hover panels stay shut while the diagnostics card is open; the capture engine forgets its audio device when it reconfigures; the diagnostics row says "Motion field" in Lookahead.
+
+Verified and fine: Info.plist strings, Game Mode keys and category in the built app; `Support/Info.plist` is the file that supplies the Game Mode keys (not dead); `defaultSize` and the stored window frame; the first audio packet lands after the session start (150 ms pre-roll covers it).
+
+**Packaging trap:** the Release build carries `com.apple.security.get-task-allow` and is **not sandboxed**. Fine for CJ, blocks notarization for anyone else.
+
+**Not a bug, remember it:** black bars in a screenshot are usually the game's own letterboxing (RDR2 cutscenes are ~2.35:1). Check `live.log`'s `drawable=` before chasing it: it stays 1280x720.
+
+**Left, low:** ~400 KB string built on the main thread every 10 s; file writes on the capture and render threads (micro-hitches); Lookahead's phase ignores the ~4 ms to screen and `MotionField` has no single-flight guard; frame-gen preference keys are literal strings in two places.
+
+## Known issues / to check
+
+- **Game FPS may miss slow cinematic pans**: the DuplicateDetector threshold is 0.05 (mean |ΔY| on a 96×54 grid), set from `dupdiff.txt`; still worth watching for slow pans.
+- **Signing: fixed (2026-12-08).** Automatic signing with CJ's Personal Team. The Team ID is deliberately **not** in the project: it lives in `scripts/local.env` (git-ignored) and `build-run.sh` passes it to `xcodebuild`. If Xcode writes it back into `project.pbxproj`, revert that line before committing. Camera/mic popups no longer return on relaunch. CJ clicked **Allow** (not Always Allow) on the Keychain popups for `codesign`, so builds may ask for the Mac login password again; tell CJ to click **Always Allow** next time.
+- **`xcode-select` points at Command Line Tools**, so plain `xcodebuild` fails. Prefix builds with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until CJ runs `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
+- The built app lives in DerivedData (`~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app`); CJ can't easily find it to reopen. Open it for CJ with `open`, or offer an Applications copy / Dock shortcut.
+
+## Next steps, in order (2026-12-09)
+
+1. **CJ's two calls**: press Measure frame quality once; judge 90 beta in play.
+2. **Interactive compare** - the strongest remaining feature and the only one that shows frame generation honestly in one gesture.
+3. **Instant replay** - reuse `CompareRecorder`'s encoder, keyframe-aligned segments, 30 s ring, hotkey saves.
+4. **A real even 60** - half-size interpolation done properly (scale on the capture thread or in Metal), then judge the softness with CJ's eye.
+5. Only then: more picture features (the sharpening line needs an overshoot measurement of the shipped formula first).
+
+CJ's standards: test everything with real play before calling it done, no bloat, every feature must actually be good, no extra delay or resource cost.
+
+Names are Tween's own (Neural, Flow, Lookahead, Auto Pace, Instant). Don't reuse PushFPS/Veyra names.
+
+## Working rules
+
+- Build with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -allowProvisioningUpdates -project Tween.xcodeproj -scheme Tween -configuration Release build`, run the built app, and read `Diagnostics/` to check results. Tell CJ when he needs to close PushFPS or press anything.
+- Commit in small, named steps and push to `main` when a step works.
+- README stays polished: update the feature table when something ships.
