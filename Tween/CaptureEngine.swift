@@ -8,11 +8,11 @@ import QuartzCore
 final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     private let videoOutput = AVCaptureVideoDataOutput()
-    private let audioPreview = AVCaptureAudioPreviewOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
+    /// Plays the card's sound itself, instead of Apple's preview node whose buffering cannot be seen.
+    private let sound = AudioOut()
     private let audioQueue = DispatchQueue(label: "tween.audio", qos: .userInitiated)
     private var audioDevice: AVCaptureDevice?
-    private var audioTapped = false
     /// The card and the format Tween picked, so it can be put back if macOS drops it.
     private var device: AVCaptureDevice?
     private var chosen: (AVCaptureDevice.Format, AVFrameRateRange)?
@@ -57,56 +57,30 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
     }
 
+    /// Diagnostics for live.log: is the card's sound actually reaching the output.
+    var audioStatus: String { sound.status }
+
     /// Volume of the console's sound, 0…1.
     func setVolume(_ volume: Float) {
-        audioPreview.volume = volume
+        sound.setVolume(volume)
     }
 
     func stop() {
+        sound.stop()
         queue.async { if self.session.isRunning { self.session.stopRunning() } }
     }
 
     // MARK: - Sound for recordings
 
-    /// Hands the card's sound to `tap` until `endAudioTap`. Off by default: a tap costs a little CPU,
-    /// so it only exists while a recording does, and it can't add delay to the picture.
+    /// Hands the card's sound to `tap` until `endAudioTap`, for Record Compare's audio track.
+    /// The audio output is always in the session (it also makes the sound), so starting or stopping a
+    /// recording no longer reconfigures anything - which used to be able to drop the card's format.
     func beginAudioTap(_ tap: @escaping (CMSampleBuffer) -> Void) {
-        queue.async {
-            self.onAudio = tap
-            guard !self.audioTapped, self.audioDevice != nil, self.session.isRunning else { return }
-            self.audioOutput.audioSettings = [
-                AVFormatIDKey: kAudioFormatLinearPCM,
-                AVSampleRateKey: 48_000.0,
-                AVNumberOfChannelsKey: 2,
-                AVLinearPCMBitDepthKey: 16,
-                AVLinearPCMIsFloatKey: false,
-                AVLinearPCMIsBigEndianKey: false,
-                AVLinearPCMIsNonInterleaved: false,
-            ]
-            self.session.beginConfiguration()
-            if self.session.canAddOutput(self.audioOutput) {
-                self.audioOutput.setSampleBufferDelegate(self, queue: self.audioQueue)
-                self.session.addOutput(self.audioOutput)
-                self.audioTapped = true
-            }
-            self.session.commitConfiguration()
-            // Adding an output renegotiates the session, and macOS drops the card to its default
-            // format (20 fps on this card) when that happens. Put ours back, or a recording costs
-            // the picture 40 Hz and ~7 ms of delay until the next reconnect.
-            self.restoreChosenFormat()
-        }
+        queue.async { self.onAudio = tap }
     }
 
     func endAudioTap() {
-        queue.async {
-            self.onAudio = nil
-            guard self.audioTapped else { return }
-            self.session.beginConfiguration()
-            self.session.removeOutput(self.audioOutput)
-            self.session.commitConfiguration()
-            self.audioTapped = false
-            self.restoreChosenFormat()
-        }
+        queue.async { self.onAudio = nil }
     }
 
     // MARK: - Setup
@@ -152,9 +126,18 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
            session.canAddInput(audioInput) {
             audioDevice = mic
             session.addInput(audioInput)
-            audioPreview.volume = 1.0
-            if session.canAddOutput(audioPreview) {
-                session.addOutput(audioPreview)
+            audioOutput.audioSettings = [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: 48_000.0,
+                AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 32,
+                AVLinearPCMIsFloatKey: true,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: true,
+            ]
+            if session.canAddOutput(audioOutput) {
+                audioOutput.setSampleBufferDelegate(self, queue: audioQueue)
+                session.addOutput(audioOutput)
                 hasAudio = true
             }
         }
@@ -254,7 +237,11 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
-        if output === audioOutput { onAudio?(sampleBuffer); return }
+        if output === audioOutput {
+            sound.play(sampleBuffer)
+            onAudio?(sampleBuffer)
+            return
+        }
         let arrived = CACurrentMediaTime()
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         var pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
