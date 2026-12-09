@@ -39,6 +39,8 @@
 | Third-party code | none. No package manager, no vendored library: every import is an Apple framework | the model runtime, plus a vendor's upscaler |
 | Network access | none at all. Nothing downloaded, nothing uploaded, no accounts | — |
 
+**Hardware is the difference that decides who can use it at all.** Veyra's headline features need an Nvidia RTX card; PushFPS runs on RTX and, through its own path, on AMD. Either way it is a Windows app, so the setup is a gaming PC with the right graphics card sitting next to the console. Tween needs the Mac you already own: any Apple Silicon machine, the GPU and Neural Engine that came with it, and nothing to install around it. That is the whole reason this project exists.
+
 None of that is a claim about someone else's code; it is what this repo is. The difference you can feel is the last row of the table above: Tween tells you what its delay is, in milliseconds, while you play — and then tries to make that number smaller.
 
 ## Why Tween
@@ -90,6 +92,8 @@ Measured on the Mac mini (M-series, 24 GB) with Neural on, 1080p60, full screen:
 | Delay with Neural | ~37 ms |
 | Delay with Lookahead (experimental) | ~5 ms |
 
+<img src=".github/assets/stability.svg" alt="Median Mac delay for every minute of a 45-minute session: a flat line between 32 and 38 ms, median 36.0 ms" width="100%">
+
 Nothing is uploaded, nothing phones home: the picture stays in the GPU's shared memory and Tween writes only local logs.
 
 ### Roadmap
@@ -134,6 +138,8 @@ Frame generation has to wait for the next real frame before it can make the one 
 | **Total, frame reaches the Mac → on screen** | **~35–39** |
 
 Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~5 ms** (median 4.6, p90 6.6 in a test ride): the real frame is never held back, and the predicted frame only fills the moment between real ones. The ~35–39 ms is the floor for interpolation: the model has to wait for the next frame, and the real frame has to wait for the model. **Lookahead** is the only way lower, because it predicts instead of interpolating — which is also why it smears the HUD and fast-moving characters. The stats always show the real cost of whatever is on.
+
+<img src=".github/assets/delay.svg" alt="Mac delay by method: Off 3.4 ms, Lookahead 5 ms, Neural 35.7 ms, made of a 14 ms model, 16.7 ms holding a frame and 5 ms to the screen" width="100%">
 
 **Double** on a 60 FPS game would need a generated frame inside an 8 ms half-gap; the model takes ~16 ms, so Neural doesn't attempt it. Lookahead can fill those gaps, with the same prediction caveats.
 
