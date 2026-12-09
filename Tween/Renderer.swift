@@ -550,6 +550,22 @@ final class Renderer: NSObject {
                 lastNote = r.note
                 // Even pacing: the real frame closes the gap. If the thread is already behind, give up to
                 // 4 ms of that spacing back so a queue cannot build.
+                // A stable 60 means every half-gap slot shows *something*. When the model could not make a
+                // frame in time, show the real frame again at the halfway slot: identical picture, but the
+                // spacing stays one display frame instead of collapsing into a 33 ms hole and back.
+                if made == 0, !tooFast, gap > 0.02, slots > 1 {
+                    let slotDeadline = frame.arrivalTime + slot
+                    let wait = slotDeadline - CACurrentMediaTime() - drawLeadMs / 1000
+                    if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
+                    if CACurrentMediaTime() < slotDeadline + gap * 0.35 {
+                        lastDrawn = draw(frame.buffer, captureTime: frame.captureTime,
+                                         arrivalTime: frame.arrivalTime, generated: false)
+                        if let drawn = lastDrawn {
+                            drawLeadMs = drawLeadMs * 0.8 + (drawn.drawableWaitMs + drawn.encodeMs + drawn.commitMs) * 0.2
+                        }
+                    }
+                }
+
                 if made > 0 {
                     let backlog = max(showBegan - frame.arrivalTime, 0)
                     let deadline = frame.arrivalTime + gap - min(backlog, 0.004)
