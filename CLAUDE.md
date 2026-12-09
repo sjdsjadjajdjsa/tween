@@ -210,7 +210,7 @@ Idea: replace the plain unsharp mask with a contrast-adaptive one so 80-100 % st
 | adaptive, full | **5.01** | 0.489 % |
 | plain formula, 0.8 (documented earlier) | **3.6x of flat** | not measured |
 
-So the adaptive kernel sharpens *less* than the formula it would replace at a lower slider position, and without the old formula's overshoot number there is no evidence the halos are better. Reverted; the shipped sharpener is unchanged. The missing piece before this can be judged is an overshoot measurement of the plain formula on the same frame - cheap, and it should be taken before the idea is tried again. CIJ's verdict on the shipped sharpener stands as the baseline.
+So the adaptive kernel sharpens *less* than the formula it would replace at a lower slider position, and without the old formula's overshoot number there is no evidence the halos are better. Reverted; the shipped sharpener is unchanged. The missing piece before this can be judged is an overshoot measurement of the plain formula on the same frame - cheap, and it should be taken before the idea is tried again. CJ's verdict on the shipped sharpener stands as the baseline.
 
 ## Motion guard: local motion, measured (2026-12-09)
 
