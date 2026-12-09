@@ -5,3 +5,4 @@ build/
 *.xcuserstate
 Diagnostics/
 scripts/local.env
+dist/

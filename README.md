@@ -181,6 +181,16 @@ open tween/Tween.xcodeproj
 
 In Xcode, pick your own team under *Signing & Capabilities* (any free Apple ID works), then press **Run** (⌘R). The project deliberately carries no team ID, so Xcode asks once — if it writes your team into `project.pbxproj`, leave that line out of your commits. The scheme runs a Release build. The first launch asks for camera access (that is the capture card's picture) and microphone access (its sound); with a signed build it only asks once.
 
+### Install without building it
+
+There is no Apple Developer account behind Tween, so builds are **ad-hoc signed** rather than notarised — that is the $99/year thing this project deliberately doesn't pay. Run `scripts/package.sh` and you get `dist/Tween-<version>.zip`. On any Mac:
+
+1. Unzip and drag **Tween** into Applications.
+2. Double-click it. macOS will refuse once — that's expected for an unnotarised app.
+3. **System Settings → Privacy & Security → Open Anyway**, then confirm.
+
+The app runs normally afterwards; each new download needs that same single approval. If you'd rather not do that, build it yourself with the steps above — same result, no dialog.
+
 From the command line, one command builds and restarts it:
 
 ```sh
