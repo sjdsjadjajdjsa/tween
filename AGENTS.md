@@ -52,14 +52,14 @@ CJ said Tween felt laggier. `live.log` showed it: ordinary play is unchanged (fu
   - Recovery: a cancelled loop could clear a newer `recovery` and run `apply` after Reconnect; now checks `Task.isCancelled`.
 - **Review, not fixed (small, needs the card to verify):** recorded audio uses the card's PTS while video uses arrival time, so sound can lead the picture in clips by the arrival delay (a few ms); `CaptureEngine.configure` writes `device/chosen/audioDevice` on the capture queue while `fixQueue` reads them; YUY2/RGB cards record nothing (toast says so).
 - **Not yet real-played:** none of the above has been played on the card. Before tagging 1.2: CJ plays a session with and without Record in fullscreen, then `python3 scripts/session-report.py --last 1`; press Measure frame quality once (the PSNR number the README lacks); unplug/replug headphones once while playing; optionally run the TSan build (needs CJ's Tween closed).
-- **Next design task CJ asked for:** stronger Liquid Glass on the panels. Constraint found here: glass costs ~4 ms while it sits over the moving picture, so only the panels (pointer-shown) and Settings may get it, never anything that stays up during play.
+- **Glass polish (2026-12-09, CJ picked option "B · Crisp edge"):** every panel, the stats pill, Settings and Diagnostics share one `tweenPanel(in:)` look: `.regular` glass with a light black tint (22 %, 18 % on the pill), a white-to-clear gradient rim, a soft shadow and one 26 pt radius. The cards' own heavier tint and shadow were removed. Every button in the panels and Settings uses `.tweenButtonStyle()`, so hover matches the bottom bar. Still only on pointer-shown surfaces: the badge and toast stay plain `overPicture()` (glass over the moving picture costs ~4 ms). **Theme bug fixed:** Auto stayed stuck on Light/Dark because SwiftUI's `.preferredColorScheme(nil)` does not clear the override on macOS; the theme is now `NSApp.appearance` (`Appearance.apply()`, nil for Auto). Still to do: CJ's real-play A/B of the glass (`python3 scripts/session-report.py --last 2`; baseline present 4.6 ms window / 2.6 fullscreen) and a hands-on check of Light → Dark → Auto.
 - **Still needed from CJ:** one real-play session recording vs not recording, in fullscreen, then `scripts/session-report.py --last 1`. Expected: `pres` the same with and without recording.
 
 ## Feature plan, audit and roadmap (2026-12-09, after v1.1)
 
 **Approved features (CJ picked all eight, in this order).** They are public in `ROADMAP.md`:
 1. Interactive Compare.
-2. HUD Hold: user-drawn boxes always show the real frame, which fixes minimap smear.
+2. HUD Hold: user-drawn boxes always show the real frame, which fixes minimap smear. **On hold**, see "Crosshair Hold (removed)".
 3. Auto lip sync: delay the sound by the measured picture delay.
 4. Live Text on a frozen frame (VisionKit).
 5. Shortcuts / App Intents.
@@ -486,3 +486,13 @@ Names are Tween's own (Neural, Flow, Lookahead, Auto Pace, Instant). Don't reuse
 - Build and relaunch with `scripts/build-run.sh` (`--no-run` to only build). A bare `xcodebuild` fails with "requires a development team" because the team ID lives in the git-ignored `scripts/local.env`, not the project. Then and read `Diagnostics/` to check results. Tell CJ when he needs to close PushFPS or press anything.
 - Commit in small, named steps and push to `main` when a step works.
 - README stays polished: update the feature table when something ships.
+
+## Crosshair Hold (removed 2026-12-09)
+
+Built and removed the same day at CJ's call. Rule: inside a 128×128 box at the centre of each generated frame, any pixel whose
+luma was within 3/255 between the two real frames showed the real pixel. Offline tests on single frames looked perfect. In real
+play (RDR2, dot crosshair) it made a **blotch** in turns: flat sky, ground and shadow also pass the "unchanged" test, so
+stale background got pasted into the moving picture, and CJ found it clearly better off. Lessons: an "unchanged pixel" test
+is not a crosshair detector; single-frame offline tests miss motion artefacts, so judge any picture change in real play.
+Apple's model already keeps a dot crosshair acceptable. Do not rebuild without CJ asking; if ever, hand-drawn boxes only.
+

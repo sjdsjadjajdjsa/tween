@@ -7,12 +7,13 @@ struct TweenApp: App {
 
     init() { SettingKey.registerDefaults() }
 
-    private var scheme: ColorScheme? { (Appearance(rawValue: appearance) ?? .auto).colorScheme }
+    private var current: Appearance { Appearance(rawValue: appearance) ?? .auto }
 
     var body: some Scene {
         WindowGroup {
             ContentView(model: model)
-                .preferredColorScheme(scheme)
+                .onAppear { current.apply() }
+                .onChange(of: appearance) { current.apply() }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 720)

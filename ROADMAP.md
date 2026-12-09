@@ -12,7 +12,7 @@ Tween's one rule: **nothing ships that adds delay, stutter or a noticeable CPU o
 | | Feature | What it does | Cost while you play |
 |---|---|---|---|
 | 1 | **Interactive Compare** | Freeze the picture and drag a divider between the real frame and the generated one. | None: it only runs while frozen |
-| 2 | **HUD Hold** | Mark the minimap or crosshair once, and those boxes always show the real frame, so the HUD never smears. | One extra texture read inside the boxes, in the draw that already happens |
+| 2 | **HUD Hold** | Mark the minimap or crosshair once, and those boxes always show the real frame, so the HUD never smears. *On hold:* an automatic centre version (Crosshair Hold) was tried on 2026-12-09 and removed: it pasted background into turns. Only worth retrying as hand-drawn boxes, if smear is ever a real complaint. | One extra texture read inside the boxes, in the draw that already happens |
 | 3 | **Auto lip sync** | Holds the sound back by the measured picture delay, so it lines up with Neural's picture. | None on the picture. A few KB of audio buffer |
 | 4 | **Live Text on a frozen frame** | Select, copy or translate text from the game (codes, signs, menus) with the Mac's own Live Text. | None: it runs only on the frozen still |
 | 5 | **Shortcuts** | Record, screenshot and switch methods from macOS Shortcuts, Siri or a Stream Deck. | None until it's called |

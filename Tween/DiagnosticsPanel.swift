@@ -16,7 +16,7 @@ struct DiagnosticsPanel: View {
                 Label("Diagnostics", systemImage: "chart.xyaxis.line")
                     .font(.system(.title3, design: .rounded).weight(.semibold))
                 Spacer()
-                Button("Done") { onClose() }.keyboardShortcut(.defaultAction)
+                Button("Done") { onClose() }.keyboardShortcut(.defaultAction).tweenButtonStyle(prominent: true)
             }
 
             HStack(spacing: 26) {
@@ -47,6 +47,7 @@ struct DiagnosticsPanel: View {
             if model.frameGenMethod == "neural" {
                 HStack(spacing: 12) {
                     Button("Measure frame quality") { model.measureFrameQuality() }
+                        .tweenButtonStyle()
                         .disabled(model.qualityText == "Measuring…")
                     Text(model.qualityText.isEmpty
                          ? "Takes a real frame the model never saw, rebuilds it, and scores the rebuild against the original (PSNR). Pauses generation for a second."

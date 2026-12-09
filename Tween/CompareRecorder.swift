@@ -163,6 +163,8 @@ final class CompareRecorder {
             encoder.endEncoding()
             commands.commit()
             commands.waitUntilCompleted()
+            // The Core Video textures must outlive the GPU work that reads them.
+            withExtendedLifetime((ly, lc, ry, rc)) {}
 
             if adaptor.append(out, withPresentationTime: CMTime(seconds: time, preferredTimescale: 60_000)) {
                 last = time

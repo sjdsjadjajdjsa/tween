@@ -43,13 +43,18 @@ enum Appearance: String, CaseIterable, Identifiable {
         }
     }
     /// nil follows the Mac's own light/dark setting.
-    var colorScheme: ColorScheme? {
+    var nsAppearance: NSAppearance? {
         switch self {
         case .auto: return nil
-        case .light: return .light
-        case .dark: return .dark
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
         }
     }
+
+    /// Set on the app itself, not through `.preferredColorScheme`: SwiftUI on macOS does not clear that
+    /// override when it goes back to nil, so Auto stayed stuck on whatever was picked last. Assigning nil
+    /// to `NSApp.appearance` removes the override and the app follows the Mac again, live.
+    @MainActor func apply() { NSApp.appearance = nsAppearance }
 }
 
 enum PanelStyle: String, CaseIterable, Identifiable {
@@ -80,7 +85,7 @@ struct SettingsCard: View {
                 Label("Settings", systemImage: "gearshape.fill")
                     .font(.system(.title3, design: .rounded).weight(.semibold))
                 Spacer()
-                Button("Done") { onClose() }.keyboardShortcut(.defaultAction)
+                Button("Done") { onClose() }.keyboardShortcut(.defaultAction).tweenButtonStyle(prominent: true)
             }
 
             section("Loading screen", "sparkles") {
@@ -121,11 +126,13 @@ struct SettingsCard: View {
                     Text("Version \(Self.version)")
                     Spacer(minLength: 16)
                     Button(model.updateBusy ? "Working…" : "Check for Updates") { model.checkForUpdates() }
+                        .tweenButtonStyle()
                         .disabled(model.updateBusy)
                 }
                 if model.updateAvailable != nil {
                     HStack {
                         Button("Download and install") { model.installUpdate() }
+                            .tweenButtonStyle(prominent: true)
                             .disabled(model.updateBusy)
                         Spacer()
                     }
@@ -145,6 +152,7 @@ struct SettingsCard: View {
                         appearance = Appearance.auto.rawValue
                         panelStyle = PanelStyle.glass.rawValue
                     }
+                    .tweenButtonStyle()
                     Spacer()
                 }
                 note("Resets these settings. Frame generation, the motion guard and sound are untouched.")
@@ -178,7 +186,7 @@ struct SettingsCard: View {
 extension View {
     /// Liquid Glass, or a solid card, in the given shape. A tint darkens the glass for big cards
     /// that sit over bright picture.
-    func tweenPanel<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+    func tweenPanel<S: InsettableShape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         modifier(TweenPanel(shape: shape, tint: tint, interactive: interactive))
     }
 
@@ -186,7 +194,7 @@ extension View {
     func tweenButtonStyle(prominent: Bool = false) -> some View { modifier(TweenButton(prominent: prominent)) }
 }
 
-private struct TweenPanel<S: Shape>: ViewModifier {
+private struct TweenPanel<S: InsettableShape>: ViewModifier {
     @AppStorage(SettingKey.panelStyle) private var style = PanelStyle.glass.rawValue
     let shape: S
     var tint: Color?
@@ -201,12 +209,17 @@ private struct TweenPanel<S: Shape>: ViewModifier {
         } else {
             // .interactive() is Liquid Glass's own pointer response: the specular highlight and slight
             // scale that make a surface feel like glass instead of a blur. Only on surfaces you can act on.
-            let glass: Glass = interactive ? .regular.interactive() : .regular
-            if let tint {
-                content.glassEffect(glass.tint(tint), in: shape)
-            } else {
-                content.glassEffect(glass, in: shape)
-            }
+            // A light dark tint keeps text readable over bright picture without turning the glass milky;
+            // the gradient rim (bright top-left, faint bottom-right) is the glass edge catching light.
+            let base: Glass = interactive ? .regular.interactive() : .regular
+            let glass = base.tint(tint ?? .black.opacity(interactive ? 0.18 : 0.22))
+            content
+                .glassEffect(glass, in: shape)
+                .overlay(shape.strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.65), .white.opacity(0.08), .white.opacity(0), .white.opacity(0.25)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1))
+                .shadow(color: .black.opacity(0.35), radius: interactive ? 12 : 22, y: interactive ? 5 : 10)
         }
     }
 }

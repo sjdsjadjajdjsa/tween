@@ -160,9 +160,7 @@ struct ContentView: View {
                 .onTapGesture { model.settingsShown = false }
                 .transition(.opacity)
             SettingsCard(onClose: { model.settingsShown = false }, model: model)
-                .tweenPanel(in: RoundedRectangle(cornerRadius: 26, style: .continuous),
-                            tint: .black.opacity(0.35))
-                .shadow(color: .black.opacity(0.35), radius: 26, y: 10)
+                .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
                 .transition(.scale(scale: 0.94).combined(with: .opacity))
         }
     }
@@ -175,9 +173,7 @@ struct ContentView: View {
                 .onTapGesture { diagnosticsShown = false }
                 .transition(.opacity)
             DiagnosticsPanel(model: model) { diagnosticsShown = false }
-                .tweenPanel(in: RoundedRectangle(cornerRadius: 26, style: .continuous),
-                            tint: .black.opacity(0.35))
-                .shadow(color: .black.opacity(0.35), radius: 26, y: 10)
+                .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
                 .transition(.scale(scale: 0.94).combined(with: .opacity))
         }
         .zIndex(3)
@@ -396,6 +392,7 @@ private struct PicturePanel: View {
                         model.contrast = 0
                         model.temperature = 0
                     }
+                    .tweenButtonStyle()
                     .disabled(offTarget)
                     Spacer()
                     Text(offTarget ? "Neutral" : "Graded")
@@ -441,7 +438,7 @@ private struct SoundPanel: View {
                             Image(systemName: model.muted ? "speaker.slash.fill" : "speaker.fill")
                                 .frame(width: 18)
                         }
-                        .buttonStyle(.plain)
+                        .tweenButtonStyle()
                         Slider(value: $model.volume, in: 0...1)
                             .disabled(model.muted)
                         Text("\(Int((model.volume * 100).rounded()))")
