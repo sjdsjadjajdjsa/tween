@@ -34,7 +34,8 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 | Settings: intro, theme (Auto / Light / Dark), Liquid Glass or Solid panels | ✅ |
 | Live stats: signal, real game FPS, shown FPS, Mac delay | ✅ |
 | Screenshots to Pictures/Tween | ✅ |
-| **Motion guard**: skip generated frames in very fast spins | 🔜 next |
+| **Motion guard** (Off / Gentle / Strong): skips the generated frame in very fast camera turns, no added delay | ✅ |
+| Lower delay with Neural on | 🔜 next |
 | **Flow**: fast GPU frame generation | 🧪 planned |
 | **Lookahead**: experimental frame extrapolation for lower delay | 🧪 planned |
 
@@ -42,7 +43,7 @@ Every experimental feature is tested against *off* and only ships if it looks or
 
 ### About delay
 
-Frame generation has to wait for the next real frame before it can make the one in between, so turning **Neural** on adds about one game frame of delay. It is off by default, and the stats show the real cost. **Instant** and **Lookahead** exist to win that time back.
+Frame generation has to wait for the next real frame before it can make the one in between, so turning **Neural** on adds delay. In theory that's about 23 ms for a 30 FPS game; right now Tween measures about 45 ms more with Neural on, and closing that gap is the next job. Neural is off by default, and the stats always show the real cost. **Instant** and **Lookahead** exist to win that time back.
 
 ## Requirements
 
@@ -66,7 +67,7 @@ Move the pointer to an edge of the window:
 | Edge | Panel |
 |---|---|
 | Top | Live stats |
-| Left | Frame generation (Neural, Smooth to) · Instant |
+| Left | Frame generation (Neural, Smooth to, Motion guard) · Instant |
 | Right | Sound |
 | Bottom | Screenshot · Record Compare · Reconnect · Fullscreen (⌃⌘F) · Settings (⌘,) |
 
@@ -84,6 +85,7 @@ Tween/
 ├─ Renderer.swift           Zero-copy Metal display, render thread, frame pacing
 ├─ Shaders.metal            NV12 / YUY2 → RGB on the GPU
 ├─ NeuralInterpolator.swift Neural frame generation (Video Toolbox)
+├─ MotionEstimator.swift    Camera speed, for the motion guard
 ├─ DuplicateDetector.swift  Tells new game frames from repeats
 ├─ FrameStats.swift         Live figures
 ├─ CompareRecorder.swift    Record Compare video (with Compare.metal)

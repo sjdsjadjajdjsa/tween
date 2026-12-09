@@ -114,11 +114,13 @@ Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagn
 - **`xcode-select` points at Command Line Tools**, so plain `xcodebuild` fails. Prefix builds with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until CJ runs `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
 - The built app lives in DerivedData (`~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app`); CJ can't easily find it to reopen. Open it for CJ with `open`, or offer an Applications copy / Dock shortcut.
 
-## Next steps, in order
+## Next steps, in order (as of 2026-12-08, end of session)
 
-1. **Test session:** CJ plays fullscreen; compare Instant off/on in `live.log`. Look for more capture-side savings (e.g. 1080p50 vs 60, smaller USB buffers if AVFoundation exposes any).
-2. **Neural delay** (top priority): measured **~51 ms** in the 2026-12-08 test session (earlier ~38–41 ms) Mac delay with Neural on vs ~4.5 ms off; expected ~23 ms. Find where the extra goes (sleep/vsync/drawable wait).
-3. Later and experimental, each one tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp), **Lookahead** (frame extrapolation for lower delay), direct USB capture that bypasses AVFoundation.
+1. **Neural delay (top priority).** Mac delay with Neural on is **~51 ms** (test session; earlier ~38–41) vs ~4 ms off; theory says ~23 ms (6.5 ms model + half a 33 ms gap + display). Find the missing ~25 ms. First add timing to `live.log`: real `midpoint()` time on card buffers (the 6.5 ms was measured on synthetic buffers in a probe), `usleep` overshoot, time blocked in `layer.nextDrawable()` (two presents per gap with `maximumDrawableCount = 2`), and mailbox wait. Then fix and re-measure with CJ playing RDR2/GTA.
+2. **CPU use.** Tween uses ~39% of one core and ~262 MB with Neural + guard on. Measure a Neural-off baseline, then trim (likely suspects: per-frame grids, SwiftUI stats timer at 4 Hz, semaphores and sleeps). CJ wants Tween to cost the Mac next to nothing.
+3. Later and experimental, each tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp; may handle thin details better than Neural), **Lookahead** (frame extrapolation for lower delay), audio in Record Compare, direct USB capture.
+
+CJ's standards: test everything with real play before calling it done, no bloat, every feature must actually be good, no extra delay or resource cost. CJ is happy to play while Claude watches `Diagnostics/` (give a short timed test script, tell him which settings to flip; settings show up in `live.log`).
 
 Names are Tween's own (Neural, Flow, Lookahead, Auto Pace, Instant). Don't reuse PushFPS/Veyra names.
 
