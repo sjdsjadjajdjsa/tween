@@ -100,6 +100,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     private func configure(allowAudio: Bool) -> Result<Info, Failure> {
         if session.isRunning { session.stopRunning() }
+        audioDevice = nil   // the card may come back with different sound, or none at all
         session.beginConfiguration()
         session.inputs.forEach { session.removeInput($0) }
         session.outputs.forEach { session.removeOutput($0) }

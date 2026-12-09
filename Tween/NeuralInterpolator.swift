@@ -21,6 +21,8 @@ final class NeuralInterpolator {
     private let processor = VTFrameProcessor()
     private var pool: CVPixelBufferPool?
     private let lock = NSLock()
+    /// Serialises `process` against `stop`: ending the session while a frame is being made is not safe.
+    private let processLock = NSLock()
 
     init(width: Int = 1920, height: Int = 1080) {
         self.width = width
@@ -89,12 +91,15 @@ final class NeuralInterpolator {
         let finished = DispatchSemaphore(value: 0)
         var ok = false
         let processBegan = CACurrentMediaTime()
+        processLock.lock()
+        guard isReady else { processLock.unlock(); return nil }
         processor.process(parameters: params) { _, error in
             ok = error == nil
             finished.signal()
         }
         // Never stall the picture on a hiccup: give up after 30 ms and show the real frame instead.
         let waited = finished.wait(timeout: .now() + .milliseconds(30)) == .success
+        processLock.unlock()
         lastProcessMs = (CACurrentMediaTime() - processBegan) * 1000
         guard waited, ok else { return nil }
         return out
@@ -102,6 +107,9 @@ final class NeuralInterpolator {
 
     func stop() {
         lock.lock(); state = .unavailable("Stopped"); lock.unlock()
+        // Wait for any frame being made right now (at most the 30 ms timeout) before ending the session.
+        processLock.lock()
         processor.endSession()
+        processLock.unlock()
     }
 }

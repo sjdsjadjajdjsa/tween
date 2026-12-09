@@ -122,6 +122,7 @@ struct ContentView: View {
     /// and hides the pointer after a moment of stillness in the middle of the picture.
     private func pointerMoved(to p: CGPoint, in size: CGSize) {
         guard introDone else { return }
+        if diagnosticsShown { if openEdge != nil { openEdge = nil }; return }
         let reach: CGFloat = 64
         var edge: Edge?
         if let current = openEdge, isOnPanel(p, current, size) {

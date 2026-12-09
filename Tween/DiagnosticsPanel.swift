@@ -121,7 +121,7 @@ struct DiagnosticsPanel: View {
             Text("Where the last two seconds went")
                 .font(.footnote).foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 5) {
-                row("Neural frame", a.proc)
+                row(model.frameGenMethod == "lookahead" ? "Motion field" : "Neural frame", a.proc)
                 row("Queue (frame waited)", a.queue)
                 row("Holding for even pacing", a.sleep)
                 if a.est.isFinite && a.est > 0.5 { row("Motion guard wait", a.est) }

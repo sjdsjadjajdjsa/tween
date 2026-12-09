@@ -138,6 +138,9 @@ final class TweenModel {
     /// Starts, retargets or stops frame generation to match the settings.
     private func applyFrameGen() {
         guard let renderer else { return }
+        // A split-screen comparison only means something while Neural is the method: stop the clip
+        // rather than keep writing one with both halves identical.
+        if frameGenMethod != "neural", recorder != nil { toggleCompareRecording() }
         let target: Renderer.FrameGenTarget = frameGenTarget == "double" ? .double : .sixty
         if frameGenMethod == "lookahead" {   // no model to load: Vision's flow is ready when called
             interpolator?.stop()

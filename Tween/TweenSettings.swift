@@ -18,6 +18,9 @@ enum SettingKey {
             "frameGenMethod": "neural",
             "frameGenTarget": "sixty",
             "motionGuardLevel": "gentle",
+            "instant": true,
+            "volume": 1.0,
+            "muted": false,
         ])
     }
 }

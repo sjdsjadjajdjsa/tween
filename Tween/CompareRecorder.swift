@@ -30,6 +30,7 @@ final class CompareRecorder {
     private var last: CFTimeInterval = -1
     private var frames = 0
     private var dropped = 0
+    private var closed = false          // recorder's queue only: no appends after finish()
 
     init?(device: MTLDevice, withAudio: Bool) {
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Tween")
@@ -93,7 +94,7 @@ final class CompareRecorder {
     /// One moment of the video: `left` is the original picture, `right` the Neural one, at game time `time`.
     func append(left: CVPixelBuffer, right: CVPixelBuffer, time: CFTimeInterval) {
         work.async { [self] in
-            guard input.isReadyForMoreMediaData else { dropped += 1; return }
+            guard !closed, input.isReadyForMoreMediaData else { dropped += 1; return }
             if start == nil {
                 start = time
                 // Start a little early: the card's first audio packet can timestamp just before
@@ -134,7 +135,7 @@ final class CompareRecorder {
     func appendAudio(_ buffer: CMSampleBuffer) {
         // On the recorder's own queue, so it can't race the first frame starting the session.
         work.async { [self] in
-            guard start != nil, let audioInput, audioInput.isReadyForMoreMediaData else { return }
+            guard !closed, start != nil, let audioInput, audioInput.isReadyForMoreMediaData else { return }
             audioInput.append(buffer)
         }
     }
@@ -142,6 +143,7 @@ final class CompareRecorder {
     /// Finishes the file. `done` gets its location (nil if nothing was recorded) and is called on the main thread.
     func finish(done: @escaping (URL?) -> Void) {
         work.async { [self] in
+            closed = true   // any append already queued ahead of this still lands; none after it does
             input.markAsFinished()
             audioInput?.markAsFinished()
             writer.finishWriting { [self] in
