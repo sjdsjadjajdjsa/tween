@@ -233,8 +233,11 @@ final class TweenModel {
         switch motionGuardLevel {
         // The localShare limits are provisional: they are tuned from a play session's own numbers
         // (motion.txt), because how much of the frame a character occupies depends on the game and the camera.
-        case "strong": renderer?.setMotionGuard(.init(pixels: 90, cutError: 12, localShare: 0.05))
-        case "gentle": renderer?.setMotionGuard(.init(pixels: 140, cutError: 15, localShare: 0.08))
+        // Set from a real RDR2/GTA session (2026-12-09, 2,400 gaps): the old Gentle (140 px / 15 / 8 %)
+        // skipped 27 % of frames and turned normal play into a 60↔40 fps stutter. A skip IS a stutter, so
+        // Gentle only catches the extreme (target ~1-2 % of gaps), and Strong a few per cent more.
+        case "strong": renderer?.setMotionGuard(.init(pixels: 144, cutError: 20, localShare: 0.20, holdNext: true))
+        case "gentle": renderer?.setMotionGuard(.init(pixels: 192, cutError: 30, localShare: 0.30, holdNext: false))
         default: renderer?.setMotionGuard(nil)
         }
     }

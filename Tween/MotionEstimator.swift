@@ -109,6 +109,8 @@ enum MotionEstimator {
 final class MotionLog {
     private let pixelBins: [Double] = [0, 24, 48, 72, 96, 144, 192, 240, 288, 336, 1e9]
     private let errorBins: [Double] = [0, 2, 4, 6, 8, 10, 12, 15, 20, 30, 1e9]
+    private let localBins: [Double] = [0, 2, 5, 8, 12, 16, 20, 30, 40, 60, 1e9]   // per cent of the frame
+    private var localCounts = [Int](repeating: 0, count: 10)
     private var pixelCounts = [Int](repeating: 0, count: 10)
     private var errorCounts = [Int](repeating: 0, count: 10)
     private var seen = 0, guarded = 0
@@ -116,6 +118,7 @@ final class MotionLog {
     func record(_ m: MotionEstimator.Motion, guarded wasGuarded: Bool) {
         if let i = pixelBins.indices.dropLast().last(where: { pixelBins[$0] <= m.pixels }) { pixelCounts[i] += 1 }
         if let i = errorBins.indices.dropLast().last(where: { errorBins[$0] <= m.error }) { errorCounts[i] += 1 }
+        if let i = localBins.indices.dropLast().last(where: { localBins[$0] <= m.localShare * 100 }) { localCounts[i] += 1 }
         seen += 1
         if wasGuarded { guarded += 1 }
         guard seen % 300 == 0 else { return }   // every ~10 s at 30 fps
@@ -130,7 +133,8 @@ final class MotionLog {
         }
         let text = "Camera motion between real frames (\(seen) gaps, \(guarded) guarded)\n\n"
             + table("Slide (pixels at 1080p)", pixelBins, pixelCounts) + "\n"
-            + table("Leftover difference once lined up (0–255)", errorBins, errorCounts)
+            + table("Leftover difference once lined up (0–255)", errorBins, errorCounts) + "\n"
+            + table("Moving on its own (% of the frame)", localBins, localCounts)
         let dir = DiagnosticsFolder.url
         try? text.write(to: dir.appendingPathComponent("motion.txt"), atomically: true, encoding: .utf8)
     }

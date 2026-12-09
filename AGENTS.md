@@ -245,6 +245,12 @@ Idea: replace the plain unsharp mask with a contrast-adaptive one so 80-100 % st
 
 So the adaptive kernel sharpens *less* than the formula it would replace at a lower slider position, and without the old formula's overshoot number there is no evidence the halos are better. Reverted; the shipped sharpener is unchanged. The missing piece before this can be judged is an overshoot measurement of the plain formula on the same frame - cheap, and it should be taken before the idea is tried again. CJ's verdict on the shipped sharpener stands as the baseline.
 
+## Motion guard regression: Gentle made play stutter (fixed 2026-12-09)
+
+CJ: "shown fps goes 35-60… Gentle makes it feel worse when it used to feel great." Real RDR2/GTA session: Gentle (140 px / error 15 / local 8 %) guarded **656 of 2,400 gaps (27 %)**, and each trigger also skipped the next gap (`lastGapFast` latch), so shown fps swung 60↔38 and cadence p50 went 16→32 ms. Guard Off in the same session: steady 60, cad 15.7/19.6. Cause: the local-motion limit was tuned on a calm scene (p90 2.3 %); in open-world play `loc` sits at 9-20 % for seconds at a time (NPCs, foliage). **A skip is a stutter**, so a guard that fires often is worse than the glitch it hides.
+
+Fixed: Gentle = 192 px / error 30 / local 30 %, no hold-next (target ~1-2 % of gaps); Strong = 144 / 20 / 20 % with hold-next. `motion.txt` now also histograms local motion per gap, so the limits can be set from real play. First seconds on the fix: shown 57-60, guard 0-2/s. **Rule: never change guard limits without a real-play session compared against guard Off.**
+
 ## Motion guard: local motion, measured (2026-12-09)
 
 The guard only knew the camera's global slide and leftover error, so a character turning its head - a few cells moving hard while the camera stays put - never fired it, and the generated frame glitched on the head. `MotionEstimator` now does a second pass at the winning shift and reports `localShare`: the share of grid cells that still differ by more than 20/255. The guard fires when that passes a limit (Gentle 8 %, Strong 5 %), and `live.log` carries `loc=` (per cent).

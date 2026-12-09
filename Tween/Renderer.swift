@@ -65,7 +65,9 @@ final class Renderer: NSObject {
     /// The real frame still comes at its usual moment, so smoothness elsewhere and delay stay the same.
     /// `pixels` and `cutError` are the camera's own motion; `localShare` is the share of the frame that moves
     /// on its own (a turning head, a swinging limb) - the part a global estimate cannot see.
-    struct MotionGuard { var pixels: Double; var cutError: Double; var localShare: Double }
+    /// `holdNext`: also skip the gap after a guarded one (a turn that was too fast is usually still too
+    /// fast). It doubles the cost of every trigger, so only Strong uses it.
+    struct MotionGuard { var pixels: Double; var cutError: Double; var localShare: Double; var holdNext: Bool }
 
     /// Matches `ColourParams` in Shaders.metal, field for field.
     struct ColourUniforms {
@@ -517,7 +519,7 @@ final class Renderer: NSObject {
                 } ?? false
                 if let m = motion { lastLocalShare = m.localShare }
                 if let m = motion { motionLog.record(m, guarded: tooFast) }
-                let skipMid = guardSetting != nil && lastGapFast
+                let skipMid = guardSetting?.holdNext == true && lastGapFast
                 lastGapFast = tooFast
                 // How many slots this gap has for the chosen target: the real frame plus the generated ones.
                 let gameFPS = 1 / gap
