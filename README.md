@@ -17,9 +17,7 @@
 </p>
 <p align="center"><sub><b>Record Compare</b> · left: the last real frame · right: the frame Tween generated between it and the next</sub></p>
 
-https://github.com/user-attachments/assets/1621042b-05d9-4fb8-833a-6fa0e1e47ddd
-
-<p align="center"><sub>11 seconds on a night highway · 60 fps · <a href="https://github.com/sjdsjadjajdjsa/tween/releases/download/v0.2.0/tween-compare.mp4">download the clip</a></sub></p>
+<p align="center">▶ <b><a href="https://github.com/sjdsjadjajdjsa/tween/releases/download/v0.2.0/tween-compare.mp4">Watch the clip</a></b> (11 seconds, 60 fps) — a still cannot show frame generation; the motion can.</p>
 
 ## The numbers
 
