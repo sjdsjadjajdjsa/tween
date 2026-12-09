@@ -164,6 +164,18 @@ Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagn
 **Diagnostics panel:** the chart button in the bottom bar (or a click on the stats pill) opens a Liquid Glass card over the picture: the last two minutes of Mac delay as a filled line with the average, and with Neural on, where the last two seconds went. `tweenPanel(in:tint:)` takes an optional tint, used to darken this big card so text stays readable over bright picture. Read-only — nothing in it is on the picture's path.
 - `Diagnostics/` is git-ignored.
 
+## Audit (2026-12-08, two passes)
+
+Fixed: `instant` were never registered as a default, so a fresh install ran at 42 ms instead of the documented 37 (now Neural/60/Gentle/Instant out of the box); `NeuralInterpolator` serialises `process` against `endSession` (switching Method mid-play used to tear the session down under a running frame); `CompareRecorder` has a `closed` flag checked on its own queue (an audio packet could append after `markAsFinished` and the clip got deleted); changing Method away from Neural stops a running comparison; hover panels stay shut while the diagnostics card is open; the capture engine forgets its audio device when it reconfigures; the diagnostics row says "Motion field" in Lookahead.
+
+Verified and fine: Info.plist strings, Game Mode keys and category in the built app; `Support/Info.plist` is the file that supplies the Game Mode keys (not dead); `defaultSize` and the stored window frame; the first audio packet lands after the session start (150 ms pre-roll covers it).
+
+**Packaging trap:** the Release build carries `com.apple.security.get-task-allow` and is **not sandboxed**. Fine for CJ, blocks notarization for anyone else.
+
+**Not a bug, remember it:** black bars in a screenshot are usually the game's own letterboxing (RDR2 cutscenes are ~2.35:1). Check `live.log`'s `drawable=` before chasing it: it stays 1280x720.
+
+**Left, low:** ~400 KB string built on the main thread every 10 s; file writes on the capture and render threads (micro-hitches); Lookahead's phase ignores the ~4 ms to screen and `MotionField` has no single-flight guard; frame-gen preference keys are literal strings in two places.
+
 ## Known issues / to check
 
 - **Game FPS may miss slow cinematic pans**: the DuplicateDetector threshold is 0.05 (mean |ΔY| on a 96×54 grid), set from `dupdiff.txt`; still worth watching for slow pans.
