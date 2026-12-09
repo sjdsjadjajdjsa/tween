@@ -19,6 +19,12 @@
 
 <p align="center">▶ <b><a href="https://github.com/sjdsjadjajdjsa/tween/releases/download/v0.2.0/tween-compare.mp4">Watch the clip</a></b> (11 seconds, 60 fps) — a still cannot show frame generation; the motion can.</p>
 
+
+
+https://github.com/user-attachments/assets/415121c7-b918-4cd8-965e-ad4a34d3ea26
+
+
+
 ## The numbers
 
 | | Mac delay (frame reaches the Mac → on screen) |
