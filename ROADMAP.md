@@ -11,16 +11,22 @@ Tween's one rule: **nothing ships that adds delay, stutter or a noticeable CPU o
 
 | | Feature | What it does | Cost while you play |
 |---|---|---|---|
-| 1 | **Interactive Compare** | Freeze the picture and drag a divider between the real frame and the generated one. | None: it only runs while frozen |
-| 2 | **HUD Hold** | Mark the minimap or crosshair once, and those boxes always show the real frame, so the HUD never smears. *On hold:* an automatic centre version (Crosshair Hold) was tried on 2026-12-09 and removed: it pasted background into turns. Only worth retrying as hand-drawn boxes, if smear is ever a real complaint. | One extra texture read inside the boxes, in the draw that already happens |
-| 3 | **Auto lip sync** | Holds the sound back by the measured picture delay, so it lines up with Neural's picture. | None on the picture. A few KB of audio buffer |
-| 4 | **Live Text on a frozen frame** | Select, copy or translate text from the game (codes, signs, menus) with the Mac's own Live Text. | None: it runs only on the frozen still |
-| 5 | **Shortcuts** | Record, screenshot and switch methods from macOS Shortcuts, Siri or a Stream Deck. | None until it's called |
-| 6 | **Loopback delay test** | Plug the Mac's HDMI out into the capture card; Tween flashes a patch and times its return, giving the card's own delay. | None: it's a test mode |
-| 7 | **Share after recording** | The macOS share sheet (AirDrop, Messages) on a clip you just saved. | None |
-| 8 | **Vertical Compare clip** | A 9:16 split-screen for Shorts and TikTok. | Same as Record today, only while recording |
+| 1 | **Volume boost** | The volume slider goes past 100 %, up to 200 %, for quiet games and quiet speakers. Loud peaks are rounded off smoothly instead of crackling. | None: a multiply in the audio path that already runs |
+| 2 | **Auto lip sync** | Holds the sound back by the measured picture delay, so gunshots and voices line up with Neural's picture. | None on the picture. A few KB of audio buffer |
+| 3 | **Night mode** | Evens out the sound for late-night play: explosions come down, voices come up. | None: same audio path, no extra buffering |
+| 4 | **Mini window** | A small always-on-top Tween in a corner while you work in other apps. | Lighter than the full window: frame generation pauses while it's mini |
+| 5 | **Interactive Compare** | Freeze the picture and drag a divider between the real frame and the generated one. | None: it only runs while frozen |
+| 6 | **Live Text on a frozen frame** | Select, copy or translate text from the game (codes, signs, menus) with the Mac's own Live Text. | None: it runs only on the frozen still |
+| 7 | **Shortcuts** | Record, screenshot and switch methods from macOS Shortcuts, Siri or a Stream Deck. | None until it's called |
+| 8 | **Share after recording** | The macOS share sheet (AirDrop, Messages) on a clip you just saved. | None |
+| 9 | **Vertical Compare clip** | A 9:16 split-screen for Shorts and TikTok. | Same as Record today, only while recording |
+| 10 | **Loopback delay test** | Plug the Mac's HDMI out into the capture card; Tween flashes a patch and times its return, giving the card's own delay. | None: it's a test mode |
 
-Ideas 2, 3, 4, 7 and 8 come from features in the Windows apps [PushFPS](https://github.com/DosukaSOL/PushFPS) and [Veyra](https://github.com/Likely7/Veyra-NRVideo). Tween builds its own versions from scratch and shares no code with them.
+Ideas 2, 6, 8 and 9 come from features in the Windows apps [PushFPS](https://github.com/DosukaSOL/PushFPS) and [Veyra](https://github.com/Likely7/Veyra-NRVideo). Tween builds its own versions from scratch and shares no code with them.
+
+## On hold
+
+- **HUD Hold.** An automatic version for the crosshair (Crosshair Hold) was built and removed on 2026-12-09: in real play it pasted background into fast turns, and Apple's model already keeps a dot crosshair clean. Only worth retrying as hand-drawn boxes, if HUD smear ever becomes a real complaint.
 
 ## Engine work
 
