@@ -102,6 +102,9 @@ final class Renderer: NSObject {
     private var recorderSetting: CompareRecorder?
 
     /// Record Compare: every frame shown is also handed to the recorder, paired with the original.
+    /// True while a Record Compare clip is being written (diagnostics).
+    var isRecording: Bool { recorder != nil }
+
     func setRecorder(_ recorder: CompareRecorder?) {
         frameGenLock.lock(); recorderSetting = recorder; frameGenLock.unlock()
     }

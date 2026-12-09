@@ -13,6 +13,14 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let audioQueue = DispatchQueue(label: "tween.audio", qos: .userInitiated)
     private var audioDevice: AVCaptureDevice?
     private var audioTapped = false
+    /// The card and the format Tween picked, so it can be put back if macOS drops it.
+    private var device: AVCaptureDevice?
+    private var chosen: (AVCaptureDevice.Format, AVFrameRateRange)?
+    private var formatChecks = 0
+    private let fixQueue = DispatchQueue(label: "tween.format", qos: .userInitiated)
+    /// Called (off the capture queue) when the card had fallen to another format and was put back,
+    /// with the rate it had fallen to.
+    var onFormatRestored: ((Double) -> Void)?
     private let queue = DispatchQueue(label: "tween.capture", qos: .userInteractive)
 
     /// Called on the capture queue: the frame, the host time the card stamped it with,
@@ -82,6 +90,10 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 self.audioTapped = true
             }
             self.session.commitConfiguration()
+            // Adding an output renegotiates the session, and macOS drops the card to its default
+            // format (20 fps on this card) when that happens. Put ours back, or a recording costs
+            // the picture 40 Hz and ~7 ms of delay until the next reconnect.
+            self.restoreChosenFormat()
         }
     }
 
@@ -93,6 +105,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             self.session.removeOutput(self.audioOutput)
             self.session.commitConfiguration()
             self.audioTapped = false
+            self.restoreChosenFormat()
         }
     }
 
@@ -101,6 +114,8 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private func configure(allowAudio: Bool) -> Result<Info, Failure> {
         if session.isRunning { session.stopRunning() }
         audioDevice = nil   // the card may come back with different sound, or none at all
+        device = nil
+        chosen = nil
         session.beginConfiguration()
         session.inputs.forEach { session.removeInput($0) }
         session.outputs.forEach { session.removeOutput($0) }
@@ -120,6 +135,8 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
         let choice = Self.bestFormat(for: device)
         if let choice { Self.apply(choice, to: device) }
+        self.device = device
+        self.chosen = choice
 
         videoOutput.videoSettings = [
             kCVPixelBufferPixelFormatTypeKey as String: Self.preferredPixelFormat,
@@ -245,5 +262,41 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             pts = CMSyncConvertTime(pts, from: clock, to: CMClockGetHostTimeClock())
         }
         onFrame?(pixelBuffer, CMTimeGetSeconds(pts), arrived)
+        formatChecks &+= 1
+        if formatChecks % 120 == 0 { watchFormat() }   // ~every 2 s at 60 Hz
+    }
+
+    // MARK: - Keeping the chosen format
+
+    /// The rate the card is actually running at, when it is no longer the one Tween chose.
+    /// `nil` when it is fine. Reads are cheap and safe from the capture thread.
+    private func fallenRate() -> Double? {
+        guard let chosen, let device else { return nil }
+        let active = device.activeVideoMinFrameDuration
+        let dims = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+        let want = CMVideoFormatDescriptionGetDimensions(chosen.0.formatDescription)
+        let slower = !active.isValid || active > chosen.1.minFrameDuration
+        guard slower || dims.width != want.width || dims.height != want.height else { return nil }
+        return active.isValid && active.seconds > 0 ? 1.0 / active.seconds : 0
+    }
+
+    /// Puts the chosen format back. Called on the capture queue right after a commit,
+    /// because that is when macOS resets the card.
+    private func restoreChosenFormat() {
+        guard let fallen = fallenRate(), let chosen, let device else { return }
+        Self.apply(chosen, to: device)
+        onFormatRestored?(fallen)
+    }
+
+    /// A slow safety net for a fallback Tween did not cause (HDMI re-sync, display change):
+    /// better to fix the card than run at 20 fps in silence. The lock-and-apply runs off the
+    /// capture thread so a frame never waits on it.
+    private func watchFormat() {
+        guard let fallen = fallenRate() else { return }
+        fixQueue.async { [weak self] in
+            guard let self, let chosen = self.chosen, let device = self.device else { return }
+            Self.apply(chosen, to: device)
+            self.onFormatRestored?(fallen)
+        }
     }
 }
