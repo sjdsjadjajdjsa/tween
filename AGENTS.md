@@ -20,6 +20,7 @@ Read this first. It sums up everything decided so far, so a new session can pick
 - **README**: 130 lines with the comparison video inline, screenshots, charts, and `docs/` for the long-form material.
 
 **Open, and only these:**
+0. **Record Compare was squeezing the picture** (fixed 2026-12-09, after v1.0): re-record the README still and the release clip.
 1. **PSNR was never measured.** The button exists in the diagnostics card. One press gives the number the README is missing.
 2. **90 beta has never been judged** by CJ in play - keep or drop.
 3. **Interactive compare** (freeze the picture, drag a divider between real and generated) - designed, not built. Pure GPU composite; the flashiest thing left.
@@ -41,10 +42,10 @@ Read this first. It sums up everything decided so far, so a new session can pick
 
 A **Mac-native capture-card viewer with frame generation** for consoles (CJ plays on an **Xbox Series** through a capture card). The goal is to beat PushFPS (a Veyra fork; its Mac build is a thin port with CPU motion estimation) on delay, looks and features, using what Apple Silicon is good at.
 
-- Private repo: https://github.com/sjdsjadjajdjsa/tween
+- Repo (**public** since v1.0, 2026-12-09): https://github.com/sjdsjadjajdjsa/tween
 - Local project: `~/Projects/Tween`, Xcode project `Tween.xcodeproj`
 - Credit Veyra and PushFPS as inspiration only. **Tween shares no code with them**; keep it that way unless CJ decides otherwise (both are GPL-3.0).
-- **License: FSL-1.1-ALv2** (`LICENSE.md`, official Sentry text, "Copyright 2026 Colin Jaxon (CJ)"; CJ chose it 2026-12-08): no competing use, each version becomes Apache 2.0 after 2 years. Repo stays **private** until CJ says it's done. Never add GPL code.
+- **License: FSL-1.1-ALv2** (`LICENSE.md`, official Sentry text, "Copyright 2026 Colin Jaxon (CJ)"; CJ chose it 2026-12-08): no competing use, each version becomes Apache 2.0 after 2 years. The repo went public with v1.0. Never add GPL code, and never commit personal identifiers (the signing team lives in the git-ignored `scripts/local.env`).
 
 ## Hardware
 
@@ -55,7 +56,7 @@ A **Mac-native capture-card viewer with frame generation** for consoles (CJ play
 
 ## Stack
 
-Swift 5 mode · SwiftUI (Liquid Glass: `.glassEffect`, `.buttonStyle(.glass)`) · Metal · AVFoundation · VideoToolbox (next). No Rust, no third-party packages so far.
+Swift 5 mode · SwiftUI (Liquid Glass: `.glassEffect`, `.buttonStyle(.glass)`) · Metal · AVFoundation · VideoToolbox. No Rust, no third-party packages so far.
 
 ## How the pipeline works now (all measured, all working)
 
@@ -64,7 +65,7 @@ Swift 5 mode · SwiftUI (Liquid Glass: `.glassEffect`, `.buttonStyle(.glass)`) �
 3. Frames are wrapped as Metal textures with `CVMetalTextureCache`, with **no copies**, and converted to RGB in the shader (BT.709 video range).
 4. **Newest frame wins**: the capture thread drops the frame into a one-slot mailbox and wakes a dedicated **render thread**, which draws immediately. Capture never waits on drawing, so delay can't build up. (A `CAMetalDisplayLink` version dropped frames, so it was replaced.)
 5. `CAMetalLayer`: `maximumDrawableCount = 2`, `displaySyncEnabled = true` unless **Instant** is on.
-6. **Audio**: `AVCaptureAudioPreviewOutput` from the card's own audio device, with volume and mute.
+6. **Audio**: Tween plays the card's sound itself through a fixed ring buffer (`AudioOut.swift`), so its delay cannot grow; see "Sound" below. The preview node it used to use is gone.
 7. **DuplicateDetector** samples a 96×54 grid of brightness values from each frame to tell new game frames from repeats, which gives the real **Game FPS**. Frame gen will use the same thing.
 8. **Game Mode**: `LSSupportsGameMode`, `GCSupportsGameMode` and the games category are in the built app (verified). It turns on in fullscreen after a few seconds.
 9. The scheme runs a **Release** build with no debugger attached (shared scheme in `xcshareddata`).
@@ -88,13 +89,7 @@ The ~90 s skipped slot is real: one frame shows twice. Barely matters at 30 fps 
 
 ## UI (CJ likes it; keep the feel)
 
-The picture fills the window. Panels hide until the pointer nears an edge, with spring animations and a fade:
-- **Top:** stats pill: Tween · device · Signal (res · Hz) · Game (fps) · Mac delay (+ capture · display)
-- **Left:** Frame Gen panel (Method / Target pickers, disabled until frame gen exists) + **Instant** toggle
-- **Right:** Sound: volume slider, mute
-- **Bottom:** Screenshot (saves to `~/Pictures/Tween`), Reconnect, Fullscreen (⌃⌘F)
-- The pointer hides after 2 s of stillness in the middle.
-- Instant, volume and mute are remembered between launches (UserDefaults: `instant`, `volume`, `muted`).
+The picture fills the window. Panels hide until the pointer nears an edge, with spring animations and a fade. The README's "Using it" table is the current list of what each edge holds (stats pill on top, Frame Gen + Picture on the left, Sound on the right, the bottom bar with Screenshot, Record Compare, Reconnect, Fullscreen and Settings); "UI additions" and "Settings" below have the details. The pointer hides after 2 s of stillness in the middle, and every setting is remembered between launches.
 
 ## Loading screen (shipped 2026-12-08)
 
@@ -179,9 +174,9 @@ Read these before writing anything comparative, and never claim a fact about the
 
 So: do **not** claim Tween is the only macOS option, and do **not** claim they need an RTX card. The honest pitch is the one the README now makes: written as a Mac app rather than ported, Apple's model on the Neural Engine, zero-copy, delay published per stage — and an explicit list of what they have that Tween does not yet.
 
-## Record Compare showed half a frame per side (fixed 2026-12-08)
+## Record Compare: the split was right, the "fix" squeezed it (corrected 2026-12-09)
 
-Found while cutting a README image: `compare_fragment` sampled its source with the output's own `uv`, so the left half of every clip was the **left 50% of the original frame** and the right half the **right 50% of the generated one** - the two sides were never the same picture. Fixed by mapping each half's uv onto the whole frame (`fract(uv.x * 2)`), verified offline by rendering the real shader with a ramp on both inputs (before: 0->127 and 127->255; after: both 0->170). **Every clip recorded before commit 8553045 is wrong**; CJ deleted them.
+Commit 8553045 decided the split-screen was wrong because the left half of a clip is the left half of the original and the right half is the right half of the generated frame. That **is** a split-screen: one scene cut down the middle, the same moment on both sides, which is how frame-generation comparisons are normally shown. Its replacement (`fract(uv.x * 2)`) fitted each whole 16:9 frame into a 960-px half, squeezing the picture to 56 % of its width, and v1.0's README still and release clip were recorded that way. Restored to the plain split (verified offline: a ramp across both inputs now comes out as one continuous 0 -> 255 across the width, seamless at the divider). **Re-record the README still and the comparison clip.** If a full-frame-per-side view is ever wanted, it has to be 3840x1080 (two unsqueezed frames), never two frames in one 1920.
 
 ## Memory: warms up, then stops (measured 2026-12-08)
 
@@ -209,7 +204,7 @@ The multi-frame rewrite moved the camera-motion estimate *inside* the generation
 
 - **Icon**: `Tween/Assets.xcassets/AppIcon` - the loading-screen mark (two glass drops joined by a small middle one) drawn at 1024 and cut to every size. `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon` is set in both configurations; the bundle carries `AppIcon.icns` and `CFBundleIconName`.
 - **DMG**: `scripts/package.sh` builds into `build/package`, signs ad-hoc, and lays out a drag-to-Applications image with the mark and the "Open Anyway" line drawn on the background (`.github/assets/dmg/`). **Trap:** the Finder AppleScript only takes effect on a volume Finder can browse - attaching with `-nobrowse` silently ships the default layout. Mount has to be at a fixed `/Volumes/Tween` for `tell disk "Tween"` to resolve.
-- **Updater** (`Updater.swift`): no third-party framework, no background checks. One request to the GitHub releases API when you press Check, then download + mount + replace in place + reopen. Version compare is numeric (0.10 > 0.9). **The repository is private**, so an unauthenticated check gets a 404 and the panel says exactly that; the install path is only exercisable once the repo (or its releases) are public.
+- **Updater** (`Updater.swift`): no third-party framework, no background checks. One request to the GitHub releases API when you press Check, then download + mount + replace in place + reopen. Version compare is numeric (0.10 > 0.9). While the repo was private an unauthenticated check got a 404; since v1.0 the repo is public and the check works.
 
 ## Glass polish, and a window trick that had to be undone (2026-12-08)
 
@@ -389,11 +384,12 @@ Verified and fine: Info.plist strings, Game Mode keys and category in the built 
 
 ## Next steps, in order (2026-12-09)
 
-1. **CJ's two calls**: press Measure frame quality once; judge 90 beta in play.
-2. **Interactive compare** - the strongest remaining feature and the only one that shows frame generation honestly in one gesture.
-3. **Instant replay** - reuse `CompareRecorder`'s encoder, keyframe-aligned segments, 30 s ring, hotkey saves.
-4. **A real even 60** - half-size interpolation done properly (scale on the capture thread or in Metal), then judge the softness with CJ's eye.
-5. Only then: more picture features (the sharpening line needs an overshoot measurement of the shipped formula first).
+1. **Re-record the comparison** (v1.0's still and clip are squeezed, see "Record Compare" above): one Record Compare in motion, then refresh `.github/assets/compare.png` and the release clip.
+2. **CJ's two calls**: press Measure frame quality once; judge 90 beta in play.
+3. **Interactive compare** - the strongest remaining feature and the only one that shows frame generation honestly in one gesture.
+4. **Instant replay** - reuse `CompareRecorder`'s encoder, keyframe-aligned segments, 30 s ring, hotkey saves.
+5. **A real even 60** - half-size interpolation done properly (scale on the capture thread or in Metal), then judge the softness with CJ's eye.
+6. Only then: more picture features (the sharpening line needs an overshoot measurement of the shipped formula first).
 
 CJ's standards: test everything with real play before calling it done, no bloat, every feature must actually be good, no extra delay or resource cost.
 
@@ -401,6 +397,6 @@ Names are Tween's own (Neural, Flow, Lookahead, Auto Pace, Instant). Don't reuse
 
 ## Working rules
 
-- Build with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -allowProvisioningUpdates -project Tween.xcodeproj -scheme Tween -configuration Release build`, run the built app, and read `Diagnostics/` to check results. Tell CJ when he needs to close PushFPS or press anything.
+- Build and relaunch with `scripts/build-run.sh` (`--no-run` to only build). A bare `xcodebuild` fails with "requires a development team" because the team ID lives in the git-ignored `scripts/local.env`, not the project. Then and read `Diagnostics/` to check results. Tell CJ when he needs to close PushFPS or press anything.
 - Commit in small, named steps and push to `main` when a step works.
 - README stays polished: update the feature table when something ships.
