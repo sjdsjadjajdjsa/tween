@@ -7,6 +7,9 @@ struct ContentView: View {
     @State private var model = TweenModel()
     @State private var openEdge: Edge?
     @State private var idleTask: Task<Void, Never>?
+    @State private var introDone = false
+    @State private var showWordmark = false
+    @State private var introOpening = false
 
     var body: some View {
         GeometryReader { geo in
@@ -17,12 +20,33 @@ struct ContentView: View {
                     MetalVideoView(renderer: renderer)
                 }
 
-                if model.state != .live {
+                if introDone && model.state != .live {
                     StatusCard(model: model)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                }
+
+                if !introDone {
+                    IntroView(ready: model.firstFrameShown || model.state == .failed) { phase in
+                        switch phase {
+                        case .formed:
+                            // Only if startup is slow enough to read it; a quick start shouldn't flash words.
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .seconds(0.3))
+                                if !introOpening { withAnimation(.easeOut(duration: 0.5)) { showWordmark = true } }
+                            }
+                        case .opening:
+                            introOpening = true
+                            withAnimation(.easeIn(duration: 0.25)) { showWordmark = false }
+                        case .finished: withAnimation(.easeOut(duration: 0.3)) { introDone = true }
+                        }
+                    }
+                    Wordmark(message: model.message, size: geo.size)
+                        .opacity(showWordmark ? 1 : 0)
+                        .allowsHitTesting(false)
                 }
 
                 VStack {
-                    if openEdge == .top || model.state != .live {
+                    if introDone && (openEdge == .top || model.state != .live) {
                         StatsPill(model: model)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
@@ -84,6 +108,7 @@ struct ContentView: View {
     /// Opens the panel for the edge the pointer is near, keeps it open while the pointer is on it,
     /// and hides the pointer after a moment of stillness in the middle of the picture.
     private func pointerMoved(to p: CGPoint, in size: CGSize) {
+        guard introDone else { return }
         let reach: CGFloat = 64
         var edge: Edge?
         if let current = openEdge, isOnPanel(p, current, size) {
@@ -327,6 +352,27 @@ private struct LabeledRow<Content: View>: View {
             Text(label).font(.subheadline).foregroundStyle(.secondary)
             content
         }
+    }
+}
+
+/// "Tween" under the liquid mark on the loading screen, plus what's happening, if startup takes a moment.
+private struct Wordmark: View {
+    let message: String
+    let size: CGSize
+
+    var body: some View {
+        let side = min(size.width, size.height)
+        VStack(spacing: 8) {
+            Text("Tween")
+                .font(.system(size: max(30, side * 0.075), weight: .semibold))
+                .tracking(-1.2)
+                .foregroundStyle(Color(white: 0.965))
+            Text(message.isEmpty ? " " : message)
+                .font(.system(.callout, design: .rounded))
+                .foregroundStyle(Color(red: 0.765, green: 0.784, blue: 0.847).opacity(0.8))
+        }
+        .shadow(color: .black.opacity(0.35), radius: 12)
+        .offset(y: side * 0.21)
     }
 }
 

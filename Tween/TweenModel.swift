@@ -19,6 +19,10 @@ final class TweenModel {
     var shownFPS: Double = 0
     var latencyMs: Double = 0
 
+    /// True once the first frame from the card is on screen (the loading screen waits for this).
+    var firstFrameShown = false
+    private let launchTime = CACurrentMediaTime()
+
     // Settings, remembered between launches.
     var instant = false {
         didSet { renderer?.instant = instant; Self.defaults.set(instant, forKey: Keys.instant) }
@@ -62,6 +66,15 @@ final class TweenModel {
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
         renderer?.instant = instant  // didSet doesn't run inside init
+        renderer?.onFirstPresent = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, !self.firstFrameShown else { return }
+                self.firstFrameShown = true
+                let ms = (CACurrentMediaTime() - self.launchTime) * 1000
+                self.appendLine(String(format: "%@ startup: first frame on screen %.0f ms after launch\n",
+                                       Date().formatted(date: .omitted, time: .standard), ms))
+            }
+        }
     }
 
     func start() {
@@ -110,6 +123,10 @@ final class TweenModel {
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", fullscreen ? "yes" : "no")
+        appendLine(line)
+    }
+
+    private func appendLine(_ line: String) {
         guard let data = line.data(using: .utf8) else { return }
         if let handle = try? FileHandle(forWritingTo: logURL) {
             handle.seekToEndOfFile()

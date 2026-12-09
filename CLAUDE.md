@@ -67,6 +67,15 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 - The pointer hides after 2 s of stillness in the middle.
 - Instant, volume and mute are remembered between launches (UserDefaults: `instant`, `volume`, `muted`).
 
+## Loading screen (shipped 2026-12-08)
+
+`Intro.metal` + `IntroView.swift`: galaxy sky (fbm nebula in banner colours, sparse twinkling stars), 8 glossy metaball drops (smooth-min SDF, normals from the SDF gradient, Blinn spec + fresnel, ~12 s violet/ice/pink shimmer). They gather into the **Tween mark** (designed here: two drops = frame and frame, joined by a small middle drop = the tween), then a liquid ring opens from the centre past the corners and the picture shows through (premultiplied alpha MTKView over the video layer).
+- Runs only while real work runs: it opens as soon as the first frame is on screen (`Renderer.onFirstPresent` → `model.firstFrameShown`) or startup fails. Gathering speeds up once ready. Startup measured at **~0.42 s**, so the whole intro is **~1.6 s**.
+- The "Tween" wordmark + status text only fade in if startup is still running 0.3 s after the mark forms.
+- `live.log` gets a `startup: first frame on screen N ms` line each launch.
+- To check visuals, render stills offline: compile `Intro.metal` to a metallib and render with fixed time/form/open (no need to catch the live 1.6 s).
+- **Next:** sound effects (CJ asked): synthesized in code, soft shimmer while gathering, a "bloop" when the mark forms, a whoosh on opening; follow Tween's volume/mute.
+
 ## Diagnostics
 
 - `~/Projects/Tween/Diagnostics/formats.txt`: every format the card offers, the chosen one (`*`), the active format, and whether the Game Mode keys are in the built app.
@@ -83,9 +92,8 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 ## Next steps, in order
 
 1. **Test session:** CJ plays fullscreen; compare Instant off/on in `live.log`. Look for more capture-side savings (e.g. 1080p50 vs 60, smaller USB buffers if AVFoundation exposes any).
-2. **Loading screen:** dark galaxy sky, **flowing liquid** (not chrome) that drifts, melts together and forms the Tween mark, then melts open into the picture. Same look as the GitHub banner (`.github/assets/banner.svg`: violet / ice blue / pink, glossy, slow colour shimmer). Build it with a Metal shader (metaballs + lighting). It should cover real work (capture start, ML model warm-up) and never last longer than that, about 2–3 s.
-3. **Frame generation, "Neural":** `VTFrameProcessor` with `VTLowLatencyFrameInterpolationConfiguration` (macOS 26). Notes: interpolation + 2× upscaling can only add **one** in-between frame, so 120 from 30 means interpolation only; **start the session off the main thread** (the ML model load can take longer than a frame). Use DuplicateDetector to fill only real gaps (**Auto Pace**: 30 → 60, 60 → 120, uneven games handled).
-4. Later and experimental, each one tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp), **Lookahead** (frame extrapolation for lower delay), direct USB capture that bypasses AVFoundation.
+2. **Frame generation, "Neural":** `VTFrameProcessor` with `VTLowLatencyFrameInterpolationConfiguration` (macOS 26). Notes: interpolation + 2× upscaling can only add **one** in-between frame, so 120 from 30 means interpolation only; **start the session off the main thread** (the ML model load can take longer than a frame). Use DuplicateDetector to fill only real gaps (**Auto Pace**: 30 → 60, 60 → 120, uneven games handled).
+3. Later and experimental, each one tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp), **Lookahead** (frame extrapolation for lower delay), direct USB capture that bypasses AVFoundation.
 
 Names are Tween's own (Neural, Flow, Lookahead, Auto Pace, Instant). Don't reuse PushFPS/Veyra names.
 

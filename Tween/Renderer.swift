@@ -26,6 +26,10 @@ final class Renderer: NSObject {
     private let duplicates = DuplicateDetector()
     private var latest: CVPixelBuffer?
     private var renderThread: Thread?
+    private var firstPresentSent = false
+
+    /// Called once, on any thread, when the very first frame is on screen.
+    var onFirstPresent: (() -> Void)?
 
     /// Builds the renderer, or nil if this Mac's GPU can't be set up.
     static func make() -> Renderer? {
@@ -90,6 +94,14 @@ final class Renderer: NSObject {
     func latestFrame() -> CVPixelBuffer? {
         mailboxLock.lock(); defer { mailboxLock.unlock() }
         return latest
+    }
+
+    private func firstPresent() {
+        mailboxLock.lock()
+        let first = !firstPresentSent
+        firstPresentSent = true
+        mailboxLock.unlock()
+        if first { onFirstPresent?() }
     }
 
     // MARK: - Render side (its own thread)
@@ -170,9 +182,10 @@ final class Renderer: NSObject {
         encoder.endEncoding()
 
         let stats = self.stats
-        drawable.addPresentedHandler { shown in
+        drawable.addPresentedHandler { [weak self] shown in
             if shown.presentedTime > 0 {
                 stats.recordPresent(at: shown.presentedTime, captureTime: captureTime, arrivalTime: arrivalTime)
+                self?.firstPresent()
             }
         }
         commands.present(drawable)
