@@ -192,6 +192,19 @@ The multi-frame rewrite moved the camera-motion estimate *inside* the generation
 - All panels use one corner radius, 26, `style: .continuous` (the macOS squircle) - earlier there were 24 and 26 and two corner styles.
 - The Sound panel's device line is truncated in the middle with the full name in a tooltip, so a long DAC name can't push the panel's layout.
 
+## Why the model costs 14 ms during play: it is contention, not scheduling (2026-12-09)
+
+Split the interpolation call into engine time and wake time (`live.log` now carries `eng=`/`wake=`):
+
+| state | engine | wake |
+|---|---|---|
+| window hidden, not drawing | **7.9 ms** (matches a bare probe: 6.5-7.6) | 0.0 |
+| window visible, presenting 60 fps | **11.5-13.4 ms** | 0.0 |
+
+Same buffers as the probe (`Diagnostics/firstframe.txt`: 420v, 1920x1080, IOSurface, 2 planes, row 1920). So **VideoToolbox's engine itself runs ~5 ms slower while the display is being driven** - it shares memory bandwidth with presentation. That is the whole 8.8-vs-15 mystery: the cheap readings were taken with the window hidden (or occluded), which is why the earlier "8.8 ms" baseline was optimistic and the pause menu now reads 15.
+
+Consequences: during play the model is 12-14 ms against a 16.7 ms half-gap, i.e. ~3 ms of slack, and cadence p95 sits at ~23 ms against ~19 for passthrough. This is the floor with Apple's model on this machine; a cheaper interpolator is the only way past it.
+
 ## Frame cadence: measured, and two pacing fixes that made it worse (2026-12-09)
 
 `live.log` now carries `cad=<median>/<p95>` of the interval between presented frames. On a 60 fps picture both should be ~16.7 ms. Measured in one sitting:

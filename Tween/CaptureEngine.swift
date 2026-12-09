@@ -22,6 +22,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     /// with the rate it had fallen to.
     var onFormatRestored: ((Double) -> Void)?
     private let queue = DispatchQueue(label: "tween.capture", qos: .userInteractive)
+    private var loggedFirstFrame = false
 
     /// Called on the capture queue: the frame, the host time the card stamped it with,
     /// and the host time it actually reached Tween.
@@ -244,6 +245,10 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
         let arrived = CACurrentMediaTime()
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        if !loggedFirstFrame {
+            loggedFirstFrame = true
+            describeFirstFrame(pixelBuffer)
+        }
         var pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         if let clock = session.synchronizationClock {
             pts = CMSyncConvertTime(pts, from: clock, to: CMClockGetHostTimeClock())
@@ -251,6 +256,28 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         onFrame?(pixelBuffer, CMTimeGetSeconds(pts), arrived)
         formatChecks &+= 1
         if formatChecks % 120 == 0 { watchFormat() }   // ~every 2 s at 60 Hz
+    }
+
+    /// What the card actually hands over, written once per launch to `Diagnostics/firstframe.txt`.
+    /// A soft-converted buffer - no IOSurface, or a different format than the one the model accepts - makes
+    /// the interpolation engine twice as slow, and nothing else in the app would show it.
+    private func describeFirstFrame(_ buffer: CVPixelBuffer) {
+        func fourCC(_ code: FourCharCode) -> String {
+            String(bytes: [UInt8((code >> 24) & 255), UInt8((code >> 16) & 255),
+                           UInt8((code >> 8) & 255), UInt8(code & 255)], encoding: .ascii) ?? "?"
+        }
+        let planar = CVPixelBufferIsPlanar(buffer)
+        let row = planar ? CVPixelBufferGetBytesPerRowOfPlane(buffer, 0) : CVPixelBufferGetBytesPerRow(buffer)
+        let chosenCode = chosen.map { fourCC(CMFormatDescriptionGetMediaSubType($0.0.formatDescription)) } ?? "-"
+        let chosenDims = chosen.map { CMVideoFormatDescriptionGetDimensions($0.0.formatDescription) } ?? CMVideoDimensions(width: 0, height: 0)
+        let activeCode = device.map { fourCC(CMFormatDescriptionGetMediaSubType($0.activeFormat.formatDescription)) } ?? "-"
+        let activeDims = device.map { CMVideoFormatDescriptionGetDimensions($0.activeFormat.formatDescription) } ?? CMVideoDimensions(width: 0, height: 0)
+        let text = """
+        buffer:  \(fourCC(CVPixelBufferGetPixelFormatType(buffer)))  \(CVPixelBufferGetWidth(buffer))x\(CVPixelBufferGetHeight(buffer))          iosurface=\(CVPixelBufferGetIOSurface(buffer) != nil)  planes=\(CVPixelBufferGetPlaneCount(buffer))  row0=\(row)
+        chosen:  \(chosenCode)  \(chosenDims.width)x\(chosenDims.height)
+        active:  \(activeCode)  \(activeDims.width)x\(activeDims.height)
+        """
+        try? text.write(to: DiagnosticsFolder.url.appendingPathComponent("firstframe.txt"), atomically: true, encoding: .utf8)
     }
 
     // MARK: - Keeping the chosen format

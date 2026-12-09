@@ -265,6 +265,9 @@ final class Renderer: NSObject {
     private(set) var lastNote = ""
     /// Median of the last model calls only - `mid` above also covers the pacing sleeps, which made the model
     /// look twice as slow as it is in a bare probe on the same frames (6.9 ms).
+    private(set) var engineMs = 0.0
+    private(set) var wakeMs = 0.0
+
     var modelMs: Double {
         guard !recentMidMs.isEmpty else { return 0 }
         let sorted = recentMidMs.sorted()
@@ -502,6 +505,8 @@ final class Renderer: NSObject {
                                                               current: frame.buffer, currentTime: frame.arrivalTime,
                                                               phase: Double(index) / Double(slots)) else { reason = "nil\(index)"; break }
                         recentMidMs.append((CACurrentMediaTime() - callBegan) * 1000)
+                        engineMs = interpolator.lastEngineMs
+                        wakeMs = interpolator.lastWakeMs
                         if recentMidMs.count > 12 { recentMidMs.removeFirst() }
                         let wait = deadline - CACurrentMediaTime()
                         if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
