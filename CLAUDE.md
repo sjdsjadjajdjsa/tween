@@ -4,7 +4,7 @@ Read this first. It sums up everything decided so far, so a new session can pick
 
 ## Who you're working with
 
-- **CJ** (GitHub: `sjdsjadjajdjsa`). Solo developer, comfortable with Rust/Slint, new to macOS and Swift.
+- **CJ / Colin Jaxon** (GitHub: `sjdsjadjajdjsa`). Solo developer, comfortable with Rust/Slint, new to macOS and Swift.
 - Wants **simple, easy-to-read answers**: short sections, plain words, no walls of text.
 - Cares a lot about **polish**: clean design, smooth animations, well-named controls. Nothing sloppy ships.
 - Likes niche, lightweight, "cool" tools over mainstream ones.
@@ -18,6 +18,7 @@ A **Mac-native capture-card viewer with frame generation** for consoles (CJ play
 - Private repo: https://github.com/sjdsjadjajdjsa/tween
 - Local project: `~/Projects/Tween`, Xcode project `Tween.xcodeproj`
 - Credit Veyra and PushFPS as inspiration only. **Tween shares no code with them**; keep it that way unless CJ decides otherwise (both are GPL-3.0).
+- **License: FSL-1.1-ALv2** (`LICENSE.md`, official Sentry text, "Copyright 2026 Colin Jaxon (CJ)"; CJ chose it 2026-12-08): no competing use, each version becomes Apache 2.0 after 2 years. Repo stays **private** until CJ says it's done. Never add GPL code.
 
 ## Hardware
 

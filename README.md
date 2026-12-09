@@ -9,35 +9,40 @@
   <img alt="Status" src="https://img.shields.io/badge/status-early%20development-6b7280?style=flat-square">
 </p>
 
-**Tween** puts your console on your Mac through a capture card, with as little delay as the hardware allows, and (soon) generates the frames a 30 FPS game leaves out. It is built for Apple Silicon from the ground up: the picture never leaves the GPU's shared memory, frame generation runs on the Neural Engine, and the interface is pure Liquid Glass.
+**Tween** puts your console on your Mac through a capture card, with as little delay as the hardware allows, and generates the frames a 30 FPS game leaves out. It is built for Apple Silicon from the ground up: the picture never leaves the GPU's shared memory, frame generation runs on Apple's own interpolation model, and the interface is pure Liquid Glass.
 
 ## Why another one?
 
 Capture-card frame generation took off with Windows apps. On the Mac they run as ports, with motion tracking on the CPU and little else. Tween starts from what a Mac is good at:
 
-- **Zero-copy pipeline.** Frames go from the capture card to the screen in the same memory. No copies between CPU and GPU.
-- **Raw YUY2.** Tween takes the card's own pixel format and converts it on the GPU, skipping macOS's CPU conversion.
+- **Zero-copy pipeline.** Frames go from the capture card to the screen, and through frame generation, in the same memory. No copies, no format conversions.
+- **NV12 straight from the card.** 25% less data over USB than YUY2, turned into RGB on the GPU.
 - **Newest frame wins.** Capture and drawing run on separate threads with a one-slot handoff, so delay can't build up over time.
-- **Honest numbers.** *Signal* is what the console sends, *Game* is the real frame rate (repeated frames are detected and not counted), *Mac delay* is measured from frame arrival to on screen.
+- **Honest numbers.** *Signal* is what the console sends, *Game* is the real frame rate (repeats are detected from measured data and not counted), *Mac delay* runs from the frame reaching the Mac to it being on screen. The card's own delay is invisible to software, so Tween doesn't pretend to know it.
 - **Game Mode ready.** Declared as a game so macOS can give it priority in fullscreen.
 
 ## Features
 
 | | Status |
 |---|---|
-| Capture card picture and sound, 1080p60 | ✅ |
-| Live stats: signal, real game FPS, Mac delay split into capture and display | ✅ |
-| NV12 straight from the card: ~25 ms Mac delay, no frame gen, windowed | ✅ |
-| **Instant** mode (show frames without waiting for the screen's refresh) | ✅ |
-| Edge panels: stats (top), sound (right), frame gen (left), controls (bottom) | ✅ |
+| Capture card picture and sound, 1080p60, NV12 | ✅ |
+| **Mac delay** ~10 ms, or **~3.4 ms** fullscreen with **Instant** | ✅ |
+| **Neural** frame generation: Apple's low-latency interpolation model, ~6.5 ms per frame | ✅ |
+| Even frame pacing: 30 → 60, or **Double** (60 → 120), still screens and pauses left alone | ✅ |
+| **Record Compare**: split-screen video, original vs Neural, 1080p60 | ✅ |
+| Liquid launch animation with sound, Metal shaders, no files | ✅ |
+| Settings: intro, theme (Auto / Light / Dark), Liquid Glass or Solid panels | ✅ |
+| Live stats: signal, real game FPS, shown FPS, Mac delay | ✅ |
 | Screenshots to Pictures/Tween | ✅ |
-| **Neural** frame generation (Apple Video Toolbox, Neural Engine) | 🔜 next |
-| **Auto Pace**: adapts to 30 / 60 / uneven games by itself | 🔜 |
-| Liquid chrome launch animation | 🔜 |
+| **Motion guard**: skip generated frames in very fast spins | 🔜 next |
 | **Flow**: fast GPU frame generation | 🧪 planned |
 | **Lookahead**: experimental frame extrapolation for lower delay | 🧪 planned |
 
 Every experimental feature is tested against *off* and only ships if it looks or feels better.
+
+### About delay
+
+Frame generation has to wait for the next real frame before it can make the one in between, so turning **Neural** on adds about one game frame of delay. It is off by default, and the stats show the real cost. **Instant** and **Lookahead** exist to win that time back.
 
 ## Requirements
 
@@ -61,9 +66,9 @@ Move the pointer to an edge of the window:
 | Edge | Panel |
 |---|---|
 | Top | Live stats |
-| Left | Frame generation |
+| Left | Frame generation (Neural, Smooth to) · Instant |
 | Right | Sound |
-| Bottom | Screenshot · Reconnect · Fullscreen (⌃⌘F) |
+| Bottom | Screenshot · Record Compare · Reconnect · Fullscreen (⌃⌘F) · Settings (⌘,) |
 
 In the middle of the picture everything hides, including the pointer.
 
@@ -71,16 +76,25 @@ In the middle of the picture everything hides, including the pointer.
 
 ```
 Tween/
-├─ TweenApp.swift          App entry, window style
-├─ ContentView.swift       Picture, edge panels, glass UI
-├─ TweenModel.swift        State shared with the UI
-├─ CaptureEngine.swift     Capture card video + sound (AVFoundation)
-├─ Renderer.swift          Zero-copy Metal display, render thread
-├─ Shaders.metal           YUY2 / NV12 → RGB on the GPU
-├─ DuplicateDetector.swift Tells new game frames from repeats
-└─ FrameStats.swift        Live figures
+├─ TweenApp.swift           App entry, window, Settings scene
+├─ ContentView.swift        Picture, edge panels, glass UI
+├─ TweenModel.swift         State shared with the UI, saved settings
+├─ TweenSettings.swift      Settings window, theme and panel styles
+├─ CaptureEngine.swift      Capture card video + sound (AVFoundation)
+├─ Renderer.swift           Zero-copy Metal display, render thread, frame pacing
+├─ Shaders.metal            NV12 / YUY2 → RGB on the GPU
+├─ NeuralInterpolator.swift Neural frame generation (Video Toolbox)
+├─ DuplicateDetector.swift  Tells new game frames from repeats
+├─ FrameStats.swift         Live figures
+├─ CompareRecorder.swift    Record Compare video (with Compare.metal)
+├─ IntroView.swift          Launch animation (with Intro.metal)
+└─ IntroSound.swift         Launch sounds, made in code
 ```
 
 ## Acknowledgements
 
 Inspired by [Veyra](https://github.com/Likely7/Veyra-NRVideo) and [PushFPS](https://github.com/DosukaSOL/PushFPS), which brought capture-card frame generation to console players. Tween is a separate, from-scratch Mac app and shares no code with them.
+
+## License
+
+Copyright 2026 Colin Jaxon (CJ). Tween is released under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE.md) (FSL-1.1-ALv2): you can read, learn from, use and modify it for anything except a competing product or service. Two years after each version is released, that version becomes available under the Apache License 2.0.
