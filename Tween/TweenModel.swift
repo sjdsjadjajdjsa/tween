@@ -19,10 +19,21 @@ final class TweenModel {
     var shownFPS: Double = 0
     var latencyMs: Double = 0
 
-    var instant = false { didSet { renderer?.instant = instant } }
+    // Settings, remembered between launches.
+    var instant = false {
+        didSet { renderer?.instant = instant; Self.defaults.set(instant, forKey: Keys.instant) }
+    }
+    var volume: Double = 1.0 {
+        didSet { applyVolume(); Self.defaults.set(volume, forKey: Keys.volume) }
+    }
+    var muted = false {
+        didSet { applyVolume(); Self.defaults.set(muted, forKey: Keys.muted) }
+    }
 
-    var volume: Double = 1.0 { didSet { applyVolume() } }
-    var muted = false { didSet { applyVolume() } }
+    private static let defaults = UserDefaults.standard
+    private enum Keys {
+        static let instant = "instant", volume = "volume", muted = "muted"
+    }
 
     /// A short note that fades out, e.g. after saving a screenshot.
     var toast: String?
@@ -46,6 +57,11 @@ final class TweenModel {
             state = .failed
             message = "This Mac's graphics couldn't be set up."
         }
+        let d = Self.defaults
+        instant = d.bool(forKey: Keys.instant)
+        volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
+        muted = d.bool(forKey: Keys.muted)
+        renderer?.instant = instant  // didSet doesn't run inside init
     }
 
     func start() {

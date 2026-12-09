@@ -48,6 +48,7 @@ Swift 5 mode · SwiftUI (Liquid Glass: `.glassEffect`, `.buttonStyle(.glass)`) �
 |---|---|
 | Windowed, vsync | ~10.5 ms |
 | Fullscreen, vsync | ~10.2 ms |
+| Windowed, Instant on | ~4.8 ms |
 | **Fullscreen, Instant on** | **~3.4 ms** (no dropped frames) |
 
 **The card's timestamps aren't real capture times** (per-frame trace, 2026-12-08): they tick at exactly 1/60 s from an anchor, while frames really arrive ~200 ppm faster and skip one slot (a 35 ms gap) every ~90 s. So "card stamp → arrival" was a sawtooth between ~12 and ~33 ms that measured nothing; the old "capture ~15/24 ms" figures were points on it. Since then **Mac delay starts at arrival** and the pill shows only that (tooltip says the card's own delay is invisible to software). `live.log` keeps the old gap as `stamp=` for diagnostics only.
@@ -64,6 +65,7 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 - **Right:** Sound: volume slider, mute
 - **Bottom:** Screenshot (saves to `~/Pictures/Tween`), Reconnect, Fullscreen (⌃⌘F)
 - The pointer hides after 2 s of stillness in the middle.
+- Instant, volume and mute are remembered between launches (UserDefaults: `instant`, `volume`, `muted`).
 
 ## Diagnostics
 
@@ -73,7 +75,6 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 
 ## Known issues / to check
 
-- **Instant isn't saved**: it resets to off on every launch. Persist it (UserDefaults).
 - **Game FPS may miss slow cinematic pans**: the DuplicateDetector threshold (mean |ΔY| > 0.6 on a 96×54 grid) was a guess. Test it before frame gen relies on it.
 - **Signing: fixed (2026-12-08).** Automatic signing with CJ's Personal Team `JP67K4Q5G4`; camera/mic popups no longer return on relaunch. CJ clicked **Allow** (not Always Allow) on the Keychain popups for `codesign`, so builds may ask for the Mac login password again; tell CJ to click **Always Allow** next time.
 - **`xcode-select` points at Command Line Tools**, so plain `xcodebuild` fails. Prefix builds with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until CJ runs `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
