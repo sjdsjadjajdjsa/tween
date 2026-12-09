@@ -39,7 +39,7 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 | Capture card picture and sound, 1080p60, NV12 | ✅ |
 | **Mac delay** ~10 ms, or **~3.4 ms** fullscreen with **Instant** | ✅ |
 | **Neural** frame generation: Apple's low-latency interpolation model on the **Neural Engine**, ~16 ms per generated frame ([how it works](#frame-generation)) | ✅ |
-| Even frame pacing: 30 → 60, or **Double** (60 → 120, see the note below), still screens and pauses left alone | ✅ |
+| Even frame pacing: 30 → 60 with Neural; **Lookahead** can double a 60 FPS game to 120 (see the note below) | ✅ |
 | **Record Compare**: split-screen video, original vs Neural, 1080p60, with the card's sound | ✅ |
 | Liquid launch animation with sound, Metal shaders, no files | ✅ |
 | Settings: intro, theme (Auto / Light / Dark), Liquid Glass or Solid panels | ✅ |
@@ -47,7 +47,7 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 | Screenshots to Pictures/Tween | ✅ |
 | **Motion guard** (Off / Gentle / Strong): skips the generated frame in camera turns and shows the real frame at once (~5 ms instead of ~40) | ✅ |
 | **Diagnostics**: live delay graph and a breakdown of where each generated frame's time goes | ✅ |
-| **Lookahead** (experimental): real frame the moment it arrives, the gap predicted — **~5 ms** instead of ~39 | 🧪 |
+| **Lookahead** (experimental): real frame the moment it arrives, the gap predicted — **~5 ms** instead of ~37 | 🧪 |
 | Neural delay measured and trimmed (full screen 63 → ~37 ms) | ✅ |
 | **Flow**: fast GPU frame generation | 🧪 planned |
 
@@ -95,12 +95,12 @@ Frame generation has to wait for the next real frame before it can make the one 
 
 | Neural on, 30 FPS game | ms |
 |---|---|
-| Neural's interpolation | ~16 |
+| The model making the in-between frame | ~12–16 |
 | Holding the real frame so both are spaced evenly | ~17 |
 | Frame to the screen | ~4 |
-| **Total, frame reaches the Mac → on screen** | **~39** |
+| **Total, frame reaches the Mac → on screen** | **~35–39** |
 
-Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~5 ms** (median 4.6, p90 6.6 in a test ride): the real frame is never held back, and the predicted frame only fills the moment between real ones. The ~39 ms is the floor for interpolation: the model has to wait for the next frame, and the real frame has to wait for the model. **Lookahead** is the only way lower, because it predicts instead of interpolating — which is also why it smears the HUD and fast-moving characters. The stats always show the real cost of whatever is on.
+Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~5 ms** (median 4.6, p90 6.6 in a test ride): the real frame is never held back, and the predicted frame only fills the moment between real ones. The ~35–39 ms is the floor for interpolation: the model has to wait for the next frame, and the real frame has to wait for the model. **Lookahead** is the only way lower, because it predicts instead of interpolating — which is also why it smears the HUD and fast-moving characters. The stats always show the real cost of whatever is on.
 
 **Double** on a 60 FPS game would need a generated frame inside an 8 ms half-gap; the model takes ~16 ms, so Neural doesn't attempt it. Lookahead can fill those gaps, with the same prediction caveats.
 
@@ -111,8 +111,8 @@ A console game that renders at 30 FPS sends the Mac 60 pictures a second, but on
 | Method | What it does | Does the work | Mac delay | Best for |
 |---|---|---|---|---|
 | **Off** | Shows the newest real frame the instant it arrives. | — | ~3.4 ms | 60 FPS games, the cleanest picture |
-| **Neural** | *Interpolation.* Holds the newest real frame, asks Apple's low-latency frame interpolation model for the picture halfway between the last two real frames, shows that, then shows the real one half a gap later. | VideoToolbox model on the **Neural Engine** (ANE) and GPU | ~37 ms | 30 FPS games: smooth and clean |
-| **Lookahead** 🧪 | *Extrapolation.* Shows the real frame immediately, then predicts the next one from the camera's motion and warps it on the GPU. | Vision optical flow + Metal | ~5 ms | fast games where delay matters more than a perfect edge |
+| **Neural** | *Interpolation.* Holds the newest real frame, asks Apple's [low-latency frame interpolation model](https://developer.apple.com/documentation/videotoolbox/vtlowlatencyframeinterpolationconfiguration) for the picture halfway between the last two real frames, shows that, then shows the real one half a gap later. | [VideoToolbox](https://developer.apple.com/documentation/videotoolbox) on the **Neural Engine** (ANE) and GPU | ~37 ms | 30 FPS games: smooth and clean |
+| **Lookahead** 🧪 | *Extrapolation.* Shows the real frame immediately, then predicts the next one from the camera's motion and warps it on the GPU. Tween's own method — the motion field is Apple's. | [Vision optical flow](https://developer.apple.com/documentation/vision/vngenerateopticalflowrequest) + [Metal](https://developer.apple.com/metal/) | ~5 ms | fast games where delay matters more than a perfect edge |
 
 The two differ in a way you can see:
 
@@ -121,7 +121,9 @@ The two differ in a way you can see:
 
 **Smooth to** decides how much is generated: *60 fps* fills 30 FPS games and leaves 60 FPS games alone; *Double* fills every gap (30 → 60, 60 → 120). **Motion guard** throws the generated frame away in very fast camera turns, where any interpolation glitches, and shows the real frame at once.
 
-The model is Apple's, run through VideoToolbox's low-latency frame interpolation API — Tween doesn't ship a network of its own. What Tween adds is the timing: the zero-copy pixel paths, the even spacing, the guard, the split-screen recording and the fallbacks when the machine can't keep up.
+<img src=".github/assets/methods.svg" alt="Timeline: real frames P and R 33 ms apart; Neural's generated frame can only appear after R arrives, while Lookahead's predicted frame appears right after P" width="100%">
+
+The model is Apple's: [VideoToolbox's frame processor](https://developer.apple.com/videos/play/wwdc2025/300/), which Apple describes as a machine-learning video effect — on Apple Silicon that kind of model runs on the Neural Engine, the block in the chip built for it. Tween ships no network of its own. What Tween adds is the timing: the zero-copy pixel paths, the even spacing, the motion guard, the split-screen recording, and the fallbacks when the machine can't keep up.
 
 ## Requirements
 
@@ -169,7 +171,7 @@ Keyboard: **⌃⌘F** fullscreen, **⌘,** settings. Every panel choice, includi
 | Control | What it does |
 |---|---|
 | **Method: Off / Neural / Lookahead** | *Neural* adds a generated frame between every two real ones (smooth; the real frame waits ~37 ms). *Lookahead* shows the real frame the moment it arrives and predicts the rest of the gap from the camera's motion (responsive, ~5 ms; the prediction can smear at the edges). Neural is the default; [the two methods in full](#frame-generation). |
-| **Smooth to: 60 fps / Double** | *60 fps* smooths 30 FPS games to 60 and leaves 60 FPS games alone. *Double* doubles anything: 30 → 60, 60 → 120. |
+| **Smooth to: 60 fps / Double** | *60 fps* smooths 30 FPS games to 60 and leaves 60 FPS games alone. *Double* fills every gap: 30 → 60 always, and 60 → 120 where the method can keep up (Lookahead; Neural needs ~16 ms per frame and won't attempt it). |
 | **Motion guard: Off / Gentle / Strong** | In camera turns, thin details like hair can glitch in a generated frame. The guard measures camera speed and, where it fires, drops the generated frame and shows the real one immediately — the most responsive the picture gets, at the game's own frame rate. *Gentle* fires on really fast spins, *Strong* on ordinary turns. It can't add delay. |
 | **Instant** | Shows each frame the moment it's ready instead of waiting for the screen's refresh. Lowest delay; a thin tear line can appear in fast motion. |
 
@@ -227,9 +229,24 @@ Tween/
 
 `scripts/build-run.sh` builds a Release copy and restarts Tween.
 
+## Built on
+
+Tween is written against Apple's own frameworks, not on top of someone else's engine:
+
+| Framework | What Tween uses it for |
+|---|---|
+| [VideoToolbox](https://developer.apple.com/documentation/videotoolbox) | Apple's [frame processor](https://developer.apple.com/documentation/videotoolbox/frame-processing) for the Neural method, and H.264 encoding for Record Compare |
+| [Vision](https://developer.apple.com/documentation/vision) | optical flow — the camera motion Lookahead warps with |
+| [Metal](https://developer.apple.com/metal/) | every pixel: the YUY2/NV12 shaders, the Lookahead warp, the split-screen composite |
+| [CoreVideo](https://developer.apple.com/documentation/corevideo) | the card's buffers as GPU textures, with no copy at any point |
+| [AVFoundation](https://developer.apple.com/documentation/avfoundation) | the capture card and the console's sound |
+| [SwiftUI](https://developer.apple.com/documentation/swiftui) | the interface, Liquid Glass included |
+
 ## Acknowledgements
 
-Inspired by [Veyra](https://github.com/Likely7/Veyra-NRVideo) and [PushFPS](https://github.com/DosukaSOL/PushFPS), which brought capture-card frame generation to console players. Tween is a separate, from-scratch Mac app and shares no code with them.
+Inspired by [Veyra](https://github.com/Likely7/Veyra-NRVideo) and [PushFPS](https://github.com/DosukaSOL/PushFPS) — the Windows projects that made capture-card frame generation popular with console players (PushFPS says itself that it's based on Veyra). Neither was the first to try: [TackleCast](https://github.com/SaltedByte/TackleCast) and [FrameGen](https://github.com/georgepru/FrameGen) came months earlier. What Veyra proved is that it was worth doing properly.
+
+Tween is a separate, from-scratch Mac app, written in Swift against Apple's frameworks. It shares no code with any of them.
 
 ## Contributing notes
 
