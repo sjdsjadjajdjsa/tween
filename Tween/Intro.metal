@@ -194,10 +194,11 @@ fragment float4 intro_fragment(IntroOut in [[stage_in]], constant IntroUniforms 
     float fresnel = pow(1 - n.z, 3.0);
 
     float phase = dot(p, float2(1.4, 0.9)) * 1.6 + t * 0.52 + n.x * 1.2 + n.y * 0.8;   // ~12 s colour cycle
-    float3 base = shimmer(phase);
-    float3 liquidCol = base * diffuse * mix(0.78, 1.0, depth)
-                     + float3(1.0) * spec
-                     + shimmer(phase + 2.0) * fresnel * 0.55;
+    float3 tint = shimmer(phase);
+    float3 behind = sky(p - n.xy * 0.09, uv + float2(n.x, -n.y) * 0.05, t);
+    float3 liquidCol = behind * mix(float3(1.0), tint, 0.6) * 1.35 + tint * 0.07 * depth
+                     + float3(1.0) * spec * 1.15
+                     + shimmer(phase + 2.0) * fresnel * 0.95;
 
     // A soft glow where the liquid meets the sky.
     col += shimmer(phase) * exp(-max(d, 0.0) * 22.0) * 0.12;

@@ -9,7 +9,6 @@ struct ContentView: View {
     @State private var idleTask: Task<Void, Never>?
     @State private var introDone = !UserDefaults.standard.bool(forKey: SettingKey.introEnabled)
     @State private var introSound: IntroSound?
-    @State private var showWordmark = false
 
     var body: some View {
         GeometryReader { geo in
@@ -30,19 +29,14 @@ struct ContentView: View {
                         switch phase {
                         case .formed:
                             introSound?.play(.form)
-                            withAnimation(.easeOut(duration: 0.45)) { showWordmark = true }
                         case .opening:
                             introSound?.play(.open)
-                            withAnimation(.easeIn(duration: 0.3)) { showWordmark = false }
                         case .finished:
                             introSound?.finish()
                             introSound = nil
                             withAnimation(.easeOut(duration: 0.3)) { introDone = true }
                         }
                     }
-                    Wordmark(message: model.message, size: geo.size)
-                        .opacity(showWordmark ? 1 : 0)
-                        .allowsHitTesting(false)
                 }
 
                 VStack {
@@ -367,27 +361,6 @@ private struct LabeledRow<Content: View>: View {
             Text(label).font(.subheadline).foregroundStyle(.secondary)
             content
         }
-    }
-}
-
-/// "Tween" under the liquid mark on the loading screen, plus what's happening, if startup takes a moment.
-private struct Wordmark: View {
-    let message: String
-    let size: CGSize
-
-    var body: some View {
-        let side = min(size.width, size.height)
-        VStack(spacing: 8) {
-            Text("Tween")
-                .font(.system(size: max(30, side * 0.075), weight: .semibold))
-                .tracking(-1.2)
-                .foregroundStyle(Color(white: 0.965))
-            Text(message.isEmpty ? " " : message)
-                .font(.system(.callout, design: .rounded))
-                .foregroundStyle(Color(red: 0.765, green: 0.784, blue: 0.847).opacity(0.8))
-        }
-        .shadow(color: .black.opacity(0.35), radius: 12)
-        .offset(y: side * 0.21)
     }
 }
 

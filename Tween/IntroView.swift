@@ -1,7 +1,7 @@
 import SwiftUI
 import MetalKit
 
-/// Where the loading screen is, so the window can fade its words in and out in step.
+/// Where the loading screen is, so sounds can play in step.
 enum IntroPhase { case formed, opening, finished }
 
 /// The loading screen (Intro.metal), drawn on top of the picture while Tween starts up.
@@ -46,7 +46,7 @@ final class IntroRenderer: NSObject, MTKViewDelegate {
 
     // Timing, in seconds.
     static let gatherTime = 1.4   // drops gathering into the mark (formed at ~85%)
-    static let restTime = 0.55    // the finished mark, with the wordmark
+    static let restTime = 0.55    // the finished mark, resting a moment
     static let openTime = 1.1     // melting open into the picture
 
     private var start: CFTimeInterval = 0
