@@ -179,8 +179,10 @@ final class TweenModel {
     /// to be tuned from Diagnostics/motion.txt.
     private func applyMotionGuard() {
         switch motionGuardLevel {
-        case "strong": renderer?.setMotionGuard(.init(pixels: 90, cutError: 12))
-        case "gentle": renderer?.setMotionGuard(.init(pixels: 140, cutError: 15))
+        // The localShare limits are provisional: they are tuned from a play session's own numbers
+        // (motion.txt), because how much of the frame a character occupies depends on the game and the camera.
+        case "strong": renderer?.setMotionGuard(.init(pixels: 90, cutError: 12, localShare: 0.05))
+        case "gentle": renderer?.setMotionGuard(.init(pixels: 140, cutError: 15, localShare: 0.08))
         default: renderer?.setMotionGuard(nil)
         }
     }
@@ -288,13 +290,13 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", frameGenLabel, motionGuardLevel,
                           fullscreen ? "yes" : "no", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
-                          renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,
+                          renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,
                           size.width, size.height, gen.isEmpty ? "" : " " + gen)
         appendLine(line)
     }

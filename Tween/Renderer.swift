@@ -63,7 +63,9 @@ final class Renderer: NSObject {
     /// turn), or still differs by more than `cutError` once lined up (a camera cut, or a slide too fast
     /// to track), the generated frame is thrown away, since thin details like hair can glitch in it.
     /// The real frame still comes at its usual moment, so smoothness elsewhere and delay stay the same.
-    struct MotionGuard { var pixels: Double; var cutError: Double }
+    /// `pixels` and `cutError` are the camera's own motion; `localShare` is the share of the frame that moves
+    /// on its own (a turning head, a swinging limb) - the part a global estimate cannot see.
+    struct MotionGuard { var pixels: Double; var cutError: Double; var localShare: Double }
     private var motionGuardSetting: MotionGuard?
     func setMotionGuard(_ setting: MotionGuard?) {
         frameGenLock.lock(); motionGuardSetting = setting; frameGenLock.unlock()
@@ -284,6 +286,8 @@ final class Renderer: NSObject {
     /// How long a generated frame takes to get from "start drawing" to "committed" (drawable wait + encode
     /// + commit). The pacing sleep subtracts this, otherwise the frame is presented that much after its slot.
     private var drawLeadMs: Double = 4
+    /// Share of the frame that moved on its own last gap (0...1); logged so the guard can be tuned from play.
+    private(set) var lastLocalShare = 0.0
     private(set) var engineMs = 0.0
     private(set) var wakeMs = 0.0
 
@@ -496,7 +500,10 @@ final class Renderer: NSObject {
                 }
                 // A turn that was already too fast for a generated frame last gap is still too fast now:
                 // don't make one. The real frame goes up as soon as it arrives (~6 ms instead of ~37).
-                let tooFast = guardSetting.flatMap { g in motion.map { $0.pixels > g.pixels || $0.error > g.cutError } } ?? false
+                let tooFast = guardSetting.flatMap { g in
+                    motion.map { $0.pixels > g.pixels || $0.error > g.cutError || $0.localShare > g.localShare }
+                } ?? false
+                if let m = motion { lastLocalShare = m.localShare }
                 if let m = motion { motionLog.record(m, guarded: tooFast) }
                 let skipMid = guardSetting != nil && lastGapFast
                 lastGapFast = tooFast

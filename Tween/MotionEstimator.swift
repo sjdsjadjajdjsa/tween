@@ -16,6 +16,10 @@ enum MotionEstimator {
     struct Motion {
         var pixels: Double          // how far the picture slid, in 1080p pixels
         var error: Double           // how badly it still differs once lined up (0–255 scale)
+        /// Share of cells that do not line up even after the best global shift, 0...1. A turning head or a
+        /// swinging limb moves a few cells hard while the camera barely moves, so the global numbers stay calm
+        /// and this is the only thing that notices - it is what catches the character glitches.
+        var localShare: Double
     }
 
     /// The motion picture of a frame (brightness only). `stride`/`offset` say where brightness sits in each pixel.
@@ -72,7 +76,31 @@ enum MotionEstimator {
             }
         }
         let pixels = (Double(bestX * bestX + bestY * bestY)).squareRoot() * cell
-        return Motion(pixels: pixels, error: best - 0.02 * Double(abs(bestX) + abs(bestY)))
+
+        // Second pass at the winning shift: how many cells still disagree strongly. Cheap - the grid is
+        // 80x45 - and it is the only measure that sees local motion.
+        var bad = 0, counted = 0
+        previous.withUnsafeBufferPointer { p in
+            current.withUnsafeBufferPointer { c in
+                let xs = max(0, bestX), xe = min(columns, columns + bestX)
+                let ys = max(0, bestY), ye = min(rows, rows + bestY)
+                var y = ys
+                while y < ye {
+                    let rowC = y * columns, rowP = (y - bestY) * columns - bestX
+                    var x = xs
+                    while x < xe {
+                        if abs(Int(c[rowC + x]) - Int(p[rowP + x])) > 20 { bad += 1 }
+                        counted += 1
+                        x += 1
+                    }
+                    y += 1
+                }
+            }
+        }
+        let localShare = counted == 0 ? 0 : Double(bad) / Double(counted)
+        return Motion(pixels: pixels,
+                      error: best - 0.02 * Double(abs(bestX) + abs(bestY)),
+                      localShare: localShare)
     }
 }
 
