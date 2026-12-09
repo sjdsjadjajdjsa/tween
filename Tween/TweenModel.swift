@@ -50,25 +50,48 @@ final class TweenModel {
     }
     private var applyingLook = false
 
+    /// A slider moved: the Look becomes "custom", unless the values now match a preset exactly (Reset lands on
+    /// Neutral, say), in which case it shows that preset's name.
     private func markCustom() {
-        guard !applyingLook, lookPreset != "custom" else { return }
-        lookPreset = "custom"
-        Self.defaults.set("custom", forKey: Keys.look)
+        guard !applyingLook else { return }
+        let name = Self.looks.first(where: { $0.value.matches(currentLook) })?.key ?? "custom"
+        guard name != lookPreset else { return }
+        applyingLook = true
+        lookPreset = name
+        applyingLook = false
+        Self.defaults.set(name, forKey: Keys.look)
+    }
+
+    private struct Look: Equatable {
+        var saturation, vibrance, contrast, temperature, sharpen: Double
+        var deband: Bool
+
+        /// Same picture, allowing for the rounding a slider and UserDefaults can add.
+        func matches(_ other: Look) -> Bool {
+            deband == other.deband
+                && [saturation - other.saturation, vibrance - other.vibrance, contrast - other.contrast,
+                    temperature - other.temperature, sharpen - other.sharpen].allSatisfy { abs($0) < 0.001 }
+        }
+    }
+
+    private static let looks: [String: Look] = [
+        "neutral":   Look(saturation: 1.0, vibrance: 0, contrast: 0, temperature: 0, sharpen: 0, deband: false),
+        "vivid":     Look(saturation: 1.15, vibrance: 0.35, contrast: 0.10, temperature: 0, sharpen: 0.25, deband: true),
+        "cinematic": Look(saturation: 0.95, vibrance: 0.10, contrast: 0.18, temperature: -0.15, sharpen: 0.15, deband: true),
+        "warm":      Look(saturation: 1.05, vibrance: 0.20, contrast: 0.05, temperature: 0.35, sharpen: 0.10, deband: true),
+    ]
+
+    private var currentLook: Look {
+        Look(saturation: saturation, vibrance: vibrance, contrast: contrast, temperature: temperature,
+             sharpen: sharpen, deband: deband)
     }
 
     func applyLook(_ name: String) {
         applyingLook = true
         defer { applyingLook = false }
-        switch name {
-        case "vivid":
-            saturation = 1.15; vibrance = 0.35; contrast = 0.10; temperature = 0; sharpen = 0.25; deband = true
-        case "cinematic":
-            saturation = 0.95; vibrance = 0.10; contrast = 0.18; temperature = -0.15; sharpen = 0.15; deband = true
-        case "warm":
-            saturation = 1.05; vibrance = 0.20; contrast = 0.05; temperature = 0.35; sharpen = 0.10; deband = true
-        default:
-            saturation = 1.0; vibrance = 0; contrast = 0; temperature = 0; sharpen = 0; deband = false
-        }
+        let look = Self.looks[name] ?? Self.looks["neutral"]!
+        saturation = look.saturation; vibrance = look.vibrance; contrast = look.contrast
+        temperature = look.temperature; sharpen = look.sharpen; deband = look.deband
     }
 
     func applyColour() {
@@ -83,7 +106,7 @@ final class TweenModel {
 
     /// Picture sharpening, 0...1 (0 = off). Brightness only, in the display shader.
     var sharpen: Double = 0 {
-        didSet { renderer?.setSharpen(Float(sharpen)); Self.defaults.set(sharpen, forKey: Keys.sharpen) }
+        didSet { renderer?.setSharpen(Float(sharpen)); Self.defaults.set(sharpen, forKey: Keys.sharpen); markCustom() }
     }
     var volume: Double = 1.0 {
         didSet { applyVolume(); Self.defaults.set(volume, forKey: Keys.volume) }
@@ -185,7 +208,11 @@ final class TweenModel {
             message = "This Mac's graphics couldn't be set up."
         }
         let d = Self.defaults
+        // In an @Observable class, didSet DOES run for these assignments (everything is initialised by now).
+        // Loading saturation used to trip markCustom() and save "custom" over the chosen Look on every launch,
+        // so the whole look is loaded with that switched off.
         instant = d.bool(forKey: Keys.instant)
+        applyingLook = true
         sharpen = d.double(forKey: Keys.sharpen)
         saturation = d.object(forKey: Keys.saturation) as? Double ?? 1
         vibrance = d.object(forKey: Keys.vibrance) as? Double ?? 0
@@ -193,6 +220,12 @@ final class TweenModel {
         temperature = d.object(forKey: Keys.temperature) as? Double ?? 0
         deband = d.bool(forKey: Keys.deband)
         lookPreset = d.string(forKey: Keys.look) ?? "neutral"
+        // Undo what that bug saved: "custom" whose values are exactly a preset is that preset.
+        if lookPreset == "custom", let name = Self.looks.first(where: { $0.value.matches(currentLook) })?.key {
+            lookPreset = name
+            d.set(name, forKey: Keys.look)
+        }
+        applyingLook = false
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
@@ -205,7 +238,8 @@ final class TweenModel {
         }
         motionGuardLevel = d.string(forKey: Keys.motionGuard) ?? "gentle"
         applyMotionGuard()
-        renderer?.instant = instant  // didSet doesn't run inside init
+        // Pushed again explicitly: the didSets above ran before these were all loaded.
+        renderer?.instant = instant
         renderer?.setSharpen(Float(sharpen))
         applyColour()
         renderer?.onFirstPresent = { [weak self] in
@@ -217,7 +251,7 @@ final class TweenModel {
                                        Date().formatted(date: .omitted, time: .standard), ms))
             }
         }
-        applyFrameGen()  // didSet doesn't run inside init
+        applyFrameGen()
     }
 
     /// Limits per strength: how far the picture may slide between two real frames (1080p pixels), how
