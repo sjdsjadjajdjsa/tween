@@ -61,7 +61,16 @@ final class Renderer: NSObject {
     private var motionGuardSetting: MotionGuard?
     func setMotionGuard(_ setting: MotionGuard?) {
         frameGenLock.lock(); motionGuardSetting = setting; frameGenLock.unlock()
-        duplicates.wantsMotion = setting != nil
+        updateMotionGrids()
+    }
+
+    /// The 80×45 motion picture of every frame is only needed when a generated frame may be thrown away:
+    /// Neural on and the guard on. With frame generation off it was pure work (~0.5 ms per frame).
+    private func updateMotionGrids() {
+        frameGenLock.lock()
+        let wanted = motionGuardSetting != nil && frameGenSetting != nil
+        frameGenLock.unlock()
+        duplicates.wantsMotion = wanted
     }
     private var motionGuard: MotionGuard? {
         frameGenLock.lock(); defer { frameGenLock.unlock() }
@@ -82,6 +91,7 @@ final class Renderer: NSObject {
         frameGenLock.lock()
         frameGenSetting = method.map { ($0, target) }
         frameGenLock.unlock()
+        updateMotionGrids()
     }
 
     private var frameGen: (method: FrameGenMethod, target: FrameGenTarget)? {
