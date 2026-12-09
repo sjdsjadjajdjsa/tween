@@ -22,11 +22,58 @@ Read this first. It sums up everything decided so far, so a new session can pick
 **Open, and only these:**
 1. **PSNR was never measured.** The button exists in the diagnostics card. One press gives the number the README is missing.
 2. **90 beta has never been judged** by CJ in play - keep or drop.
-3. **Interactive compare** (freeze the picture, drag a divider between real and generated) - designed, not built. Pure GPU composite; the flashiest thing left.
+3. **Interactive compare** (freeze the picture, drag a divider between real and generated) - designed, not built. Pure GPU composite; the flashiest thing left. First of the eight approved features in `ROADMAP.md`.
 4. ~~Instant replay~~ - built and **removed** 2026-12-09 at CJ's call, see "Instant Replay (removed)".
 5. **A perfectly even 60** needs the model to finish ~4 ms before its slot. It costs 12-16 ms while the display is live (contention; 7.9 ms with the window hidden), so ~3 ms of slack remains. The only route is half-size interpolation, and that attempt is documented as broken below.
 
 **Do not rebuild these without reading why they failed:** adaptive/CAS sharpener (weaker, halos unproven), Full/Auto/Fast interpolation quality (card buffers cannot be CPU-locked on the render thread), pacing off the card's own repeat (p95 45 ms), a third drawable (+4.4 ms delay).
+
+## Feature plan, audit and roadmap (2026-12-09, after v1.1)
+
+**Approved features (CJ picked all eight, in this order).** They are public in `ROADMAP.md`:
+1. Interactive Compare.
+2. HUD Hold: user-drawn boxes always show the real frame, which fixes minimap smear.
+3. Auto lip sync: delay the sound by the measured picture delay.
+4. Live Text on a frozen frame (VisionKit).
+5. Shortcuts / App Intents.
+6. Loopback delay test.
+7. Share sheet after recording.
+8. Vertical 9:16 Compare clip.
+
+Ideas 2, 3, 4, 7 and 8 came from PushFPS's and Veyra's READMEs as ideas only: never their code, because both are GPL. Every one must pass a real-play A/B against Off before it ships.
+
+**Code audit, fixed:**
+- **Data race:** `Renderer.modelMs` sorted `recentMidMs` on the main thread while the render thread appended to it, which could crash. The median is now computed on the render thread.
+- **Diagnostics card in Lookahead:** it said "Neural off" and showed a `nan ms` row. Both are fixed.
+- **Updater:** a 404 said "repository is private". It now says no release is published.
+- **`gen.csv` building:** the ~400 KB string was built every 2 s on the main thread but written only every 10 s. It is now built only when written.
+- **`est` was always 0.** It now times the motion-guard estimate.
+- **`CompareRecorder`:** its texture cache was never flushed, so memory grew with recording length. It now flushes every 120 frames, and plain Record no longer builds the 8 MB overlay.
+- **Dead code removed:**
+  - `CaptureEngine.restoreChosenFormat`
+  - `AudioOut.play(muted:)`
+  - `DuplicateDetector.lastChange`
+  - a duplicate colour bind in the warp draw
+- **Stale or misplaced comments fixed.**
+- **Verification:** builds clean with no warnings, checked unsigned. **Not yet real-play A/B'd:** run one session against v1.1 before the next tag.
+
+**Audit, reported and not fixed:**
+- **`measureQuality`:** the main thread resets `qualitySamples` while the render thread appends. This only matters during the one-second PSNR run.
+- **`NeuralInterpolator` 30 ms timeout:** after a timeout, `processLock` is released while VideoToolbox may still be working, so `stop()` could end a session mid-frame.
+- **Colour grading and sharpening on YUY2:** the YUY2 fallback shader has neither. NV12 is the path in use.
+- **Mono-audio cards play silence:** `AudioOut` needs two planes.
+- **`⌃⌘F`:** it is registered on the bottom-bar button, so it works only while the bar is visible. macOS's View → Enter Full Screen covers it.
+- **Screenshots:** `frame-gen.png`, `diagnostics.png` and `settings.png` predate the Picture panel and Record. Retake them with the `TWEEN_SHOT` hook (see Diagnostics).
+- **v1.0 release clip:** v1.0's `tween-compare.mp4` is the squeezed split. v1.1 has the correct one.
+
+**Repo polish:**
+- **Charts:** `scripts/charts.py` now draws `delay.svg`, `methods.svg` and `stability.svg` from measured numbers, each with its source in a comment. Re-run it; never hand-edit the SVGs.
+- **Neural's chart figure:** it is now 37.0 ms = 14 model + 16.7 hold + 1.8 queue/timer + 4.5 to screen, matching the README table. The old chart said 35.7.
+- **Timeline chart:** it now uses measured times.
+- **`docs/measurements.md`:** rewritten as real tables.
+- **`docs/diagnostics.md`:** gained the `live.log` field table, and its broken image path is fixed.
+- **`ROADMAP.md`:** added.
+- **GitHub settings:** the description, topics and homepage were already set.
 
 ## Who you're working with
 
@@ -397,8 +444,8 @@ Verified and fine: Info.plist strings, Game Mode keys and category in the built 
 
 ## Next steps, in order (2026-12-09)
 
-1. **CJ's two calls**: press Measure frame quality once; judge 90 beta in play.
-2. **Interactive compare** - the strongest remaining feature and the only one that shows frame generation honestly in one gesture.
+1. **CJ's two calls**: press Measure frame quality once; judge 90 beta in play. Also one real-play session on the audit build vs v1.1.
+2. **The eight approved features, in `ROADMAP.md` order**, starting with Interactive Compare. Talk to CJ before building each; real-play A/B vs off before shipping.
 3. ~~Instant replay~~ - removed; do not rebuild without CJ asking (see "Instant Replay (removed)").
 4. **A real even 60** - half-size interpolation done properly (scale on the capture thread or in Metal), then judge the softness with CJ's eye.
 5. Only then: more picture features (the sharpening line needs an overshoot measurement of the shipped formula first).
