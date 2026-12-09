@@ -1,39 +1,37 @@
 #!/bin/zsh
-# Builds a Release Tween and packages it for people who don't build it themselves.
+# Builds a Release Tween, signs it ad-hoc, and wraps it in a drag-to-Applications DMG.
 #
-# There is no Apple Developer account behind this project, so the app is ad-hoc signed (-) rather than
-# signed with a Developer ID and notarised. macOS will therefore refuse the first launch until the user
-# approves it once in System Settings -> Privacy & Security -> "Open Anyway". That is the whole cost of
-# skipping the $99: one dialog, exactly once per download.
+# There is no Apple Developer ID behind this project, so the app cannot be notarised. Ad-hoc signing plus
+# a one-time "Open Anyway" in System Settings is the honest alternative - the README says so plainly.
 #
-#   scripts/package.sh            # -> dist/Tween-<version>.zip
-set -u
-cd "$(dirname "$0")/.." || exit 1
+# Builds into build/package, so a packaged DMG never touches the Tween in /Applications.
+set -euo pipefail
+cd "$(dirname "$0")/.."
 
-export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+VERSION=$(grep -m1 MARKETING_VERSION Tween.xcodeproj/project.pbxproj | sed 's/[^0-9.]//g')
+echo "Building Tween $VERSION…"
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+    xcodebuild -project Tween.xcodeproj -scheme Tween -configuration Release \
+    -derivedDataPath build/package \
+    CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES \
+    build >/dev/null
 
-echo "Building…"
-if ! xcodebuild -project Tween.xcodeproj -scheme Tween -configuration Release \
-        -derivedDataPath build/package \
-        CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES \
-        DEVELOPMENT_TEAM="" build >/tmp/tween-package.log 2>&1; then
-    grep -E "error:" /tmp/tween-package.log | head -10
-    exit 1
-fi
+APP=build/package/Build/Products/Release/Tween.app
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict "$APP"
 
-app="build/package/Build/Products/Release/Tween.app"
-[[ -d $app ]] || { echo "No app produced."; exit 1; }
+STAGE=build/dmg
+rm -rf "$STAGE"; mkdir -p "$STAGE" dist
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
 
-codesign --force --deep --sign - "$app" || exit 1
-version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")
-name="Tween-$version.zip"
-mkdir -p dist
-rm -f "dist/$name"
-ditto -c -k --keepParent "$app" "dist/$name"
+DMG="dist/Tween-$VERSION.dmg"
+rm -f "$DMG"
+hdiutil create -volname "Tween" -srcfolder "$STAGE" -ov -format UDZO -quiet "$DMG"
 
 echo
-echo "Built dist/$name"
-codesign --verify --deep --strict "$app" && echo "signature: valid (ad-hoc)"
-echo "size: $(du -h "dist/$name" | cut -f1)   sha256: $(shasum -a 256 "dist/$name" | cut -d' ' -f1)"
+echo "Built $DMG"
+echo "signature: $(codesign -dv "$APP" 2>&1 | grep -m1 'Signature' | cut -d= -f2)"
+echo "size: $(du -h "$DMG" | cut -f1)  sha256: $(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 echo
-echo "First launch on another Mac: double-click, then System Settings -> Privacy & Security -> Open Anyway."
+echo "Install: open the DMG, drag Tween to Applications, then System Settings -> Privacy & Security -> Open Anyway."

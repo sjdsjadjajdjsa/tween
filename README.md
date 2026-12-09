@@ -186,45 +186,16 @@ In Xcode, pick your own team under *Signing & Capabilities* (any free Apple ID w
 
 ### Install without building it
 
-There is no Apple Developer account behind Tween, so builds are **ad-hoc signed** rather than notarised — that is the $99/year thing this project deliberately doesn't pay. Run `scripts/package.sh` and you get `dist/Tween-<version>.zip`. On any Mac:
+Download **`Tween-0.2.0.dmg`** from [Releases](../../releases), open it, and drag **Tween** onto the Applications folder in the same window.
 
-1. Unzip and drag **Tween** into Applications.
-2. Double-click it. macOS will refuse once — that's expected for an unnotarised app.
-3. **System Settings → Privacy & Security → Open Anyway**, then confirm.
+macOS will refuse the first launch with *"Apple could not verify Tween"* - this project has **no Apple Developer account** (no $99/year), so the app is signed ad-hoc instead of with a Developer ID, and it isn't notarised. To open it once:
 
-The app runs normally afterwards; each new download needs that same single approval. If you'd rather not do that, build it yourself with the steps above — same result, no dialog.
+1. Double-click Tween and let macOS refuse it.
+2. **System Settings -> Privacy & Security**, scroll down, click **Open Anyway**, and confirm.
 
-From the command line, one command builds and restarts it:
+That is the whole cost of not paying Apple: one dialog, once per download. After that Tween opens normally, and macOS asks once for **camera** (the capture card) and **microphone** (its audio).
 
-```sh
-./scripts/build-run.sh          # build Release, then quit and reopen Tween
-./scripts/build-run.sh --no-run # build only
-```
-
-If you want your signing team kept out of the project entirely, put it in the git-ignored `scripts/local.env` — the script passes it to `xcodebuild`:
-
-```sh
-echo 'DEVELOPMENT_TEAM=YOURTEAMID' > scripts/local.env
-```
-
-The script sets `DEVELOPER_DIR` itself and finds the app in DerivedData. If `xcodebuild` complains that Xcode is missing while the developer directory points at the Command Line Tools, run `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` once. The first signed build may ask for your Mac password in a Keychain prompt: choose **Always Allow**.
-
-## Using it
-
-Plug in the capture card, turn on the console, open Tween. A short liquid animation plays while the card starts (it can be turned off in Settings), then the picture fills the window. Only one app can use the card at a time, so quit any other capture app first.
-
-Move the pointer to an edge of the window:
-
-| Edge | Panel |
-|---|---|
-| Top | Live stats: Signal, Game FPS, Shown FPS (with frame gen), Mac delay |
-| Left | Frame Gen: Method, Target, Motion guard · Sharpen · Instant |
-| Right | Sound: volume and mute |
-| Bottom | Screenshot · Record Compare · Diagnostics · Reconnect · Fullscreen (⌃⌘F) · Settings (⌘,) |
-
-In the middle of the picture everything hides, including the pointer. Settings and panel choices are remembered between launches.
-
-Keyboard: **⌃⌘F** fullscreen, **⌘,** settings. Every panel choice, including the frame generation mode, comes back the way you left it.
+If you would rather not trust a download, build it yourself - it is one command, below.
 
 ### Frame Gen panel
 
