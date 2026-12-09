@@ -39,7 +39,13 @@ final class Renderer: NSObject {
 
     // MARK: Frame generation
 
-    enum FrameGenTarget { case sixty, double }
+    /// What the picture is aimed at, in frames per second. Best effort by design: inside each gap the
+    /// renderer makes as many frames as the measured cost allows and shows the rest at the real rate,
+    /// so the target is a goal, never a claim. Integer multiples only: 90 from a 30 FPS game is three
+    /// slots, 90 from a 60 FPS game (1.5x) is not something a whole number of frames can build.
+    enum FrameGenTarget: Int, CaseIterable {
+        case fps60 = 60, fps90 = 90, fps120 = 120
+    }
 
     /// How a frame is produced: Neural waits for the next real frame and makes the one in between
     /// (smooth, but the real frame waits); Lookahead shows the real frame at once and predicts the rest
@@ -252,6 +258,11 @@ final class Renderer: NSObject {
     /// frames come out evenly spaced. Gaps that are too short (unless doubling) or too long (a pause,
     /// a menu, a dropped signal) are left alone.
     private var draws = 0
+    /// Recent model call times, so the "will this finish before its slot" check uses the real cost rather
+    /// than one stale sample (a single slow call at launch used to block generation for good).
+    private var recentMidMs: [Double] = []
+    /// What the last generated gap decided (diagnostics: "ok 2x", "none", "guard").
+    private(set) var lastNote = ""
 
     private let visibilityLock = NSLock()
     private var visible = true
@@ -339,47 +350,80 @@ final class Renderer: NSObject {
                 // A turn that was already too fast for a generated frame last gap is still too fast now:
                 // don't make one. The real frame goes up as soon as it arrives (~6 ms instead of ~37).
                 let skipMid = guardSetting != nil && lastGapFast
+                // How many slots this gap has for the chosen target: the real frame plus the generated ones.
+                let gameFPS = 1 / gap
+                // Round, not floor: a 30 FPS game measured at 29.8 makes 90/29.8 = 3.02 and 90/30.2 = 2.98,
+                // and floor() turned that noise into a different number of frames from gap to gap.
+                let slots = min(4, max(1, Int((Double(fg.target.rawValue) / gameFPS).rounded())))
+                let wanted = min(slots - 1, 3)
+                let slot = gap / Double(slots)
                 let midBegan = CACurrentMediaTime()
-                let mid = skipMid ? nil : interpolator.midpoint(previous: prev.buffer, previousTime: prev.arrivalTime,
-                                                                   current: frame.buffer, currentTime: frame.arrivalTime)
+                var reason = "none"
+                var made = 0
+                var motionKnown = false
+                var tooFast = false
+                var lastDrawn: DrawTiming?
+                if wanted > 0 && !skipMid {
+                    for index in 1...wanted {
+                        // Best effort: make a frame only if its moment has not already gone by. Timing the
+                        // call against the slot up front used to reject nearly every gap - the render thread
+                        // starts each gap a few milliseconds late, because it was drawing the previous real
+                        // frame - so this asks the only question that matters: is there still time to show it?
+                        let deadline = frame.arrivalTime + Double(index) * slot
+                        if CACurrentMediaTime() > deadline { reason = "pre\(index)"; break }
+                        let callBegan = CACurrentMediaTime()
+                        guard let mid = interpolator.midpoint(previous: prev.buffer, previousTime: prev.arrivalTime,
+                                                              current: frame.buffer, currentTime: frame.arrivalTime,
+                                                              phase: Double(index) / Double(slots)) else { reason = "nil\(index)"; break }
+                        recentMidMs.append((CACurrentMediaTime() - callBegan) * 1000)
+                        if recentMidMs.count > 12 { recentMidMs.removeFirst() }
+                        // The camera's speed is measured while the model works; look at it before showing anything.
+                        if !motionKnown {
+                            measured.wait()
+                            motionKnown = true
+                            if let m = motion { motionLog.record(m, guarded: guardSetting.map { m.pixels > $0.pixels || m.error > $0.cutError } ?? false) }
+                            tooFast = guardSetting.flatMap { g in motion.map { $0.pixels > g.pixels || $0.error > g.cutError } } ?? false
+                            lastGapFast = tooFast
+                            if tooFast { reason = "fast"; break }
+                        }
+                        let wait = deadline - CACurrentMediaTime()
+                        if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
+                        lastDrawn = draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true)
+                        let at = Double(index) / Double(slots)
+                        recorder?.append(left: prev.buffer, right: mid, time: prev.arrivalTime + gap * at)
+                        made += 1
+                    }
+                }
+                if !motionKnown { measured.wait(); motionKnown = true }
+                if tooFast || made > 0 { lastGapFast = tooFast }
                 let midTime = CACurrentMediaTime()
                 r.mid = (midTime - midBegan) * 1000
                 r.midPool = interpolator.lastPoolMs
                 r.midProc = interpolator.lastProcessMs
-                measured.wait()
-                r.est = (CACurrentMediaTime() - midTime) * 1000
-                let tooFast = guardSetting.flatMap { g in motion.map { $0.pixels > g.pixels || $0.error > g.cutError } } ?? false
-                lastGapFast = tooFast
-                if let motion { motionLog.record(motion, guarded: tooFast) }
-
-                if let mid, !tooFast {
-                    r.note = "ok"
-                    if let drawn = draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true) {
-                        r.midND = drawn.drawableWaitMs
-                        r.midDraw = drawn.drawableWaitMs + drawn.encodeMs + drawn.commitMs
-                        r.midEncode = drawn.encodeMs
-                        r.midCommit = drawn.commitMs
-                        r.midPres = drawn.present
-                    }
-                    // Without frame gen, the player would still be looking at the previous real frame here.
-                    recorder?.append(left: prev.buffer, right: mid, time: (prev.arrivalTime + frame.arrivalTime) / 2)
+                r.est = (midTime - (midBegan + (r.mid / 1000))) * 1000
+                if let drawn = lastDrawn {
+                    r.midND = drawn.drawableWaitMs
+                    r.midDraw = drawn.drawableWaitMs + drawn.encodeMs + drawn.commitMs
+                    r.midEncode = drawn.encodeMs
+                    r.midCommit = drawn.commitMs
+                    r.midPres = drawn.present
+                }
+                if made > 0 {
+                    r.note = "ok \(made)/\(slots)"
                 } else if tooFast {
                     r.note = skipMid ? "instant" : "guard"
                     stats.recordGuarded()
                     recorder?.append(left: prev.buffer, right: prev.buffer, time: (prev.arrivalTime + frame.arrivalTime) / 2)
                 } else {
-                    r.note = "none"   // the model returned nothing while the picture was steady
+                    r.note = "\(reason)/\(slots)"
                 }
-                // No generated frame means nothing to space the real one against: show it now instead of
-                // holding it half a gap. On a fast turn that is the difference between ~40 ms and ~5 ms,
-                // which is exactly where the delay is felt.
-                if mid != nil && !tooFast {
-                    // Even pacing: the real frame comes half a gap after the in-between moment, so the picture
-                    // moves at one steady speed. If the render thread is already running behind (some frames
-                    // waited), give up to 4 ms of that spacing back so the queue drains.
+                lastNote = r.note
+                // Even pacing: the real frame closes the gap. If the thread is already behind, give up to
+                // 4 ms of that spacing back so a queue cannot build.
+                if made > 0 {
                     let backlog = max(showBegan - frame.arrivalTime, 0)
-                    let hold = max(gap / 2 - min(backlog, 0.004), gap / 4)
-                    let wait = midTime + hold - CACurrentMediaTime()
+                    let deadline = frame.arrivalTime + gap - min(backlog, 0.004)
+                    let wait = deadline - CACurrentMediaTime()
                     r.sleepAsked = wait * 1000
                     let sleptAt = CACurrentMediaTime()
                     if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
@@ -421,7 +465,7 @@ final class Renderer: NSObject {
         guard let prev = lastReal else { return }
         let gap = frame.arrivalTime - prev.arrivalTime
         r.gap = gap * 1000
-        guard gap > 0.010, gap < 0.070, (target == .double || gap > 0.025) else {
+        guard gap > 0.010, gap < 0.070, (Double(target.rawValue) > 60 / gap - 1 || gap > 0.025) else {
             genLog.record(withNote(&r, "idle"))
             return
         }

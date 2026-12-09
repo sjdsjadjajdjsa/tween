@@ -1,4 +1,5 @@
 import VideoToolbox
+import os
 import CoreVideo
 import CoreMedia
 import QuartzCore
@@ -18,6 +19,8 @@ final class NeuralInterpolator {
     let height: Int
     private(set) var state: State = .warmingUp
 
+    static let trace = Logger(subsystem: "io.github.sjdsjadjajdjsa.tween", category: "timing")
+    static var traceCount = 0
     private let processor = VTFrameProcessor()
     private var pool: CVPixelBufferPool?
     private let lock = NSLock()
@@ -42,7 +45,7 @@ final class NeuralInterpolator {
                     var attrs = config.destinationPixelBufferAttributes
                     attrs[kCVPixelBufferMetalCompatibilityKey as String] = true
                     var newPool: CVPixelBufferPool?
-                    CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 4] as CFDictionary,
+                    CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 10] as CFDictionary,
                                             attrs as CFDictionary, &newPool)
                     pool = newPool
                     result = newPool == nil ? .unavailable("Couldn't set up frame memory.") : .ready
@@ -63,11 +66,16 @@ final class NeuralInterpolator {
     /// Diagnostics only, written by the render thread.
     private(set) var lastPoolMs = 0.0
     private(set) var lastProcessMs = 0.0
+    /// The model's own time (submit -> completion callback) and how long the wait took to wake after it.
+    /// Together they say whether VideoToolbox is slower here than in a bare probe, or whether waiting costs.
+    private(set) var lastEngineMs = 0.0
+    private(set) var lastWakeMs = 0.0
 
     /// The frame halfway between `previous` and `current`, or nil if it couldn't be made.
     /// Blocks the calling thread (the render thread) until it's done, ~6.5 ms.
     func midpoint(previous: CVPixelBuffer, previousTime: CFTimeInterval,
-                  current: CVPixelBuffer, currentTime: CFTimeInterval) -> CVPixelBuffer? {
+                  current: CVPixelBuffer, currentTime: CFTimeInterval,
+                  phase: Double = 0.5) -> CVPixelBuffer? {
         lastPoolMs = 0; lastProcessMs = 0
         guard isReady, let pool,
               CVPixelBufferGetWidth(current) == width, CVPixelBufferGetHeight(current) == height,
@@ -85,7 +93,7 @@ final class NeuralInterpolator {
               let cur = VTFrameProcessorFrame(buffer: current, presentationTimeStamp: time(currentTime)),
               let dst = VTFrameProcessorFrame(buffer: out, presentationTimeStamp: time((previousTime + currentTime) / 2)),
               let params = VTLowLatencyFrameInterpolationParameters(sourceFrame: cur, previousFrame: prev,
-                                                                    interpolationPhase: [0.5], destinationFrames: [dst])
+                                                                    interpolationPhase: [Float(phase)], destinationFrames: [dst])
         else { return nil }
 
         let finished = DispatchSemaphore(value: 0)
@@ -93,14 +101,23 @@ final class NeuralInterpolator {
         let processBegan = CACurrentMediaTime()
         processLock.lock()
         guard isReady else { processLock.unlock(); return nil }
+        var callbackAt = 0.0
         processor.process(parameters: params) { _, error in
+            callbackAt = CACurrentMediaTime()
             ok = error == nil
             finished.signal()
         }
         // Never stall the picture on a hiccup: give up after 30 ms and show the real frame instead.
         let waited = finished.wait(timeout: .now() + .milliseconds(30)) == .success
         processLock.unlock()
-        lastProcessMs = (CACurrentMediaTime() - processBegan) * 1000
+        let returned = CACurrentMediaTime()
+        lastProcessMs = (returned - processBegan) * 1000
+        lastEngineMs = callbackAt > 0 ? (callbackAt - processBegan) * 1000 : lastProcessMs
+        lastWakeMs = callbackAt > 0 ? (returned - callbackAt) * 1000 : 0
+        Self.traceCount += 1
+        if Self.traceCount % 60 == 0 {
+            Self.trace.debug("timing pool=\(self.lastPoolMs, privacy: .public) engine=\(self.lastEngineMs, privacy: .public) wake=\(self.lastWakeMs, privacy: .public) total=\(self.lastProcessMs, privacy: .public)")
+        }
         guard waited, ok else { return nil }
         return out
     }

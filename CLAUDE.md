@@ -175,6 +175,22 @@ CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` 
 - Bonus: Record Compare no longer reconfigures the session at all (`beginAudioTap`/`endAudioTap` only set/clear a closure), so the 20 Hz fallback cannot be triggered by recording.
 - `live.log` carries `audio=on/<buffers>`; it should climb ~94/s at 48 kHz with 512-frame buffers.
 
+## Target rates: what multi-frame really costs (measured 2026-12-08)
+
+The renderer can make several interpolations inside one gap (the target divides the gap into slots; the real frame closes it). Measured on the pause screen, 30 FPS game, 1080p:
+
+| target | generated per gap | shown | delay | model time |
+|---|---|---|---|---|
+| 60 | 1 | 60 | 36.9 ms | ~9 ms |
+| 90 | 1-2 (best effort) | **75** | **41 ms** | ~30 ms for two calls |
+
+So 90 works, reaches about 75 fps on a calm scene, and costs ~4 ms of delay because two calls leave no slack in a 33 ms gap. 120 needs three calls (42-51 ms) and does not fit. It ships as **"90 beta"** in the picker, with the cost written under it; 60 stays the default and is byte-identical to before (same delay, same pacing).
+
+Two traps found on the way, both worth remembering:
+- `floor(target / gameFPS)` flips between 2 and 3 slots when the game measures 29.8 instead of 30; **round()**, clamped to 1...4.
+- The "can this call finish before its slot" pre-check rejected almost every gap, because the render thread starts each gap 6-9 ms late (it was drawing the previous real frame). Ask only whether the slot has **already passed**.
+- The model itself measures 6.8-6.9 ms in a bare probe for any content (smooth, noisy, uncorrelated), but 8-17 ms inside the app, and the cost tracks scene complexity, not detail. In-app median is 14 ms.
+
 ## Sharpening (shipped 2026-12-08)
 
 A four-tap unsharp mask on brightness, inside the existing display shaders (`tween_sharpen` in `Shaders.metal`; NV12, warp and RGB paths), driven by `renderer.setSharpen(0...1)` and the `sharpen` setting, 0-100 % slider in the left panel under the frame-gen controls. Default 0 (off). Cost: four texture taps in the same draw call - no extra pass, no frame, no measurable delay. Verified by rendering one still through the real `tween_fragment_rgb` at 0 and 0.8: edge energy (mean |Laplacian| of luma) 1.77 -> 6.36, i.e. 3.6x, same input.

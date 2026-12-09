@@ -16,7 +16,7 @@ enum SettingKey {
             panelStyle: PanelStyle.glass.rawValue,
             // The setup CJ landed on after real play: Neural, smooth to 60, gentle guard.
             "frameGenMethod": "neural",
-            "frameGenTarget": "sixty",
+            "frameGenTarget": "60",
             "motionGuardLevel": "gentle",
             "instant": true,
             "sharpen": 0.0,

@@ -43,8 +43,9 @@ final class TweenModel {
     var frameGenMethod = "off" {
         didSet { Self.defaults.set(frameGenMethod, forKey: Keys.frameGenMethod); applyFrameGen() }
     }
-    /// "sixty": smooth 30 fps games to 60, leave 60 fps games alone. "double": double any game (30 → 60, 60 → 120).
-    var frameGenTarget = "sixty" {
+    /// What the picture aims at: "60", "90" or "120" frames per second. Best effort - inside each gap the
+    /// renderer makes as many frames as the measured cost allows, and the pill shows what was achieved.
+    var frameGenTarget = "60" {
         didSet { Self.defaults.set(frameGenTarget, forKey: Keys.frameGenTarget); applyFrameGen() }
     }
     /// Motion guard strength: "off", "gentle" (default: only really fast spins) or "strong" (fast turns too).
@@ -115,7 +116,13 @@ final class TweenModel {
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
-        frameGenTarget = d.string(forKey: Keys.frameGenTarget) ?? "sixty"
+        // Older builds stored "sixty" / "double"; carry those forward instead of resetting the choice.
+        switch d.string(forKey: Keys.frameGenTarget) {
+        case "sixty": frameGenTarget = "60"
+        case "double": frameGenTarget = "120"
+        case let stored?: frameGenTarget = stored
+        case nil: frameGenTarget = "60"
+        }
         motionGuardLevel = d.string(forKey: Keys.motionGuard) ?? "gentle"
         applyMotionGuard()
         renderer?.instant = instant  // didSet doesn't run inside init
@@ -149,7 +156,7 @@ final class TweenModel {
         // A split-screen comparison only means something while Neural is the method: stop the clip
         // rather than keep writing one with both halves identical.
         if frameGenMethod != "neural", recorder != nil { toggleCompareRecording() }
-        let target: Renderer.FrameGenTarget = frameGenTarget == "double" ? .double : .sixty
+        let target = Renderer.FrameGenTarget(rawValue: Int(frameGenTarget) ?? 60) ?? .fps60
         if frameGenMethod == "lookahead" {   // no model to load: Vision's flow is ready when called
             interpolator?.stop()
             interpolator = nil
@@ -182,7 +189,7 @@ final class TweenModel {
                 switch state {
                 case .ready:
                     self.frameGenStatus = ""
-                    let target: Renderer.FrameGenTarget = self.frameGenTarget == "double" ? .double : .sixty
+                    let target = Renderer.FrameGenTarget(rawValue: Int(self.frameGenTarget) ?? 60) ?? .fps60
                     renderer.setFrameGen(.neural(starting), target: target)
                     self.appendLine(String(format: "%@ neural: model ready in %.0f ms\n",
                                            Date().formatted(date: .omitted, time: .standard),
@@ -253,12 +260,13 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ rec=%@ win=%@ audio=%@ drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ rec=%@ win=%@ audio=%@ note=%@ drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", frameGenLabel, motionGuardLevel,
                           fullscreen ? "yes" : "no", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus,
+                          renderer?.lastNote ?? "-",
                           size.width, size.height, gen.isEmpty ? "" : " " + gen)
         appendLine(line)
     }

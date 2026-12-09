@@ -249,8 +249,8 @@ private struct FrameGenPanel: View {
                 }
                 LabeledRow("Smooth to") {
                     Picker("", selection: $model.frameGenTarget) {
-                        Text("60 fps").tag("sixty")
-                        Text("Double").tag("double")
+                        Text("60").tag("60")
+                        Text("90 beta").tag("90")
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -273,9 +273,9 @@ private struct FrameGenPanel: View {
                     } else if model.frameGenMethod == "lookahead" {
                         Text("Experimental. Shows the real frame the moment it arrives and predicts the picture after it: ~5 ms instead of ~37. Prediction invents motion, so the HUD and fast-moving characters can smear — for the cleanest picture use Neural.")
                     } else if on {
-                        Text(model.frameGenTarget == "double"
-                             ? "Doubles 30 fps games to 60. A 60 fps game needs Lookahead, which doesn't wait for the model. Adds about one game frame of delay."
-                             : "Smooths 30 fps games to 60; 60 fps games are left as they are. Adds about one game frame of delay.")
+                        Text(model.frameGenTarget == "90"
+                         ? "Beta, best effort. Two interpolations inside each 33 ms gap: measured 75 fps reached on a calm scene and 37 → 41 ms of delay, since the real frame has no slack left. Integer multiples only, so this does nothing on a 60 fps game."
+                         : "Smooths 30 fps games to 60; 60 fps games are left alone. Adds about one game frame of delay.")
                     } else {
                         Text("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.")
                     }

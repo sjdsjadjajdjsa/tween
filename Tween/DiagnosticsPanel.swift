@@ -59,7 +59,7 @@ struct DiagnosticsPanel: View {
     private var modeLine: String {
         var parts: [String] = []
         if model.frameGenMethod == "neural" {
-            parts.append(model.frameGenTarget == "double" ? "Neural, double" : "Neural, smooth to 60")
+            parts.append("Neural, aiming for \(model.frameGenTarget) fps")
             parts.append("guard \(model.motionGuardLevel)")
         } else {
             parts.append("Neural off")
