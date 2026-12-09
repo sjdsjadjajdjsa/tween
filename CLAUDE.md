@@ -192,6 +192,24 @@ The multi-frame rewrite moved the camera-motion estimate *inside* the generation
 - All panels use one corner radius, 26, `style: .continuous` (the macOS squircle) - earlier there were 24 and 26 and two corner styles.
 - The Sound panel's device line is truncated in the middle with the full name in a tooltip, so a long DAC name can't push the panel's layout.
 
+## Frame cadence: measured, and two pacing fixes that made it worse (2026-12-09)
+
+`live.log` now carries `cad=<median>/<p95>` of the interval between presented frames. On a 60 fps picture both should be ~16.7 ms. Measured in one sitting:
+
+| method | shown | median | p95 |
+|---|---|---|---|
+| Neural | 56-60 | 16.9-17.5 | **22.5-27.1** |
+| Off (passthrough) | 60 | 16.6 | 19.4 |
+| Lookahead | 30-33 | 33.2 | 35.9 (its flow took 10.7 ms against a 4 ms budget, so it generated nothing) |
+
+**Why the judder is real:** during gameplay Apple's model costs ~15 ms (8.8 ms in menus - it *is* content dependent, contrary to the synthetic probe), and the generated frame's slot is 16.7 ms. ~1.5 ms of slack means the mid lands late whenever the model wobbles, and the mid-to-real interval shrinks.
+
+**Two fixes, both measured worse, both reverted:**
+1. **Pace off the card's repeat** (the repeat arrives exactly half a gap later, by hardware). Waiting for it instead of sleeping pushed the present *past* the slot by the present latency: p95 45 ms.
+2. **Skip the mid when it is late** (threshold 0.35 gap). p95 47 ms, shown down to ~54 - the mid was being dropped often.
+
+So the current best-effort pacing stands (16.9 / 23.5). Even 60 fps pacing would need the model at ~12 ms or less in gameplay; that is Apple's floor, not a scheduling bug. Left to try: `maximumDrawableCount` (currently 2) - passthrough alone shows ~3 ms of present-side jitter (16.6 / 19.4), so a third drawable may shave the base wobble.
+
 ## Panel width, and a widget that stuck out (2026-12-08)
 
 The Frame Gen card was 300 pt wide and one of its controls did not fit: a small rounded block of the panel's own background leaked past the card's right edge, at the height of the header. It was invisible in code review and obvious in a capture. Widening `PanelCard.width` to **340** gave the layout room and the block disappeared - measure the panel, do not assume the width is enough for the controls inside it.
