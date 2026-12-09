@@ -56,6 +56,9 @@ final class Renderer: NSObject {
     }
     private let motionLog = MotionLog()
     private var lastNewArrival: CFTimeInterval = 0   // capture thread only
+    /// The previous gap was too fast for a good generated frame. Known before this gap's frame is made,
+    /// so a turn doesn't pay for a frame that gets thrown away.
+    private var lastGapFast = false                   // render thread only
     private var lastShowEnd: CFTimeInterval = 0      // render thread only
     /// Where the time goes on each generated gap (Diagnostics/gen.csv). Rows are only collected on the
     /// render thread; the stats timer writes them out.
@@ -234,9 +237,12 @@ final class Renderer: NSObject {
                         measured.leave()
                     }
                 }
+                // A turn that was already too fast for a generated frame last gap is still too fast now:
+                // don't make one. The real frame goes up as soon as it arrives (~6 ms instead of ~37).
+                let skipMid = guardSetting != nil && lastGapFast
                 let midBegan = CACurrentMediaTime()
-                let mid = fg.interpolator.midpoint(previous: prev.buffer, previousTime: prev.arrivalTime,
-                                                   current: frame.buffer, currentTime: frame.arrivalTime)
+                let mid = skipMid ? nil : fg.interpolator.midpoint(previous: prev.buffer, previousTime: prev.arrivalTime,
+                                                                   current: frame.buffer, currentTime: frame.arrivalTime)
                 let midTime = CACurrentMediaTime()
                 r.mid = (midTime - midBegan) * 1000
                 r.midPool = fg.interpolator.lastPoolMs
@@ -244,6 +250,7 @@ final class Renderer: NSObject {
                 measured.wait()
                 r.est = (CACurrentMediaTime() - midTime) * 1000
                 let tooFast = guardSetting.flatMap { g in motion.map { $0.pixels > g.pixels || $0.error > g.cutError } } ?? false
+                lastGapFast = tooFast
                 if let motion { motionLog.record(motion, guarded: tooFast) }
 
                 if let mid, !tooFast {
@@ -258,11 +265,11 @@ final class Renderer: NSObject {
                     // Without frame gen, the player would still be looking at the previous real frame here.
                     recorder?.append(left: prev.buffer, right: mid, time: (prev.arrivalTime + frame.arrivalTime) / 2)
                 } else if tooFast {
-                    r.note = "guard"
+                    r.note = skipMid ? "instant" : "guard"
                     stats.recordGuarded()
                     recorder?.append(left: prev.buffer, right: prev.buffer, time: (prev.arrivalTime + frame.arrivalTime) / 2)
                 } else {
-                    r.note = "none"
+                    r.note = "none"   // the model returned nothing while the picture was steady
                 }
                 // No generated frame means nothing to space the real one against: show it now instead of
                 // holding it half a gap. On a fast turn that is the difference between ~40 ms and ~5 ms,
