@@ -241,7 +241,9 @@ final class Renderer: NSObject {
         var row: GenLog.Row?
         if let prev = lastReal {
             let gap = frame.arrivalTime - prev.arrivalTime
-            let worthFilling = gap > 0.010 && gap < 0.070 && (fg.target == .double || gap > 0.025)
+            // Neural needs ~16 ms to make a frame, so a 60 fps gap (16.7 ms) cannot be filled: it would only
+            // fall behind and add delay. Lookahead handles those, because nothing waits for the model.
+            let worthFilling = gap > 0.025 && gap < 0.070
             if worthFilling {
                 var r = GenLog.Row()
                 r.gap = gap * 1000
@@ -357,11 +359,15 @@ final class Renderer: NSObject {
         let sleptAt = CACurrentMediaTime()
         if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
         r.slp = (CACurrentMediaTime() - sleptAt) * 1000
-        let flow = field.wait(0.004)   // not ready in time: the real frame simply stays up
+        let flow = field.wait(0.004)
         r.mid = (CACurrentMediaTime() - flowBegan) * 1000
         if let flow {
+            // Predict as far ahead as this frame will actually be on screen: half a gap normally, a little
+            // more when the flow was slow (60 fps games), never past the next real frame.
+            let lead = (CACurrentMediaTime() - frame.arrivalTime) / gap
+            let phase = Float(min(max(lead, 0.05), 0.9))
             _ = draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime,
-                     generated: true, motion: flow, phase: 0.5)
+                     generated: true, motion: flow, phase: phase)
         }
         r.busy = (CACurrentMediaTime() - showBegan) * 1000
         genLog.record(withNote(&r, flow == nil ? "miss" : "warp"))

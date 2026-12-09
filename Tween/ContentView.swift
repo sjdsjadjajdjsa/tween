@@ -273,7 +273,7 @@ private struct FrameGenPanel: View {
                         Text("Shows the real frame the moment it arrives and predicts the picture after it. Lowest delay of the two; the prediction can smear where things enter the edge of the frame.")
                     } else if on {
                         Text(model.frameGenTarget == "double"
-                             ? "Doubles any game: 30 → 60, 60 → 120. Adds about one game frame of delay."
+                             ? "Doubles 30 fps games to 60. A 60 fps game needs Lookahead, which doesn't wait for the model. Adds about one game frame of delay."
                              : "Smooths 30 fps games to 60; 60 fps games are left as they are. Adds about one game frame of delay.")
                     } else {
                         Text("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.")
@@ -335,7 +335,7 @@ private struct SoundPanel: View {
                 }
             }
         }
-        .frame(width: 280)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -409,6 +409,10 @@ private struct PanelCard<Content: View>: View {
     let systemImage: String
     @ViewBuilder let content: Content
 
+    /// Panels have a fixed width: when the width came from the content, the card reflowed for a frame
+    /// as the pointer brought it in (it looked like it shrank before it settled).
+    static var width: CGFloat { 300 }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label(title, systemImage: systemImage)
@@ -416,6 +420,7 @@ private struct PanelCard<Content: View>: View {
             content
         }
         .padding(20)
+        .frame(width: Self.width, alignment: .leading)
         .tweenPanel(in: .rect(cornerRadius: 26))
     }
 }
