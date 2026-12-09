@@ -23,6 +23,24 @@
 </p>
 <p align="center"><sub>The launch animation · Frame generation in one panel · The honest delay meter, live</sub></p>
 
+## Different by construction
+
+[Veyra](https://github.com/Likely7/Veyra-NRVideo) and [PushFPS](https://github.com/DosukaSOL/PushFPS) did the hard part first: they proved console players want this, on Windows. Tween is not a port of either, not a fork of either, and not built the way they are — every line of it was written for this project.
+
+| | **Tween** | The Windows projects |
+|---|---|---|
+| Written for | macOS, in Swift, against Apple's own frameworks | Windows; a macOS build is a port |
+| Frame generation | Apple's low-latency interpolation model, shipped with the OS, running on the **Neural Engine** | A neural network the app carries itself (RIFE-style through ONNX Runtime and DirectML), or DLSS on Nvidia hardware |
+| Hardware it needs | any Apple Silicon Mac | an Nvidia RTX card for the DLSS path (PushFPS also has an AMD path of its own) |
+| Frames on the way to the screen | none copied: the card's NV12 becomes a Metal texture, and the generated frame is written back into GPU memory | not something this README can measure |
+| Delay | measured per stage and shown live: **~3.4 ms** off, **~35–39 ms** with Neural, **~5 ms** with Lookahead | not published |
+| A way to check the picture | **Record Compare** writes a split-screen clip — original on the left, generated on the right, same moment | not offered |
+| Faster in fast motion | the **motion guard** drops the generated frame in very fast turns instead of glitching | not offered |
+| Third-party code | none. No package manager, no vendored library: every import is an Apple framework | the model runtime, plus a vendor's upscaler |
+| Network access | none at all. Nothing downloaded, nothing uploaded, no accounts | — |
+
+None of that is a claim about someone else's code; it is what this repo is. The difference you can feel is the last row of the table above: Tween tells you what its delay is, in milliseconds, while you play — and then tries to make that number smaller.
+
 ## Why Tween
 
 Capture-card frame generation took off with Windows apps, and every project we could find is still a Windows app — at best with a port for macOS, motion tracking on the CPU, and numbers that don't say what they measure. Tween is the other way round: written for the Mac, for the whole path from the card to the screen.
