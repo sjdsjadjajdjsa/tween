@@ -189,8 +189,14 @@ private struct StatsPill: View {
                 Divider().frame(height: 16)
                 Stat(label: "Signal", value: "\(model.resolution) · \(Int(model.signalHz.rounded())) Hz")
                 Stat(label: "Game", value: "\(Int(model.gameFPS.rounded())) fps")
-                if model.generatedFPS > 0 {
-                    Stat(label: "Shown", value: "\(Int((model.gameFPS + model.generatedFPS).rounded())) fps")
+                if model.frameGenMethod != "off" {
+                    // Achieved against the target, so the pill answers "is it doing what I asked?" not just "is it on".
+                    let shown = Int((model.gameFPS + model.generatedFPS).rounded())
+                    let target = Int(model.frameGenTarget) ?? 60
+                    Stat(label: "Shown", value: target > 60 ? "\(shown) / \(target) fps" : "\(shown) fps")
+                        .help(target > 60
+                              ? "Frames on screen per second, against the \(target) you aimed for. The model fills whatever fits inside each gap, so this number is the truth about what you are getting."
+                              : "Frames on screen per second.")
                 }
                 Stat(label: "Mac delay", value: model.latencyMs > 0 ? String(format: "%.1f ms", model.latencyMs) : "—")
                     .help("From the frame reaching your Mac to it being on screen. The capture card's own delay can't be seen by software.")
@@ -247,7 +253,7 @@ private struct FrameGenPanel: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
-                LabeledRow("Smooth to") {
+                LabeledRow("Target") {
                     Picker("", selection: $model.frameGenTarget) {
                         Text("60").tag("60")
                         Text("90 beta").tag("90")
