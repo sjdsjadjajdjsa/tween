@@ -145,7 +145,12 @@ Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagn
 
 ## Sound: played by Tween, not the preview node (2026-12-08)
 
-CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` was the path: its buffering is invisible and unchangeable, and the audio code had not changed all day (only a format re-apply on record start). Replaced with `AudioOut.swift`: the card's audio arrives through the same `AVCaptureAudioDataOutput` the recorder uses (Float32, planar, 48 kHz, always in the session), is copied into an `AVAudioEngine` player node and played at the output device's buffer. Measured device buffers: **13.8 ms** in (card), **11.2 ms** out (TANCHJIM USB DAC). CJ: "seems fine now, way better".
+CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` was the path: its buffering is invisible and unchangeable, and the audio code had not changed all day (only a format re-apply on record start). Replaced with `AudioOut.swift`: the card's audio arrives through the same `AVCaptureAudioDataOutput` the recorder uses (Float32, planar, 48 kHz, always in the session). Measured device buffers: **13.8 ms** in (card), **11.2 ms** out (TANCHJIM USB DAC).
+
+**Two designs failed before the third worked - read this before touching audio again:**
+1. `AVAudioPlayerNode` + `scheduleBuffer`: the queue has no limit, so any hiccup left a permanent backlog and the sound drifted behind the picture again (CJ hit exactly that). `heap`/`vmmap` probes suspend the app and are enough to cause it - never run them on the live app.
+2. The ring design has to *bound* the backlog, not just buffer it: writing into an 80 ms ring still settled at 32 ms queued, because producer and consumer run at the same rate and a one-off burst never drains.
+3. **What works:** `AVAudioSourceNode` pulling from a fixed ring, oldest frames dropped when the ring is full or when the backlog passes 30 ms (trimming to ~15 ms). `live.log` carries `audio=on/<frames>/<queued ms>`, which reads 11-21 ms and cannot climb.
 
 - Planning buffers must be **planar**; an interleaved `AVAudioPCMBuffer` makes `connect`/`start` fail and the engine retried ~2,600 times a minute before that was caught.
 - macOS 27 renamed `play()` -> `playAudio()` and `connect(_:to:format:)` -> `connectNode(...)`; `AudioOut` uses `#available` branches so the macOS 26 target still builds without warnings.
