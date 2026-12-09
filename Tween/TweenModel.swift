@@ -213,6 +213,11 @@ final class TweenModel {
 
     func start() {
         guard let renderer else { return }
+        // Diagnostics only: a request file in Diagnostics/ dumps three raw frames for the offline probe.
+        if FileManager.default.fileExists(atPath: DiagnosticsFolder.url.appendingPathComponent("dump").path) {
+            try? FileManager.default.removeItem(at: DiagnosticsFolder.url.appendingPathComponent("dump"))
+            renderer.requestFrameDump(3)
+        }
         state = .starting
         message = "Looking for your capture card…"
         renderer.stats.reset()
@@ -254,13 +259,13 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ rec=%@ win=%@ audio=%@ note=%@ drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ rec=%@ win=%@ audio=%@ note=%@ model=%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", frameGenLabel, motionGuardLevel,
                           fullscreen ? "yes" : "no", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus,
-                          renderer?.lastNote ?? "-",
+                          renderer?.lastNote ?? "-", renderer?.modelMs ?? 0,
                           size.width, size.height, gen.isEmpty ? "" : " " + gen)
         appendLine(line)
     }

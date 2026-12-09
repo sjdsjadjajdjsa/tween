@@ -263,6 +263,13 @@ final class Renderer: NSObject {
     private var recentMidMs: [Double] = []
     /// What the last generated gap decided (diagnostics: "ok 2x", "none", "guard").
     private(set) var lastNote = ""
+    /// Median of the last model calls only - `mid` above also covers the pacing sleeps, which made the model
+    /// look twice as slow as it is in a bare probe on the same frames (6.9 ms).
+    var modelMs: Double {
+        guard !recentMidMs.isEmpty else { return 0 }
+        let sorted = recentMidMs.sorted()
+        return sorted[sorted.count / 2]
+    }
 
     // MARK: - Quality measurement (PSNR)
 
@@ -275,6 +282,14 @@ final class Renderer: NSObject {
     private var qualityCount = 0
     private var qualityDone: ((Double?) -> Void)?
     private var qualityBusy = false
+
+    /// Diagnostics: when a request file exists (Diagnostics/dump), the next few real frames are written to
+    /// Diagnostics/frames as raw NV12, so a standalone probe can time the model on the card's own pictures
+    /// instead of synthetic ones. Nothing happens unless that file is there.
+    private var dumpWanted = 0
+    private var dumpIndex = 0
+
+    func requestFrameDump(_ count: Int = 3) { dumpWanted = count; dumpIndex = 0 }
 
     var isMeasuringQuality: Bool { qualitySamplesWanted > 0 }
 
@@ -324,6 +339,28 @@ final class Renderer: NSObject {
                 }
             }
         }
+    }
+
+    /// Writes the luma and chroma planes of one frame, uncompressed, for an offline probe.
+    private func dump(_ buffer: CVPixelBuffer) {
+        defer { dumpIndex += 1; if dumpIndex >= dumpWanted { dumpWanted = 0 } }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard CVPixelBufferIsPlanar(buffer), CVPixelBufferGetPlaneCount(buffer) >= 2,
+              let y = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
+              let c = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { return }
+        let folder = DiagnosticsFolder.url.appendingPathComponent("frames")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let yw = CVPixelBufferGetWidthOfPlane(buffer, 0), yh = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let yr = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let cw = CVPixelBufferGetWidthOfPlane(buffer, 1), ch = CVPixelBufferGetHeightOfPlane(buffer, 1)
+        let cr = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+        var out = Data()
+        for row in 0..<yh { out.append(y.assumingMemoryBound(to: UInt8.self) + row * yr, count: yw) }
+        for row in 0..<ch { out.append(c.assumingMemoryBound(to: UInt8.self) + row * cr, count: cw * 2) }
+        try? out.write(to: folder.appendingPathComponent("frame\(dumpIndex).bin"))
+        let meta = "\(yw) \(yh) \(cw) \(ch) \(dumpIndex)\n"
+        try? meta.write(to: folder.appendingPathComponent("frame\(dumpIndex).txt"), atomically: true, encoding: .utf8)
     }
 
     /// Mean squared error over the luma plane: the standard way to score a rebuilt frame.
@@ -401,6 +438,7 @@ final class Renderer: NSObject {
         guard consumeVisibility() else { return }
         let showBegan = CACurrentMediaTime()
         let recorder = self.recorder
+        if frame.isNew && dumpWanted > 0 { dump(frame.buffer) }
         if frame.isNew && isMeasuringQuality { collectForQuality(frame.buffer) }
         // A measurement pauses generation so the frames it looks at are the card's own, undistributed.
         guard let fg = frameGen, frame.isNew, !isMeasuringQuality else {
@@ -487,7 +525,7 @@ final class Renderer: NSObject {
                 if !motionKnown { measured.wait(); motionKnown = true }
                 if tooFast || made > 0 { lastGapFast = tooFast }
                 let midTime = CACurrentMediaTime()
-                r.mid = (midTime - midBegan) * 1000
+                r.mid = (midTime - midBegan) * 1000   // whole gap step: model calls plus the sleeps between
                 r.midPool = interpolator.lastPoolMs
                 r.midProc = interpolator.lastProcessMs
                 r.est = (midTime - (midBegan + (r.mid / 1000))) * 1000
