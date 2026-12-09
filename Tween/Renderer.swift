@@ -21,7 +21,7 @@ final class Renderer: NSObject {
     private var textureCache: CVMetalTextureCache?
 
     private let mailboxLock = NSLock()
-    private typealias Frame = (buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval, isNew: Bool)
+    private typealias Frame = (buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval, isNew: Bool, grid: [UInt8]?)
     private var mailbox: Frame?
     private let wake = DispatchSemaphore(value: 0)
     private let duplicates = DuplicateDetector()
@@ -39,6 +39,22 @@ final class Renderer: NSObject {
     private let frameGenLock = NSLock()
     private var frameGenSetting: (interpolator: NeuralInterpolator, target: FrameGenTarget)?
     private var lastReal: Frame?   // render thread only
+
+    /// Motion guard: when the picture slid further than `pixels` between two real frames (a very fast
+    /// turn), or still differs by more than `cutError` once lined up (a camera cut, or a slide too fast
+    /// to track), the generated frame is thrown away, since thin details like hair can glitch in it.
+    /// The real frame still comes at its usual moment, so smoothness elsewhere and delay stay the same.
+    struct MotionGuard { var pixels: Double; var cutError: Double }
+    private var motionGuardSetting: MotionGuard?
+    func setMotionGuard(_ setting: MotionGuard?) {
+        frameGenLock.lock(); motionGuardSetting = setting; frameGenLock.unlock()
+        duplicates.wantsMotion = setting != nil
+    }
+    private var motionGuard: MotionGuard? {
+        frameGenLock.lock(); defer { frameGenLock.unlock() }
+        return motionGuardSetting
+    }
+    private let motionLog = MotionLog()
     private var lastNewArrival: CFTimeInterval = 0   // capture thread only
 
     /// Turns frame generation on (with a ready interpolator) or off (nil).
@@ -128,7 +144,7 @@ final class Renderer: NSObject {
         }
         mailboxLock.lock()
         let wasEmpty = mailbox == nil
-        mailbox = (buffer, captureTime, arrivalTime, isNew)
+        mailbox = (buffer, captureTime, arrivalTime, isNew, duplicates.lastMotionGrid)
         latest = buffer
         mailboxLock.unlock()
         if wasEmpty { wake.signal() }
@@ -196,14 +212,35 @@ final class Renderer: NSObject {
         if let prev = lastReal {
             let gap = frame.arrivalTime - prev.arrivalTime
             let worthFilling = gap > 0.010 && gap < 0.070 && (fg.target == .double || gap > 0.025)
-            if worthFilling,
-               let mid = fg.interpolator.midpoint(previous: prev.buffer, previousTime: prev.arrivalTime,
-                                                  current: frame.buffer, currentTime: frame.arrivalTime) {
-                let midShown = CACurrentMediaTime()
-                draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true)
-                // Without frame gen, the player would still be looking at the previous real frame here.
-                recorder?.append(left: prev.buffer, right: mid, time: (prev.arrivalTime + frame.arrivalTime) / 2)
-                let wait = midShown + gap / 2 - CACurrentMediaTime()
+            if worthFilling {
+                // Measure the camera's speed on the CPU while the Neural Engine makes the in-between frame.
+                let guardSetting = motionGuard
+                var motion: MotionEstimator.Motion?
+                let measured = DispatchGroup()
+                if guardSetting != nil, let before = prev.grid, let after = frame.grid {
+                    measured.enter()
+                    DispatchQueue.global(qos: .userInteractive).async {
+                        motion = MotionEstimator.estimate(previous: before, current: after)
+                        measured.leave()
+                    }
+                }
+                let mid = fg.interpolator.midpoint(previous: prev.buffer, previousTime: prev.arrivalTime,
+                                                   current: frame.buffer, currentTime: frame.arrivalTime)
+                measured.wait()
+                let midTime = CACurrentMediaTime()
+                let tooFast = guardSetting.flatMap { g in motion.map { $0.pixels > g.pixels || $0.error > g.cutError } } ?? false
+                if let motion { motionLog.record(motion, guarded: tooFast) }
+
+                if let mid, !tooFast {
+                    draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true)
+                    // Without frame gen, the player would still be looking at the previous real frame here.
+                    recorder?.append(left: prev.buffer, right: mid, time: (prev.arrivalTime + frame.arrivalTime) / 2)
+                } else if tooFast {
+                    stats.recordGuarded()
+                    recorder?.append(left: prev.buffer, right: prev.buffer, time: (prev.arrivalTime + frame.arrivalTime) / 2)
+                }
+                // The real frame comes half a gap after the in-between moment either way: even pacing, same delay.
+                let wait = midTime + gap / 2 - CACurrentMediaTime()
                 if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
             }
         }

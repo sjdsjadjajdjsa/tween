@@ -229,6 +229,17 @@ private struct FrameGenPanel: View {
                     .labelsHidden()
                     .disabled(!on)
                 }
+                LabeledRow("Motion guard") {
+                    Picker("", selection: $model.motionGuardLevel) {
+                        Text("Off").tag("off")
+                        Text("Gentle").tag("gentle")
+                        Text("Strong").tag("strong")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(!on)
+                    .help("In very fast camera turns, thin details like hair can glitch in the new frame. The guard skips it there. Gentle: only really fast spins. Strong: fast turns too. No extra delay either way.")
+                }
                 Group {
                     if !model.frameGenStatus.isEmpty {
                         Label(model.frameGenStatus, systemImage: model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")

@@ -28,6 +28,10 @@ final class DuplicateDetector {
         }
 
         let bytes = base.assumingMemoryBound(to: UInt8.self)
+        lastMotionGrid = wantsMotion
+            ? MotionEstimator.grid(base: bytes, bytesPerRow: bytesPerRow, width: width, height: height,
+                                   stride: stride, offset: offset)
+            : nil
         var sample = [UInt8]()
         sample.reserveCapacity(columns * rows)
         for gy in 0..<rows {
@@ -43,17 +47,26 @@ final class DuplicateDetector {
         var total = 0
         for i in 0..<sample.count { total += abs(Int(sample[i]) - Int(previous[i])) }
         let diff = Double(total) / Double(sample.count)
+        lastChange = diff
         recordForDiagnostics(diff)
         return diff > threshold
     }
 
     /// Mean brightness change (0–255 scale) above which a frame counts as new. A repeat from the card
     /// is near 0; `Diagnostics/dupdiff.txt` shows the real spread so this can be set from data.
+    /// Set while the motion guard is on: also make the motion picture of each frame (~0.1 ms).
+    var wantsMotion = false
+    /// The motion picture of the last frame checked, if `wantsMotion`.
+    private(set) var lastMotionGrid: [UInt8]?
+
+    /// How much the last frame checked differed from the one before (same scale as `threshold`).
+    private(set) var lastChange = 0.0
+
     var threshold = 0.05   // repeats from the card are exact copies (0.00 across 1800 frames)
 
     // MARK: - Diagnostics: how different consecutive frames are (Diagnostics/dupdiff.txt)
 
-    private static let bins: [Double] = [0, 0.02, 0.05, 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1, 1.5, 2, 3, 5, 10, 1e9]
+    private static let bins: [Double] = [0, 0.02, 0.05, 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1, 1.5, 2, 3, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 40, 60, 1e9]
     private var counts = [Int](repeating: 0, count: bins.count - 1)
     private var seen = 0
 

@@ -14,6 +14,7 @@ final class FrameStats {
     private var uniques: [CFTimeInterval] = []
     private var presents: [CFTimeInterval] = []
     private var generated: [CFTimeInterval] = []
+    private var guarded: [CFTimeInterval] = []
     private var latencies: [Double] = []
     private var stampGaps: [Double] = []
 
@@ -22,6 +23,7 @@ final class FrameStats {
         var gameFPS: Double
         var shownFPS: Double
         var generatedFPS: Double
+        var guardedFPS: Double
         var latencyMs: Double
         var stampMs: Double
     }
@@ -55,6 +57,13 @@ final class FrameStats {
         trim(&presents); trim(&generated)
     }
 
+    /// Motion guard skipped a generated frame.
+    func recordGuarded() {
+        let now = CACurrentMediaTime()
+        lock.lock(); defer { lock.unlock() }
+        guarded.append(now); trim(&guarded)
+    }
+
     func snapshot() -> Snapshot {
         let now = CACurrentMediaTime()
         lock.lock(); defer { lock.unlock() }
@@ -64,12 +73,12 @@ final class FrameStats {
             return recent.isEmpty ? 0 : recent.reduce(0, +) / Double(recent.count) * 1000
         }
         return Snapshot(signalFPS: perSecond(captures), gameFPS: perSecond(uniques),
-                        shownFPS: perSecond(presents), generatedFPS: perSecond(generated), latencyMs: avgMs(latencies),
+                        shownFPS: perSecond(presents), generatedFPS: perSecond(generated), guardedFPS: perSecond(guarded), latencyMs: avgMs(latencies),
                         stampMs: avgMs(stampGaps))
     }
 
     func reset() {
-        lock.lock(); captures.removeAll(); uniques.removeAll(); presents.removeAll(); generated.removeAll(); latencies.removeAll(); stampGaps.removeAll(); lock.unlock()
+        lock.lock(); captures.removeAll(); uniques.removeAll(); presents.removeAll(); generated.removeAll(); guarded.removeAll(); latencies.removeAll(); stampGaps.removeAll(); lock.unlock()
     }
 
     private func trim(_ list: inout [CFTimeInterval]) {

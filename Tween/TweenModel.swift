@@ -42,6 +42,13 @@ final class TweenModel {
     var frameGenTarget = "sixty" {
         didSet { Self.defaults.set(frameGenTarget, forKey: Keys.frameGenTarget); applyFrameGen() }
     }
+    /// Motion guard strength: "off", "gentle" (default: only really fast spins) or "strong" (fast turns too).
+    /// Skips the generated frame when the camera moves too fast for it, where thin details like hair glitch.
+    /// Adds no delay at any strength.
+    var motionGuardLevel = "gentle" {
+        didSet { Self.defaults.set(motionGuardLevel, forKey: Keys.motionGuard); applyMotionGuard() }
+    }
+
     /// "" when frame gen is running or off; otherwise what it's doing ("Warming up…") or why it can't run.
     var frameGenStatus = ""
     var generatedFPS: Double = 0
@@ -58,6 +65,7 @@ final class TweenModel {
     private enum Keys {
         static let instant = "instant", volume = "volume", muted = "muted"
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
+        static let motionGuard = "motionGuardLevel"
     }
 
     /// A short note that fades out, e.g. after saving a screenshot.
@@ -88,6 +96,8 @@ final class TweenModel {
         muted = d.bool(forKey: Keys.muted)
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "off"
         frameGenTarget = d.string(forKey: Keys.frameGenTarget) ?? "sixty"
+        motionGuardLevel = d.string(forKey: Keys.motionGuard) ?? "gentle"
+        applyMotionGuard()
         renderer?.instant = instant  // didSet doesn't run inside init
         renderer?.onFirstPresent = { [weak self] in
             DispatchQueue.main.async {
@@ -99,6 +109,17 @@ final class TweenModel {
             }
         }
         applyFrameGen()  // didSet doesn't run inside init
+    }
+
+    /// Limits per strength: how far the picture may slide between two real frames (1080p pixels), and
+    /// how different it may still be once lined up (a cut, or a slide too fast to track). First guesses,
+    /// to be tuned from Diagnostics/motion.txt.
+    private func applyMotionGuard() {
+        switch motionGuardLevel {
+        case "strong": renderer?.setMotionGuard(.init(pixels: 120, cutError: 20))
+        case "gentle": renderer?.setMotionGuard(.init(pixels: 216, cutError: 30))
+        default: renderer?.setMotionGuard(nil)
+        }
     }
 
     /// Starts, retargets or stops frame generation to match the settings.
@@ -188,9 +209,9 @@ final class TweenModel {
     /// One line every 2 seconds in ~/Projects/Tween/Diagnostics/live.log, so a run can be read back afterwards.
     private func appendLog(_ s: FrameStats.Snapshot) {
         let fullscreen = NSApp.keyWindow?.styleMask.contains(.fullScreen) ?? false
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ fullscreen=%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ fullscreen=%@\n",
                           Date().formatted(date: .omitted, time: .standard),
-                          s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.latencyMs, s.stampMs,
+                          s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", frameGenMethod == "neural" ? frameGenTarget : "off", fullscreen ? "yes" : "no")
         appendLine(line)
     }
