@@ -195,7 +195,8 @@ So 90 works, reaches about 75 fps on a calm scene, and costs ~4 ms of delay beca
 Two traps found on the way, both worth remembering:
 - `floor(target / gameFPS)` flips between 2 and 3 slots when the game measures 29.8 instead of 30; **round()**, clamped to 1...4.
 - The "can this call finish before its slot" pre-check rejected almost every gap, because the render thread starts each gap 6-9 ms late (it was drawing the previous real frame). Ask only whether the slot has **already passed**.
-- The model itself measures 6.8-6.9 ms in a bare probe for any content (smooth, noisy, uncorrelated), but 8-17 ms inside the app, and the cost tracks scene complexity, not detail. In-app median is 14 ms.
+- **The model is not the bottleneck, and an earlier note here was wrong.** A bare probe on **the card's own dumped frames** (`Diagnostics/frames`, written when a `Diagnostics/dump` file exists) gives **6.9 ms** per call, exactly like synthetic content: 6.8 ms smooth, 6.8 ms noise, 6.9 ms uncorrelated. Inside the app it is **8.8-9.2 ms** for one call, ~10 ms per call when two run back to back. The old "median 14 ms" was a **measurement bug**: after the multi-frame rewrite the logged `mid` included the pacing sleeps. `live.log` now carries `model=` (the calls alone); `mid=` is the whole gap step.
+- What limits 90 and 120 is the **draw path**, not the model: three interpolations plus the real frame is four draws inside 33 ms, which leaves nothing for the present. 90 measures 74 shown at 41 ms; 60 is 37 ms.
 
 ## Sharpening (shipped 2026-12-08)
 

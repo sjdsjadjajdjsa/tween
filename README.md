@@ -104,7 +104,7 @@ What's being considered, and how honest each one can be about what it will show:
 
 | | |
 |---|---|
-| **More than 90 fps** — needs the model's cost inside the app (8–17 ms) brought near the 6.9 ms a bare probe measures | The highest-value engineering task left |
+| **More than 90 fps** — three draws plus the real frame don't fit a 33 ms gap; the fix is a cheaper draw path, not a faster model | Next, and honest about the reason |
 | **ML upscale** — probed on this Mac: Apple's `VTLowLatencySuperResolutionScaler` accepts sources up to **1280×1280** and scaled 1280×720 to 1920×1080 in **1.4 ms**; it refuses 1920×1080 outright | Not the route for a 1080p capture, as measured. Bigger output would need MetalFX's spatial scaler — and on a 1080p display neither is visible |
 | **Lookahead on Apple's optical flow** — `VTOpticalFlowConfiguration` instead of Vision | Worth trying: Apple's flow may smear less on thin detail than the Vision request does |
 | **A second interpolator to compare** — MetalFX's frame interpolator, against VideoToolbox's | Exploring. Only ships if it wins on the same content |
@@ -143,7 +143,7 @@ Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~
 
 <img src=".github/assets/delay.svg" alt="Mac delay by method: Off 3.4 ms, Lookahead 5 ms, Neural 35.7 ms, made of a 14 ms model, 16.7 ms holding a frame and 5 ms to the screen" width="100%">
 
-**A target above 60** needs more than one generated frame per gap: two at 90, three at 120. The model takes 8–17 ms per frame, so two fit a 33 ms gap on a calm scene (measured: 75 fps reached, 41 ms instead of 37) and three never do. That is why 90 is labelled beta and 120 is not offered at all.
+**A target above 60** needs more than one generated frame per gap: two at 90, three at 120. The model itself takes **~9 ms** per frame (6.9 ms in isolation, on the card's own pictures), so the model is not the limit — the draws are. Two frames plus the real one fit a 33 ms gap with a little slack (measured **74 fps at 41 ms** instead of 60 at 37); three do not. That is why 90 is labelled beta and 120 is not offered at all.
 
 ## Frame generation
 
