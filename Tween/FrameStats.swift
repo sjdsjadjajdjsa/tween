@@ -36,6 +36,10 @@ final class FrameStats {
         var guardedFPS: Double
         var latencyMs: Double
         var stampMs: Double
+        /// Spacing between frames actually presented: the median and the 95th percentile, in ms.
+        /// A steady 16.7 for 60 on screen; judder shows up here as a p95 far above the median.
+        var cadenceMs: Double
+        var cadenceP95Ms: Double
     }
 
     func recordCapture(isNew: Bool) {
@@ -88,12 +92,24 @@ final class FrameStats {
             let recent = list.suffix(60)
             return recent.isEmpty ? 0 : recent.reduce(0, +) / Double(recent.count) * 1000
         }
+        /// Intervals between consecutive presents. Averaged figures hide judder; this is the number that
+        /// shows it: an even cadence keeps the median at the display's frame time and p95 close to it.
+        func cadence(_ list: [CFTimeInterval]) -> (Double, Double) {
+            let recent = Array(list.suffix(100))
+            guard recent.count > 4 else { return (0, 0) }
+            var gaps: [Double] = []
+            gaps.reserveCapacity(recent.count - 1)
+            for index in 1..<recent.count { gaps.append((recent[index] - recent[index - 1]) * 1000) }
+            gaps.sort()
+            return (gaps[gaps.count / 2], gaps[min(gaps.count - 1, Int(Double(gaps.count) * 0.95))])
+        }
         let game = perSecond(uniques), shown = perSecond(presents), latency = avgMs(latencies)
+        let (cadenceMid, cadenceTail) = cadence(presents)
         samples.append(Sample(time: now, latencyMs: latency, gameFPS: game, shownFPS: shown))
         if samples.count > 600 { samples.removeFirst(samples.count - 600) }   // 4 readings a second
         return Snapshot(signalFPS: perSecond(captures), gameFPS: game,
                         shownFPS: shown, generatedFPS: perSecond(generated), guardedFPS: perSecond(guarded), latencyMs: latency,
-                        stampMs: avgMs(stampGaps))
+                        stampMs: avgMs(stampGaps), cadenceMs: cadenceMid, cadenceP95Ms: cadenceTail)
     }
 
     func reset() {
