@@ -50,7 +50,6 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 | **Lookahead** (experimental): real frame the moment it arrives, the gap predicted — **~5 ms** instead of ~39 | 🧪 |
 | Neural delay measured and trimmed (full screen 63 → 39 ms) | ✅ |
 | **Flow**: fast GPU frame generation | 🧪 planned |
-| **Lookahead**: experimental frame extrapolation for lower delay | 🧪 planned |
 
 Every experimental feature is tested against *off* and only ships if it looks or feels better.
 
@@ -70,10 +69,10 @@ Nothing is uploaded, nothing phones home: the picture stays in the GPU's shared 
 
 ### Roadmap
 
-1. **Lookahead** — built as an experimental Method (real frame at once, gap predicted, ~5 ms). Next: judge the prediction on real play and tune it.
+1. **60 fps games** — Neural can't fill an 8 ms gap, and Lookahead can but with the prediction trade-off. Decide with real play whether that's worth shipping.
 2. **Flow** — GPU motion estimation, for thin details like hair in fast turns.
-3. **Audio** in Record Compare.
-4. **120 FPS** output, once generating a frame is cheap enough to fit twice in a 30 FPS gap.
+3. **120 fps** — two generated frames inside one 30 fps gap, once the motion path is cheap enough.
+4. **Polish** — first-run setup, packaging, a short landing page.
 
 ### How it works
 
@@ -101,9 +100,9 @@ Frame generation has to wait for the next real frame before it can make the one 
 | Frame to the screen | ~4 |
 | **Total, frame reaches the Mac → on screen** | **~39** |
 
-Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~5 ms** (median 4.6, p90 6.6 in a test ride): the real frame is never held back, and the predicted frame only fills the moment between real ones. The ~39 ms is the floor for interpolation: the model has to wait for the next frame, and the real frame has to wait for the model. Neural is off by default, and the stats always show the real cost. **Lookahead** (extrapolation, planned) is the only way lower.
+Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~5 ms** (median 4.6, p90 6.6 in a test ride): the real frame is never held back, and the predicted frame only fills the moment between real ones. The ~39 ms is the floor for interpolation: the model has to wait for the next frame, and the real frame has to wait for the model. **Lookahead** is the only way lower, because it predicts instead of interpolating — which is also why it smears the HUD and fast-moving characters. The stats always show the real cost of whatever is on.
 
-**Double** on a 60 FPS game would need a generated frame inside an 8 ms half-gap, and the model takes ~16 ms, so it is experimental rather than promised: try it, watch *Shown*, and expect it to fall short on 60 FPS games.
+**Double** on a 60 FPS game would need a generated frame inside an 8 ms half-gap; the model takes ~16 ms, so Neural doesn't attempt it. Lookahead can fill those gaps, with the same prediction caveats.
 
 ## Requirements
 
