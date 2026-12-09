@@ -6,7 +6,8 @@ The short version:
 
 - **Owner:** CJ (Colin Jaxon). Wants short, plain answers; polish matters; check things (screen, files, logs) before telling CJ to do something. No spoilers for games past where CJ says he is.
 - **App:** native macOS (Swift 5 mode, SwiftUI with Liquid Glass, Metal, AVFoundation, VideoToolbox), no third-party packages. Capture-card viewer with Neural frame generation for an Xbox Series S.
-- **Build:** `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Tween.xcodeproj -scheme Tween -configuration Release -allowProvisioningUpdates build`, then quit Tween (`osascript -e 'tell application id "io.github.sjdsjadjajdjsa.tween" to quit'`) and open `~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app`.
+- **Build and run:** `scripts/build-run.sh` (or `--no-run` to only build). It sets `DEVELOPER_DIR`, builds Release, refreshes `/Applications/Tween.app` with `ditto`, quits the running copy and opens the installed one. Never launch the binary directly: macOS re-asks for camera/microphone when it isn't started through `open`.
+- **Restarting:** only restart Tween when CJ says so; he is usually playing through it.
 - **Check results** in `Diagnostics/live.log` (and `dupdiff.txt`, `motion.txt`). Test with CJ actually playing: give a short timed script and which settings to flip; settings appear in `live.log`.
 - **Never** add extra delay or heavy CPU/RAM use. Never make numbers look better than they are. No code from Veyra or PushFPS (GPL); Tween is FSL-1.1-ALv2.
 - **Commit** in small named steps, push to `main` when a step works, keep README and CLAUDE.md up to date.

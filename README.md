@@ -133,6 +133,8 @@ Move the pointer to an edge of the window:
 
 In the middle of the picture everything hides, including the pointer. Settings and panel choices are remembered between launches.
 
+Keyboard: **⌃⌘F** fullscreen, **⌘,** settings. Every panel choice, including the frame generation mode, comes back the way you left it.
+
 ### Frame generation
 
 | Control | What it does |
