@@ -143,6 +143,16 @@ Thin details (Arthur's hair) glitch in generated frames during fast spins, worst
 
 Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagnostics/usage.log`, sampled with `ps`). No Neural-off baseline yet. CJ wants Tween to cost the Mac next to nothing: find what the 39% is (render-thread sleep/semaphores, per-frame grids, SwiftUI stats timer).
 
+## What the Windows apps actually do (verified 2026-12-08 from their own READMEs)
+
+Read these before writing anything comparative, and never claim a fact about them that isn't in this list:
+
+- **Veyra** (Likely7/Veyra-NRVideo, GPL-3.0, 7k stars): Windows 11 x64 + DirectX 12, C++. Super resolution, denoising, HDR, frame generation, capture, streaming. **NVIDIA and AMD unified under DirectML** plus HLSL VFG; DLSS/XeSS/FSR options; vendor model variants (SF, NVIDIA original for RTX 50, AMD NR experimental). Most of their own tests used an RTX 5070. **No macOS build.**
+- **PushFPS** (DosukaSOL/PushFPS) is built on Veyra. GPU: "any capture card, NVIDIA, AMD or Intel" — RTX 30/40/50 get NVIDIA's methods, every DX12 card gets **PushFlow** (RIFE on DirectML, 2x-4x) and FSR. Also: a frame quality test with **PSNR**, "Optimise for my PC", HUD Lock, Crosshair Hold, hitch fill, video playback mode, streaming sources. **ANR frame generation is by Apex Compute** (that is the "ANR" CJ had seen). Ships a **Linux and macOS preview port** (separate, smaller app, Metal on macOS).
+- **Lossless Scaling** (Steam, $6.99) adds frame generation to any window, so it covers a capture preview too.
+
+So: do **not** claim Tween is the only macOS option, and do **not** claim they need an RTX card. The honest pitch is the one the README now makes: written as a Mac app rather than ported, Apple's model on the Neural Engine, zero-copy, delay published per stage — and an explicit list of what they have that Tween does not yet.
+
 ## Record Compare showed half a frame per side (fixed 2026-12-08)
 
 Found while cutting a README image: `compare_fragment` sampled its source with the output's own `uv`, so the left half of every clip was the **left 50% of the original frame** and the right half the **right 50% of the generated one** - the two sides were never the same picture. Fixed by mapping each half's uv onto the whole frame (`fract(uv.x * 2)`), verified offline by rendering the real shader with a ramp on both inputs (before: 0->127 and 127->255; after: both 0->170). **Every clip recorded before commit 8553045 is wrong**; CJ deleted them.
