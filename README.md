@@ -34,7 +34,7 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 | Settings: intro, theme (Auto / Light / Dark), Liquid Glass or Solid panels | ✅ |
 | Live stats: signal, real game FPS, shown FPS, Mac delay | ✅ |
 | Screenshots to Pictures/Tween | ✅ |
-| **Motion guard** (Off / Gentle / Strong): skips the generated frame in very fast camera turns, no added delay | ✅ |
+| **Motion guard** (Off / Gentle / Strong): skips the generated frame in camera turns and shows the real frame at once (~5 ms instead of ~40) | ✅ |
 | **Diagnostics**: live delay graph and a breakdown of where each generated frame's time goes | ✅ |
 | Neural delay measured and trimmed (full screen 63 → 39 ms) | ✅ |
 | **Flow**: fast GPU frame generation | 🧪 planned |
@@ -124,7 +124,7 @@ In the middle of the picture everything hides, including the pointer. Settings a
 |---|---|
 | **Method: Off / Neural** | Neural adds a generated frame between every two real ones, using Apple's interpolation model. Off by default. |
 | **Smooth to: 60 fps / Double** | *60 fps* smooths 30 FPS games to 60 and leaves 60 FPS games alone. *Double* doubles anything: 30 → 60, 60 → 120. |
-| **Motion guard: Off / Gentle / Strong** | In very fast camera turns, thin details like hair can glitch in a generated frame. The guard measures camera speed and skips the generated frame there. *Gentle* catches only really fast spins, *Strong* fast turns too. No extra delay. |
+| **Motion guard: Off / Gentle / Strong** | In camera turns, thin details like hair can glitch in a generated frame. The guard measures camera speed and, where it fires, drops the generated frame and shows the real one immediately — the most responsive the picture gets, at the game's own frame rate. *Gentle* fires on really fast spins, *Strong* on ordinary turns. It can't add delay. |
 | **Instant** | Shows each frame the moment it's ready instead of waiting for the screen's refresh. Lowest delay; a thin tear line can appear in fast motion. |
 
 ### Record Compare

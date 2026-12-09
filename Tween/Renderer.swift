@@ -264,16 +264,21 @@ final class Renderer: NSObject {
                 } else {
                     r.note = "none"
                 }
-                // Even pacing: the real frame comes half a gap after the in-between moment, so the picture moves
-                // at one steady speed. If the render thread is already running behind (some frames waited),
-                // give up to 4 ms of that spacing back so the queue drains instead of staying on every frame.
-                let backlog = max(showBegan - frame.arrivalTime, 0)
-                let hold = max(gap / 2 - min(backlog, 0.004), gap / 4)
-                let wait = midTime + hold - CACurrentMediaTime()
-                r.sleepAsked = wait * 1000
-                let sleptAt = CACurrentMediaTime()
-                if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
-                r.slp = (CACurrentMediaTime() - sleptAt) * 1000
+                // No generated frame means nothing to space the real one against: show it now instead of
+                // holding it half a gap. On a fast turn that is the difference between ~40 ms and ~5 ms,
+                // which is exactly where the delay is felt.
+                if mid != nil && !tooFast {
+                    // Even pacing: the real frame comes half a gap after the in-between moment, so the picture
+                    // moves at one steady speed. If the render thread is already running behind (some frames
+                    // waited), give up to 4 ms of that spacing back so the queue drains.
+                    let backlog = max(showBegan - frame.arrivalTime, 0)
+                    let hold = max(gap / 2 - min(backlog, 0.004), gap / 4)
+                    let wait = midTime + hold - CACurrentMediaTime()
+                    r.sleepAsked = wait * 1000
+                    let sleptAt = CACurrentMediaTime()
+                    if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
+                    r.slp = (CACurrentMediaTime() - sleptAt) * 1000
+                }
                 row = r
             }
         }

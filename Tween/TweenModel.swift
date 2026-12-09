@@ -120,7 +120,7 @@ final class TweenModel {
     /// to be tuned from Diagnostics/motion.txt.
     private func applyMotionGuard() {
         switch motionGuardLevel {
-        case "strong": renderer?.setMotionGuard(.init(pixels: 90, cutError: 12))
+        case "strong": renderer?.setMotionGuard(.init(pixels: 40, cutError: 12))
         case "gentle": renderer?.setMotionGuard(.init(pixels: 140, cutError: 15))
         default: renderer?.setMotionGuard(nil)
         }

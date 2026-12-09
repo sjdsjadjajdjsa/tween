@@ -107,9 +107,17 @@ Tween with Neural on was 34–38 ms windowed and **63 ms fullscreen**. A per-gap
 
 **Honest floor:** 16 model + 16.7 hold + 4.5 present ≈ **37 ms** fullscreen, measured 39. The 23 ms in the old notes counted the model as 6.5 ms and forgot present latency. Going lower needs **Lookahead** (extrapolation): interpolation always has to wait for the next real frame.
 
+## Lookahead research (parked 2026-12-08)
+
+Goal: show the real frame the instant it arrives and fill the rest of the gap with a *predicted* frame instead of a delayed in-between one — the only route below the ~37 ms interpolation floor.
+
+Measured: `VTOpticalFlowConfiguration` (macOS 26) is supported, **5.6 ms** per call at 1080p on synthetic NV12, and returns a **240×135 half-float pair** field (`2C0h`, non-planar, IOSurface-backed, 960 bytes per row). What is *not* documented and did not come out of probes: the units (cells vs full-res pixels) and which way the vectors point — a known 7 px pan gave x≈0.5–1.1, y≈−2, and the forward and backward buffers came back identical. Guessing a warp from that would push pixels the wrong way, so the shader was not written. Next step when picked up: print a dense grid of vectors for a smooth, non-repeating pan at several shifts, fit scale and sign from that, write `tween_fragment_warp`, then add a Method option.
+
 ## Motion guard (2026-12-08)
 
 Thin details (Arthur's hair) glitch in generated frames during fast spins, worst at a standstill (CJ saw the same on Veyra with a 4060: inherent to interpolation). First try used mean brightness change: **never fired** (spins over grass barely change brightness). Now `MotionEstimator.swift`: 80×45 grid (each cell = avg of 4×4 points, from the capture buffer on the capture thread, only while the guard is on), exhaustive shift search ±14×±7 cells (24 px/cell), ~0.45 ms, accurate to one cell in offline tests (4 points/cell was fooled by fine texture). Runs on a global queue **while** Neural makes the mid frame, so **no added delay**; if slide > limit or leftover error > cut limit, the mid is dropped and the real frame keeps its slot. **Tuned from a 4-min RDR2 session (6,900 gaps):** slides were 0–24 px for 81%, and spins topped out at ~144–192 px per game frame (only 2 above 240); leftover error mostly <12. The first limits (216/120 px) almost never fired, so now **Gentle = 140 px or error >15 (~1.3% of gaps), Strong = 90 px or error >12 (~3%)**. CJ: still a bit glitchy, doesn't want to spend much more on it; the rest is inherent (Flow later). Setting `motionGuardLevel` off/gentle(default)/strong, segmented picker in the Frame Gen panel. `live.log` `guard=` = frames skipped per second.
+
+**A skipped frame means an instant real frame (2026-12-08):** when the guard drops the generated frame (or the model returns nothing), the real frame is drawn at once instead of waiting out the half-gap hold. On a turn that is ~5 ms instead of ~40 ms — the place where delay is felt. Trade: during those frames the picture runs at the game's own rate (no inserted frame), which is the right call exactly when interpolation looks worst. **Strong's slide limit dropped 90 → 40 px** (gentle stays 140/15) so a turn reaches that path instead of only extreme spins: it doubles as the "responsive" setting until a true extrapolation mode exists.
 
 ## Resource use (2026-12-08, Neural + Gentle guard, RDR2)
 
