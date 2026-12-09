@@ -24,6 +24,7 @@ struct DiagnosticsPanel: View {
                 figure("Game", "\(Int(model.gameFPS.rounded())) fps")
                 figure("Shown", model.generatedFPS > 0 ? "\(Int((model.gameFPS + model.generatedFPS).rounded())) fps" : "—")
                 figure("Signal", "\(Int(model.signalHz.rounded())) Hz")
+                figure("Quality", model.qualityDb.map { String(format: "%.1f dB", $0) } ?? "-")
             }
 
             Text(modeLine)

@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct TweenApp: App {
     @AppStorage(SettingKey.appearance) private var appearance = Appearance.auto.rawValue
+    @State private var model = TweenModel()
 
     init() { SettingKey.registerDefaults() }
 
@@ -10,7 +11,7 @@ struct TweenApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView(model: model)
                 .preferredColorScheme(scheme)
         }
         .windowStyle(.hiddenTitleBar)
@@ -19,6 +20,17 @@ struct TweenApp: App {
         Settings {
             SettingsView()
                 .preferredColorScheme(scheme)
+        }
+        .commands {
+            CommandMenu("Play") {
+                Button("Screenshot") { model.takeScreenshot() }
+                    .keyboardShortcut("s", modifiers: [.control, .command])
+                Divider()
+                Button("Next frame generation method") { model.cycleMethod() }
+                    .keyboardShortcut("m", modifiers: [.control, .command])
+                Button("Next motion guard level") { model.cycleGuard() }
+                    .keyboardShortcut("g", modifiers: [.control, .command])
+            }
         }
     }
 }

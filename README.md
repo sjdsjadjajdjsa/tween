@@ -73,6 +73,9 @@ None of this is a claim about someone else's internals; it is what their READMEs
 | Live stats: signal, real game FPS, shown FPS, Mac delay | ✅ |
 | **Sharpen** (0-100 %): edge definition from four taps in the display shader, no extra frame, no delay | ✅ |
 | Screenshots to Pictures/Tween | ✅ |
+| **Hotkeys** - `⌃⌘S` screenshot, `⌃⌘M` method, `⌃⌘G` guard, also in the **Play** menu | [OK] |
+| **Sound** names the device it plays through, so a wrong output is never a mystery | [OK] |
+| **Frame quality** (PSNR) measured on your own picture, shown beside the delay | [OK] |
 | **Motion guard** (Off / Gentle / Strong): skips the generated frame in camera turns and shows the real frame at once (~5 ms instead of ~40) | ✅ |
 | **Diagnostics**: live delay graph and a breakdown of where each generated frame's time goes | ✅ |
 | **Lookahead** (experimental): real frame the moment it arrives, the gap predicted — **~5 ms** instead of ~37 | 🧪 |
@@ -239,7 +242,19 @@ With Neural on, **Record Compare** in the bottom bar records a split-screen vide
 
 The sound is only tapped while a recording runs: when it stops, the capture session drops that output again, so nothing pays for it the rest of the time.
 
-### Diagnostics panel
+### Shortcuts
+
+| Key | Does |
+|---|---|
+| `⌃⌘S` | Screenshot to `Pictures/Tween` |
+| `⌃⌘M` | Next frame generation method (Off -> Neural -> Lookahead) |
+| `⌃⌘G` | Next motion guard level (Off -> Gentle -> Strong) |
+| `⌃⌘F` | Fullscreen |
+| `⌘,` | Settings |
+
+They also live in the **Play** menu, so they are discoverable rather than secret, and each one shows a toast so a shortcut never changes something invisibly.
+
+## Diagnostics panel
 
 The chart button in the bottom bar opens a live view: the last two minutes of Mac delay, the average, and (with Neural on) where the last two seconds went — the model, the queue, the pacing hold, the drawable and the commit to screen. It is read-only, so opening it can't change the delay.
 
@@ -257,7 +272,7 @@ Tween writes plain-text logs so a play session can be read back afterwards: to `
 
 | File | What's in it |
 |---|---|
-| `live.log` | One line every 2 s: signal, game, shown and generated FPS, guard skips, Mac delay, which settings were on, and with Neural the per-gap breakdown |
+| `live.log` | One line every 2 s: signal, game, shown and generated FPS, model time per generated frame, guard skips, Mac delay, the audio output device, which settings were on, and with Neural the per-gap breakdown |
 | `gen.csv` | The same breakdown for every generated frame, last two minutes |
 | `formats.txt` | Every format the capture card offers and the one Tween picked |
 | `dupdiff.txt` | How different consecutive frames are (how repeats are told from new frames) |

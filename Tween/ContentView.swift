@@ -4,7 +4,7 @@ import AppKit
 /// The picture fills the window. Panels hide until the pointer comes near an edge:
 /// top = live stats, left = frame generation, right = sound, bottom = quick controls.
 struct ContentView: View {
-    @State private var model = TweenModel()
+    @Bindable var model: TweenModel
     @State private var openEdge: Edge?
     @State private var idleTask: Task<Void, Never>?
     @State private var introDone = !UserDefaults.standard.bool(forKey: SettingKey.introEnabled)
@@ -359,6 +359,11 @@ private struct SoundPanel: View {
                     Text("From \(model.deviceName)")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    if !model.outputDevice.isEmpty {
+                        Text("Playing through \(model.outputDevice)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 } else {
                     Text("No sound is coming from the capture card. Check the microphone permission for Tween in System Settings → Privacy & Security.")
                         .font(.footnote)

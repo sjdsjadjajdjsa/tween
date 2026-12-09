@@ -94,6 +94,18 @@ struct SettingsView: View {
             }
 
             Section {
+                Button("Reset to defaults") {
+                    introEnabled = true
+                    introSounds = true
+                    appearance = Appearance.auto.rawValue
+                    panelStyle = PanelStyle.glass.rawValue
+                }
+            } footer: {
+                Text("Resets the four settings on this page. Frame generation, the motion guard and sound are untouched.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 LabeledContent("Version") { Text(Self.version).monospacedDigit() }
             } footer: {
                 Text("Tween \(Self.version). Everything here is looks only: the picture path never reads these settings.")

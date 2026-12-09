@@ -179,6 +179,14 @@ CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` 
 
 The multi-frame rewrite moved the camera-motion estimate *inside* the generation loop. `lastGapFast` (a fast turn skips a generated frame) is set from that estimate, so once it latched true the loop was skipped, the estimate never ran again, and **frame generation stayed off for the rest of the session** - seen in the log as `gen=0` for 29 of 40 samples after a fast turn. Fixed by measuring every gap, before deciding, and assigning `lastGapFast = tooFast` unconditionally each gap. The estimator is 0.45 ms on the render thread now instead of running in parallel with the model; that is the price of the invariant.
 
+## UI additions (2026-12-08, after the target work)
+
+- **Sound panel** names the Mac output device (`AudioRoute.swift`, CoreAudio default-output name, refreshed every second, also logged as `out=` in live.log). Tonight's audio confusion was the sound going to the TUNDA/TANCHJIM USB DAC - now the panel says so.
+- **Hotkeys** in the **Play** menu: `⌃⌘M` method cycle, `⌃⌘G` guard cycle, `⌃⌘S` screenshot. Verified end to end by sending the keystrokes and watching `framegen=`/`mguard=` change in live.log. The model moved to `TweenApp` so the menu can reach it (`ContentView` takes `@Bindable var model`).
+- **Frame quality figure** in the diagnostics card next to Mac delay, from the last PSNR measurement.
+- **Settings**: "Reset to defaults" for the four look settings, and the version row that was already there.
+- The pill shows `Shown` as `achieved / target` when the target is above 60. The Frame Gen row is labelled **Target** (it said "Smooth to" while offering 60 / 90 beta).
+
 ## Quality check (PSNR) and card recovery (2026-12-08)
 
 - **PSNR quality check**: a button in the diagnostics card (Neural only). While it runs, frame generation pauses, three consecutive real frames are collected, the model is asked for the middle one from the outer two, and the result is scored against the frame it never saw (mean squared error over luma -> dB). 8 samples, ~1 s. It changes no setting and stops by itself. CJ has not pressed it yet: the number is unverified until he does.

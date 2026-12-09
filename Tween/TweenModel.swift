@@ -84,6 +84,10 @@ final class TweenModel {
     var toast: String?
     /// Result of the last quality measurement, shown in the diagnostics card.
     var qualityText = ""
+    /// Last measured frame quality in dB, shown beside the delay so quality and cost are read together.
+    var qualityDb: Double?
+    /// The Mac output device's name, refreshed once a second (it changes when headphones are plugged in).
+    var outputDevice = ""
 
     private let renderer: Renderer?
     private let capture = CaptureEngine()
@@ -248,6 +252,7 @@ final class TweenModel {
             self.latencyMs = s.latencyMs
             self.generatedFPS = s.generatedFPS
             self.logTick += 1
+            if self.logTick % 4 == 0 { self.outputDevice = AudioRoute.outputName() }
             if self.logTick % 8 == 0 { self.appendLog(s) }
             self.watchForLostSignal(s)
         }
@@ -259,12 +264,12 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ rec=%@ win=%@ audio=%@ note=%@ model=%.1f drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", frameGenLabel, motionGuardLevel,
                           fullscreen ? "yes" : "no", renderer?.isRecording == true ? "on" : "off",
-                          renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus,
+                          renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
                           renderer?.lastNote ?? "-", renderer?.modelMs ?? 0,
                           size.width, size.height, gen.isEmpty ? "" : " " + gen)
         appendLine(line)
@@ -394,12 +399,34 @@ final class TweenModel {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if let psnr {
+                    self.qualityDb = psnr
                     self.qualityText = String(format: "%.1f dB", psnr)
                 } else {
                     self.qualityText = "No frames to measure"
                 }
             }
         }
+    }
+
+    /// Menu commands: next method, next guard level. Both show a toast, because a shortcut with no
+    /// feedback is a shortcut you press twice.
+    func cycleMethod() {
+        switch frameGenMethod {
+        case "off": frameGenMethod = "neural"
+        case "neural": frameGenMethod = "lookahead"
+        default: frameGenMethod = "off"
+        }
+        showToast(frameGenMethod == "off" ? "Frame generation off"
+                  : frameGenMethod == "neural" ? "Neural" : "Lookahead")
+    }
+
+    func cycleGuard() {
+        switch motionGuardLevel {
+        case "off": motionGuardLevel = "gentle"
+        case "gentle": motionGuardLevel = "strong"
+        default: motionGuardLevel = "off"
+        }
+        showToast("Motion guard: \(motionGuardLevel.capitalized)")
     }
 
     func showToast(_ text: String) {
