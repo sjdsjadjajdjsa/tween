@@ -116,8 +116,8 @@ final class TweenModel {
     /// to be tuned from Diagnostics/motion.txt.
     private func applyMotionGuard() {
         switch motionGuardLevel {
-        case "strong": renderer?.setMotionGuard(.init(pixels: 120, cutError: 20))
-        case "gentle": renderer?.setMotionGuard(.init(pixels: 216, cutError: 30))
+        case "strong": renderer?.setMotionGuard(.init(pixels: 90, cutError: 12))
+        case "gentle": renderer?.setMotionGuard(.init(pixels: 140, cutError: 15))
         default: renderer?.setMotionGuard(nil)
         }
     }
@@ -209,10 +209,10 @@ final class TweenModel {
     /// One line every 2 seconds in ~/Projects/Tween/Diagnostics/live.log, so a run can be read back afterwards.
     private func appendLog(_ s: FrameStats.Snapshot) {
         let fullscreen = NSApp.keyWindow?.styleMask.contains(.fullScreen) ?? false
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ fullscreen=%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
-                          instant ? "on" : "off", frameGenMethod == "neural" ? frameGenTarget : "off", fullscreen ? "yes" : "no")
+                          instant ? "on" : "off", frameGenMethod == "neural" ? frameGenTarget : "off", motionGuardLevel, fullscreen ? "yes" : "no")
         appendLine(line)
     }
 
