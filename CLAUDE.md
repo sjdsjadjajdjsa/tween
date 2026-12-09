@@ -192,6 +192,10 @@ The multi-frame rewrite moved the camera-motion estimate *inside* the generation
 - All panels use one corner radius, 26, `style: .continuous` (the macOS squircle) - earlier there were 24 and 26 and two corner styles.
 - The Sound panel's device line is truncated in the middle with the full name in a tooltip, so a long DAC name can't push the panel's layout.
 
+## README restructure (2026-12-09)
+
+The front page was 317 lines. It is now ~128, with the long material moved to `docs/`: `frame-generation.md` (how the methods work and where the milliseconds go), `measurements.md` (every number and how it was taken) and `diagnostics.md` (what each `live.log` field means). Charts live where they earn their space: the compare still leads, the delay bar sits under the numbers table, the methods timeline and the app screenshots come after. When adding a feature: one row in the Features table, one line in the docs it belongs to, and a measured number if it claims anything.
+
 ## README image from a real Compare clip (2026-12-09)
 
 `scripts`-free: the clip is pulled from `Movies/Tween`, and `/tmp/pick.swift`-style sampling picks the **frame whose two halves differ most** (mean absolute difference between left and right on a 192×108 grid) instead of a guessed timestamp - a still with no motion shows nothing. The chosen frame (27.5 s clip, best at 20.5 s, difference 8.2) is `.github/assets/compare.png` and leads the Screenshots section. Clips stay out of the repo (129 MB); only the still is committed.
