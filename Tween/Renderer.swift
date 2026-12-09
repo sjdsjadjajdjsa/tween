@@ -265,6 +265,9 @@ final class Renderer: NSObject {
     private(set) var lastNote = ""
     /// Median of the last model calls only - `mid` above also covers the pacing sleeps, which made the model
     /// look twice as slow as it is in a bare probe on the same frames (6.9 ms).
+    /// How long a generated frame takes to get from "start drawing" to "committed" (drawable wait + encode
+    /// + commit). The pacing sleep subtracts this, otherwise the frame is presented that much after its slot.
+    private var drawLeadMs: Double = 4
     private(set) var engineMs = 0.0
     private(set) var wakeMs = 0.0
 
@@ -508,12 +511,19 @@ final class Renderer: NSObject {
                         engineMs = interpolator.lastEngineMs
                         wakeMs = interpolator.lastWakeMs
                         if recentMidMs.count > 12 { recentMidMs.removeFirst() }
-                        let wait = deadline - CACurrentMediaTime()
+                        // Sleep to the slot *minus* the time the draw itself costs, so the frame is presented
+                        // at the slot rather than a few milliseconds after it (that late-by-a-draw pattern is
+                        // what makes the spacing wobble).
+                        let wait = deadline - CACurrentMediaTime() - drawLeadMs / 1000
                         if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
                         lastDrawn = draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true)
                         let at = Double(index) / Double(slots)
                         recorder?.append(left: prev.buffer, right: mid, time: prev.arrivalTime + gap * at)
                         made += 1
+                        if let drawn = lastDrawn {
+                            let measured = drawn.drawableWaitMs + drawn.encodeMs + drawn.commitMs
+                            drawLeadMs = drawLeadMs * 0.8 + measured * 0.2
+                        }
                     }
                 }
                 let midTime = CACurrentMediaTime()

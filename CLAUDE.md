@@ -192,6 +192,19 @@ The multi-frame rewrite moved the camera-motion estimate *inside* the generation
 - All panels use one corner radius, 26, `style: .continuous` (the macOS squircle) - earlier there were 24 and 26 and two corner styles.
 - The Sound panel's device line is truncated in the middle with the full name in a tooltip, so a long DAC name can't push the panel's layout.
 
+## The pacing was presenting a draw late, every gap (fixed 2026-12-09)
+
+The generated frame's slot is `arrival + gap/2`, but the code slept *until* that slot and only then issued the draw - so the frame was presented a draw (3-5 ms) after its slot, every single gap. Subtracting the measured draw lead (`drawLeadMs`, an exponential average of drawable + encode + commit) from the sleep puts the present on the slot instead.
+
+Measured on a 30 fps game, 70 samples before and 40 after:
+
+| | shown | delay | cadence median / p95 | p90 of p95 |
+|---|---|---|---|---|
+| before | 56 | 37.6 | 16.9 / 25.9 | 49.1 |
+| after | **60** | 38.2 | 16.8 / **23.9** | **32.6** |
+
+Costs +0.6 ms of delay and removes the worst spacing. The remainder (~24 ms p95 against ~19 for plain passthrough) is the model's own 12-16 ms against a 16.7 ms slot.
+
 ## Why the model costs 14 ms during play: it is contention, not scheduling (2026-12-09)
 
 Split the interpolation call into engine time and wake time (`live.log` now carries `eng=`/`wake=`):
