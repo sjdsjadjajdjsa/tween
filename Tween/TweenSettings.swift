@@ -112,7 +112,11 @@ struct SettingsCard: View {
                 note("Auto follows your Mac's light or dark mode. These only change the panels: the picture and its delay stay the same.")
             }
 
-            section("Reset", "arrow.counterclockwise") {
+            // No "Reset" header above a "Reset to defaults" button: two labels for one control read as two
+            // controls. A divider and the footnote say what it does.
+            Divider().opacity(0.35)
+
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Button("Reset to defaults") {
                         introEnabled = true
@@ -124,6 +128,7 @@ struct SettingsCard: View {
                 }
                 note("Resets these settings. Frame generation, the motion guard and sound are untouched.")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(22)
         .frame(width: 470)
