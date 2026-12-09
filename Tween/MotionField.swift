@@ -32,11 +32,21 @@ final class MotionField {
     }
 
     private let queue = DispatchQueue(label: "tween.flow", qos: .userInitiated)
+    /// One estimate at a time. Vision takes ~14 ms of a 16.7 ms gap, so if it ever falls behind (heat, load) a
+    /// queue would grow without end, holding card buffers and serving ever-staler motion. A gap that finds it
+    /// busy gets no flow (shown as the real frame) instead.
+    private var busy = false
+    private let busyLock = NSLock()
 
     /// Starts estimating how everything moved from `previous` to `current`. Returns immediately.
     func estimate(previous: CVPixelBuffer, current: CVPixelBuffer) -> Pending {
         let pending = Pending()
-        queue.async {
+        busyLock.lock()
+        if busy { busyLock.unlock(); pending.set(nil); return pending }
+        busy = true
+        busyLock.unlock()
+        queue.async { [self] in
+            defer { busyLock.lock(); busy = false; busyLock.unlock() }
             let request = VNGenerateOpticalFlowRequest(targetedCVPixelBuffer: previous, options: [:])
             request.computationAccuracy = .low   // 14 ms here, ~16 at .medium: not worth 2 ms
             request.outputPixelFormat = kCVPixelFormatType_TwoComponent32Float

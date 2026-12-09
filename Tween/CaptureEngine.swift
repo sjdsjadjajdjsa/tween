@@ -28,7 +28,9 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     /// and the host time it actually reached Tween.
     var onFrame: ((CVPixelBuffer, CFTimeInterval, CFTimeInterval) -> Void)?
     /// The card's sound as it arrives, while `beginAudioTap` is on (Record Compare's audio track).
+    /// Set on the main thread, called on the audio queue: only touched under `audioTapLock`.
     private var onAudio: ((CMSampleBuffer) -> Void)?
+    private let audioTapLock = NSLock()
 
     struct Info {
         var deviceName: String
@@ -77,11 +79,11 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     /// The audio output is always in the session (it also makes the sound), so starting or stopping a
     /// recording no longer reconfigures anything - which used to be able to drop the card's format.
     func beginAudioTap(_ tap: @escaping (CMSampleBuffer) -> Void) {
-        queue.async { self.onAudio = tap }
+        audioTapLock.lock(); onAudio = tap; audioTapLock.unlock()
     }
 
     func endAudioTap() {
-        queue.async { self.onAudio = nil }
+        audioTapLock.lock(); onAudio = nil; audioTapLock.unlock()
     }
 
     // MARK: - Setup
@@ -240,7 +242,8 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                        from connection: AVCaptureConnection) {
         if output === audioOutput {
             sound.play(sampleBuffer)
-            onAudio?(sampleBuffer)
+            audioTapLock.lock(); let tap = onAudio; audioTapLock.unlock()
+            tap?(sampleBuffer)
             return
         }
         let arrived = CACurrentMediaTime()

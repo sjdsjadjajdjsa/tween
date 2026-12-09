@@ -135,7 +135,9 @@ Tween/            the app (Swift, Metal, no third-party code)
   Renderer.swift  the render thread: newest frame wins, frame generation, pacing
   Neural…/Look…   Apple's interpolation model; Vision flow + Metal warp
 Support/          Info.plist (Game Mode keys)
-scripts/          build-run.sh, package.sh, charts.py (draws the charts from measured numbers)
+scripts/          build-run.sh, package.sh, charts.py (draws the charts from measured numbers),
+                  test.sh (logic tests), session-report.py (delay per play session), tsan.sh (race checker)
+Tests/            the logic tests that test.sh runs against the app's real sources
 .github/assets/   the images in this README
 ```
 

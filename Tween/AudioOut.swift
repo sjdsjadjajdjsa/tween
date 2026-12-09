@@ -35,6 +35,16 @@ final class AudioOut {
     private var lastAttempt = -1.0
     private var volume: Float = 1
 
+    init() {
+        // Plugging in headphones or switching the output device stops the engine on its own. Mark it stopped,
+        // so the next buffer from the card starts it again on the new device (otherwise: silence until Reconnect).
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                               queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.startLock.lock(); self.started = false; self.lastAttempt = -1; self.startLock.unlock()
+        }
+    }
+
     // Diagnostics.
     private var writtenFrames = 0
     private var droppedFrames = 0
@@ -43,7 +53,8 @@ final class AudioOut {
     func setVolume(_ value: Float) {
         let clamped = max(0, min(1, value))
         ringLock.lock(); volume = clamped; ringLock.unlock()
-        engine.mainMixerNode.outputVolume = clamped
+        // The audio queue may be building the engine's graph right now; never touch it at the same time.
+        startLock.lock(); engine.mainMixerNode.outputVolume = clamped; startLock.unlock()
     }
 
     /// One buffer from the card, in step with the video. Called on the capture session's audio queue.

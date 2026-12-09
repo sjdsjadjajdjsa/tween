@@ -118,10 +118,15 @@ enum Updater {
 
             DispatchQueue.main.async {
                 progress("Reopening Tween…")
-                let configuration = NSWorkspace.OpenConfiguration()
-                NSWorkspace.shared.openApplication(at: destination, configuration: configuration) { _, _ in
-                    NSApp.terminate(nil)
-                }
+                // Opening the app while this copy runs would only bring this copy forward, and two copies at
+                // once would fight over the capture card. So a tiny helper waits for this process to end,
+                // then opens the new one.
+                let relaunch = Process()
+                relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+                relaunch.arguments = ["-c", "while /bin/kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; "
+                                      + "do /bin/sleep 0.2; done; /usr/bin/open \"$0\"", destination.path]
+                try? relaunch.run()
+                NSApp.terminate(nil)
             }
         }.resume()
     }

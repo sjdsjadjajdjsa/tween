@@ -209,6 +209,12 @@ final class Renderer: NSObject {
         return sharpenLevel
     }
 
+    /// The colour look and sharpening the screen uses right now, so a recording can match it. Any thread.
+    var shownLook: (colour: ColourUniforms, sharpen: Float) {
+        lookLock.lock(); defer { lookLock.unlock() }
+        return (colourLook, sharpenLevel)
+    }
+
     /// Instant: show each frame the moment it's drawn instead of waiting for the screen's next refresh.
     /// Lowest delay; a thin tear line can show when the picture moves fast.
     var instant = false {
@@ -307,10 +313,14 @@ final class Renderer: NSObject {
     /// While a measurement runs, three consecutive real frames are collected: the model is given the first
     /// and the third and asked for the one in between, and the result is scored against the middle frame it
     /// never saw. Frame generation pauses for the second or two this takes, so nothing else is disturbed.
+    /// All of it is shared by the main thread (start, finish) and the render thread (collect), so it is only
+    /// touched under `qualityLock` (uncontended except for the second a measurement runs).
+    private let qualityLock = NSLock()
     private var qualitySamplesWanted = 0
     private var qualitySamples: [CVPixelBuffer] = []
     private var qualityMSE = 0.0
     private var qualityCount = 0
+    private var qualityAttempts = 0
     private var qualityDone: ((Double?) -> Void)?
     private var qualityBusy = false
 
@@ -322,7 +332,10 @@ final class Renderer: NSObject {
 
     func requestFrameDump(_ count: Int = 3) { dumpWanted = count; dumpIndex = 0 }
 
-    var isMeasuringQuality: Bool { qualitySamplesWanted > 0 }
+    var isMeasuringQuality: Bool {
+        qualityLock.lock(); defer { qualityLock.unlock() }
+        return qualitySamplesWanted > 0
+    }
 
     /// The Neural model, when it is the selected method - a measurement needs it.
     private var neuralInterpolator: NeuralInterpolator? {
@@ -331,21 +344,46 @@ final class Renderer: NSObject {
     }
 
     func measureQuality(samples: Int = 8, done: @escaping (Double?) -> Void) {
+        qualityLock.lock(); defer { qualityLock.unlock() }
         qualitySamplesWanted = samples
         qualitySamples.removeAll()
         qualityMSE = 0
         qualityCount = 0
+        qualityAttempts = 0
         qualityDone = done
+    }
+
+    /// Ends a measurement now (the method changed, say), reporting what it has. Main thread.
+    func cancelQualityMeasurement() {
+        qualityLock.lock()
+        let running = qualitySamplesWanted > 0
+        qualityLock.unlock()
+        if running { finishQuality() }
+    }
+
+    /// Main thread: stop measuring, so frame generation resumes, and report the PSNR of what was scored.
+    private func finishQuality() {
+        qualityLock.lock()
+        qualitySamplesWanted = 0
+        qualitySamples.removeAll()
+        let done = qualityDone
+        qualityDone = nil
+        let psnr = qualityCount > 0 && qualityMSE > 0
+            ? 10 * log10((255.0 * 255.0) / (qualityMSE / Double(qualityCount))) : nil
+        qualityLock.unlock()
+        done?(psnr)
     }
 
     /// Render thread: collect and score. Called for each new real frame while a measurement is armed.
     private func collectForQuality(_ buffer: CVPixelBuffer) {
-        guard qualitySamplesWanted > 0, !qualityBusy else { return }
+        qualityLock.lock()
+        guard qualitySamplesWanted > 0, !qualityBusy else { qualityLock.unlock(); return }
         qualitySamples.append(buffer)
-        guard qualitySamples.count == 3 else { return }
+        guard qualitySamples.count == 3 else { qualityLock.unlock(); return }
         let first = qualitySamples[0], middle = qualitySamples[1], last = qualitySamples[2]
         qualitySamples.removeAll()
         qualityBusy = true
+        qualityLock.unlock()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             var mse: Double?
@@ -354,20 +392,19 @@ final class Renderer: NSObject {
                 mse = Self.lumaMSE(generated, middle)
             }
             DispatchQueue.main.async {
+                self.qualityLock.lock()
                 self.qualityBusy = false
+                self.qualityAttempts += 1
                 if let mse {
                     self.qualityMSE += mse
                     self.qualityCount += 1
                 }
-                if self.qualityCount >= self.qualitySamplesWanted || self.qualitySamplesWanted == 0 {
-                    self.qualitySamplesWanted = 0
-                    let done = self.qualityDone
-                    self.qualityDone = nil
-                    let psnr = self.qualityCount > 0 && self.qualityMSE > 0
-                        ? 10 * log10((255.0 * 255.0) / (self.qualityMSE / Double(self.qualityCount)))
-                        : nil
-                    done?(psnr)
-                }
+                // Done when enough frames were scored - or after three times as many tries, so a model that is
+                // still warming up (or was switched off) can never leave frame generation paused for good.
+                let finished = self.qualitySamplesWanted == 0 || self.qualityCount >= self.qualitySamplesWanted
+                    || self.qualityAttempts >= self.qualitySamplesWanted * 3
+                self.qualityLock.unlock()
+                if finished { self.finishQuality() }
             }
         }
     }

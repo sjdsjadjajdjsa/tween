@@ -32,6 +32,9 @@ final class NeuralInterpolator {
     }
 
     /// Loads the model. Slow (over a second), so call it off the main thread; `done` runs on that thread.
+    /// Set by `stop()`; a load still in progress sees it and ends its own session. One start per instance.
+    private var stopped = false
+
     func start(done: @escaping (State) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let result: State
@@ -54,7 +57,16 @@ final class NeuralInterpolator {
             } else {
                 result = .unavailable("Neural doesn't support \(width)×\(height).")
             }
-            lock.lock(); state = result; lock.unlock()
+            // Stopped while the model was loading (the method was switched within the second it takes): end the
+            // session that just started instead of leaving it running and unowned.
+            lock.lock()
+            let stoppedMeanwhile = stopped
+            if !stoppedMeanwhile { state = result }
+            lock.unlock()
+            if stoppedMeanwhile {
+                if result == .ready { processor.endSession() }
+                return
+            }
             done(result)
         }
     }
@@ -118,7 +130,7 @@ final class NeuralInterpolator {
     }
 
     func stop() {
-        lock.lock(); state = .unavailable("Stopped"); lock.unlock()
+        lock.lock(); state = .unavailable("Stopped"); stopped = true; lock.unlock()
         // Wait for any frame being made right now (at most the 30 ms timeout) before ending the session.
         processLock.lock()
         processor.endSession()

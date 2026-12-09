@@ -9,9 +9,11 @@ import CoreVideo
 ///
 /// Frames are paired by game time, not by when they reached the screen: next to a generated frame
 /// the left half shows the real frame the player would have been looking at without frame gen.
-/// The split-screen is put together on the GPU and encoded by the Mac's video engine, all on the
-/// recorder's own queue: the live picture never waits for it. If the encoder ever falls behind,
-/// a frame is left out of the file rather than slowing anything down.
+/// Each frame is one small compute pass on the recorder's own queue (`record_kernel` in Shaders.metal):
+/// it applies the same colour look and sharpening as the screen and writes NV12, the video engine's own
+/// format, so the encoder converts nothing. The first version drew an 8 MB BGRA frame and let the encoder
+/// convert it back to YUV: in real play that cost the live picture ~6 ms of delay while recording.
+/// The live picture never waits for the recorder; if the encoder falls behind, a frame is left out.
 ///
 /// The same recorder also makes plain clips (`Kind.clip`): just the picture as shown, full size,
 /// for edits and sharing.
@@ -34,7 +36,9 @@ final class CompareRecorder {
     private let audioInput: AVAssetWriterInput?
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private let queue: MTLCommandQueue
-    private let pipeline: MTLRenderPipelineState
+    private let pipeline: MTLComputePipelineState
+    /// The screen's colour look and sharpening, read for every frame so the file matches what is shown.
+    private let look: () -> (colour: Renderer.ColourUniforms, sharpen: Float)
     /// Divider and labels, Record Compare only (a plain clip has none, so it doesn't pay for the 8 MB).
     private let overlay: MTLTexture?
     private var cache: CVMetalTextureCache?
@@ -44,9 +48,15 @@ final class CompareRecorder {
     private var frames = 0
     private var dropped = 0
     private var closed = false          // recorder's queue only: no appends after finish()
+    /// Frames handed to `work` and not yet written. Capped so a busy GPU drops frames from the clip instead of
+    /// piling up closures that hold the card's and the model's buffers (which would starve the live picture).
+    private var queued = 0
+    private let queuedLock = NSLock()
 
-    init?(device: MTLDevice, withAudio: Bool, kind: Kind = .compare) {
+    init?(device: MTLDevice, withAudio: Bool, kind: Kind = .compare,
+          look: @escaping () -> (colour: Renderer.ColourUniforms, sharpen: Float)) {
         self.kind = kind
+        self.look = look
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Tween")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let stamp = Date.fileStamp()
@@ -57,6 +67,12 @@ final class CompareRecorder {
             AVVideoCodecKey: AVVideoCodecType.h264,   // plays everywhere: phones, Discord, YouTube
             AVVideoWidthKey: Self.width,
             AVVideoHeightKey: Self.height,
+            // Say what the pixels are, so players don't guess (HD video: BT.709 throughout).
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: 40_000_000,
                 AVVideoExpectedSourceFrameRateKey: 60,
@@ -67,7 +83,7 @@ final class CompareRecorder {
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = true
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferWidthKey as String: Self.width,
             kCVPixelBufferHeightKey as String: Self.height,
             kCVPixelBufferMetalCompatibilityKey as String: true,
@@ -86,11 +102,8 @@ final class CompareRecorder {
         if withAudio && writer.canAdd(audio) { writer.add(audio); audioInput = audio } else { audioInput = nil }
 
         guard let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else { return nil }
-        let desc = MTLRenderPipelineDescriptor()
-        desc.vertexFunction = library.makeFunction(name: "compare_vertex")
-        desc.fragmentFunction = library.makeFunction(name: kind == .compare ? "compare_fragment" : "clip_fragment")
-        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
-        guard let pipeline = try? device.makeRenderPipelineState(descriptor: desc) else { return nil }
+        guard let function = library.makeFunction(name: "record_kernel"),
+              let pipeline = try? device.makeComputePipelineState(function: function) else { return nil }
         let overlay = kind == .compare ? Self.makeOverlay(device: device) : nil
         if kind == .compare && overlay == nil { return nil }
 
@@ -108,7 +121,12 @@ final class CompareRecorder {
 
     /// One moment of the video: `left` is the original picture, `right` the Neural one, at game time `time`.
     func append(left: CVPixelBuffer, right: CVPixelBuffer, time: CFTimeInterval) {
+        queuedLock.lock()
+        guard queued < 4 else { queuedLock.unlock(); work.async { [self] in dropped += 1 }; return }
+        queued += 1
+        queuedLock.unlock()
         work.async { [self] in
+            defer { queuedLock.lock(); queued -= 1; queuedLock.unlock() }
             guard !closed, input.isReadyForMoreMediaData else { dropped += 1; return }
             if start == nil {
                 start = time
@@ -122,18 +140,26 @@ final class CompareRecorder {
             guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let out,
                   let ly = texture(left, plane: 0, .r8Unorm), let lc = texture(left, plane: 1, .rg8Unorm),
                   let ry = texture(right, plane: 0, .r8Unorm), let rc = texture(right, plane: 1, .rg8Unorm),
-                  let target = texture(out, plane: 0, .bgra8Unorm),
-                  let commands = queue.makeCommandBuffer() else { return }
+                  let oy = texture(out, plane: 0, .r8Unorm, writable: true),
+                  let oc = texture(out, plane: 1, .rg8Unorm, writable: true),
+                  let commands = queue.makeCommandBuffer(),
+                  let encoder = commands.makeComputeCommandEncoder() else { dropped += 1; return }
 
-            let pass = MTLRenderPassDescriptor()
-            pass.colorAttachments[0].texture = CVMetalTextureGetTexture(target)
-            pass.colorAttachments[0].loadAction = .dontCare
-            pass.colorAttachments[0].storeAction = .store
-            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
-            encoder.setRenderPipelineState(pipeline)
-            for (i, t) in [ly, lc, ry, rc].enumerated() { encoder.setFragmentTexture(CVMetalTextureGetTexture(t), index: i) }
-            if let overlay { encoder.setFragmentTexture(overlay, index: 4) }
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            encoder.setComputePipelineState(pipeline)
+            let rightY = CVMetalTextureGetTexture(ry)
+            for (i, t) in [ly, lc, ry, rc].enumerated() { encoder.setTexture(CVMetalTextureGetTexture(t), index: i) }
+            // A plain clip never reads the overlay; any texture fills the slot.
+            encoder.setTexture(overlay ?? rightY, index: 4)
+            encoder.setTexture(CVMetalTextureGetTexture(oy), index: 5)
+            encoder.setTexture(CVMetalTextureGetTexture(oc), index: 6)
+            let shown = look()
+            var params = SIMD2<Float>(kind == .compare ? 1 : 0, shown.sharpen)
+            var colour = shown.colour
+            encoder.setBytes(&params, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+            encoder.setBytes(&colour, length: MemoryLayout<Renderer.ColourUniforms>.stride, index: 1)
+            // One thread per 2x2 block: four luma samples and the one chroma sample they share.
+            encoder.dispatchThreads(MTLSize(width: Self.width / 2, height: Self.height / 2, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
             encoder.endEncoding()
             commands.commit()
             commands.waitUntilCompleted()
@@ -167,19 +193,37 @@ final class CompareRecorder {
             writer.finishWriting { [self] in
                 let ok = writer.status == .completed && frames > 0
                 if !ok { try? FileManager.default.removeItem(at: self.url) }
-                DispatchQueue.main.async { done(ok ? url : nil) }
+                DispatchQueue.main.async { done(ok ? self.url : nil) }
             }
         }
     }
 
-    private func texture(_ buffer: CVPixelBuffer, plane: Int, _ format: MTLPixelFormat) -> CVMetalTexture? {
+    /// For quitting mid-recording: closes the file before the process ends (an MP4 is unplayable until its
+    /// index is written). Blocks the caller, at most `timeout` seconds.
+    func finishBeforeQuit(timeout: TimeInterval = 5) {
+        let written = DispatchSemaphore(value: 0)
+        work.sync {
+            closed = true
+            input.markAsFinished()
+            audioInput?.markAsFinished()
+        }
+        writer.finishWriting { written.signal() }
+        if written.wait(timeout: .now() + timeout) == .timedOut || writer.status != .completed || frames == 0 {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private func texture(_ buffer: CVPixelBuffer, plane: Int, _ format: MTLPixelFormat,
+                         writable: Bool = false) -> CVMetalTexture? {
         guard let cache else { return nil }
         let planar = CVPixelBufferIsPlanar(buffer)
         guard planar || plane == 0 else { return nil }
         let w = planar ? CVPixelBufferGetWidthOfPlane(buffer, plane) : CVPixelBufferGetWidth(buffer)
         let h = planar ? CVPixelBufferGetHeightOfPlane(buffer, plane) : CVPixelBufferGetHeight(buffer)
         var out: CVMetalTexture?
-        CVMetalTextureCacheCreateTextureFromImage(nil, cache, buffer, nil, format, w, h, plane, &out)
+        let usage: MTLTextureUsage = writable ? [.shaderRead, .shaderWrite] : .shaderRead
+        let attributes = [kCVMetalTextureUsage as String: usage.rawValue] as CFDictionary
+        CVMetalTextureCacheCreateTextureFromImage(nil, cache, buffer, attributes, format, w, h, plane, &out)
         return out
     }
 

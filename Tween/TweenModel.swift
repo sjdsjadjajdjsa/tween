@@ -252,6 +252,17 @@ final class TweenModel {
             }
         }
         applyFrameGen()
+        // Quitting mid-recording (⌘Q, closing the window, the updater) still leaves a playable clip.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
+                                               queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let recorder = self.recorder else { return }
+                self.recorder = nil
+                self.renderer?.setRecorder(nil)
+                self.capture.endAudioTap()
+                recorder.finishBeforeQuit()
+            }
+        }
     }
 
     /// Limits per strength: how far the picture may slide between two real frames (1080p pixels), how
@@ -273,6 +284,7 @@ final class TweenModel {
     /// Starts, retargets or stops frame generation to match the settings.
     private func applyFrameGen() {
         guard let renderer else { return }
+        renderer.cancelQualityMeasurement()   // scored against the old method's model: meaningless now
         // A split-screen comparison only means something while Neural is the method: stop the clip
         // rather than keep writing one with both halves identical.
         if frameGenMethod != "neural", recordingKind == .compare { toggleCompareRecording() }
@@ -442,7 +454,10 @@ final class TweenModel {
             showToast("No picture to record yet")
             return
         }
-        guard let renderer, let recorder = CompareRecorder(device: renderer.device, withAudio: hasAudio, kind: kind) else {
+        guard let renderer, let recorder = CompareRecorder(device: renderer.device, withAudio: hasAudio, kind: kind,
+                                                                  look: { [weak renderer] in
+            renderer?.shownLook ?? (Renderer.ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0), 0)
+        }) else {
             showToast("Couldn't start recording")
             return
         }
@@ -498,13 +513,16 @@ final class TweenModel {
                 let result = await withCheckedContinuation { (done: CheckedContinuation<Result<CaptureEngine.Info, CaptureEngine.Failure>, Never>) in
                     self.capture.start { done.resume(returning: $0) }
                 }
+                // Reconnect cancelled this loop while the card was opening: its own start owns the state now.
+                if Task.isCancelled { return }
                 self.apply(result)
                 if self.state == .live { break }
                 let pause = attempt == 1 ? 1 : (attempt == 2 ? 2 : 5)
                 attempt += 1
                 try? await Task.sleep(for: .seconds(pause))
             }
-            self?.recovery = nil
+            // Only clear our own slot: a Reconnect may already have put a newer recovery there.
+            if let self, !Task.isCancelled { self.recovery = nil }
         }
     }
 

@@ -76,7 +76,8 @@ final class DuplicateDetector {
             text += String(format: "%6.2f – %-6@ %6d  %@\n", Self.bins[i],
                            Self.bins[i + 1] > 1e8 ? "up" : String(format: "%.2f", Self.bins[i + 1]), counts[i], bar)
         }
-        let dir = DiagnosticsFolder.url
-        try? text.write(to: dir.appendingPathComponent("dupdiff.txt"), atomically: true, encoding: .utf8)
+        // Written off the capture queue: nothing on the picture's path waits on the disk.
+        let url = DiagnosticsFolder.url.appendingPathComponent("dupdiff.txt")
+        DispatchQueue.global(qos: .utility).async { try? text.write(to: url, atomically: true, encoding: .utf8) }
     }
 }

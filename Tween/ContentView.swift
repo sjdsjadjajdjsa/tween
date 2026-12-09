@@ -88,7 +88,7 @@ struct ContentView: View {
                         Text(toast)
                             .font(.system(.callout, design: .rounded))
                             .padding(.horizontal, 16).padding(.vertical, 9)
-                            .tweenPanel(in: .capsule)
+                            .overPicture()
                             .transition(.opacity)
                     }
                     if openEdge == .bottom {
@@ -583,23 +583,38 @@ private struct LabeledRow<Content: View>: View {
 }
 
 /// Stays at the top while a recording runs, even with the panels hidden.
+///
+/// The dot does NOT pulse. Anything animating over the picture makes macOS composite every frame instead of
+/// sending Tween's frames straight to the display: a pulsing dot measured +6 ms of delay in fullscreen
+/// (3.1 → 9.1 ms commit → screen), which is what made recording feel laggy. A still badge, and the timer
+/// ticking once a second, cost nothing measurable. Keep everything over the picture still and not glass
+/// (see `overPicture()`).
 private struct RecordingBadge: View {
     let since: Date
     let title: String
-    @State private var pulse = false
 
     var body: some View {
         HStack(spacing: 8) {
             Circle().fill(.red).frame(width: 9, height: 9)
-                .opacity(pulse ? 0.35 : 1)
-                .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
             Text(title)
             Text(since, style: .timer).monospacedDigit().foregroundStyle(.secondary)
         }
         .font(.system(.callout, design: .rounded))
         .padding(.horizontal, 16).padding(.vertical, 9)
-        .tweenPanel(in: .capsule)
-        .onAppear { pulse = true }
+        .overPicture()
+    }
+}
+
+extension View {
+    /// For things that stay on screen while you play (the recording badge, toasts): a plain dark capsule.
+    /// Liquid Glass has to re-blur the moving picture under it every frame, which stops macOS sending frames
+    /// straight to the display: a still glass badge measured +4 ms commit → screen in fullscreen (3.3 → 7.3),
+    /// a plain one nothing. Glass stays on the panels, which are only up while the pointer is on them.
+    func overPicture() -> some View {
+        self.foregroundStyle(.white)
+            .environment(\.colorScheme, .dark)
+            .background(Color.black.opacity(0.55), in: .capsule)
+            .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
     }
 }
 

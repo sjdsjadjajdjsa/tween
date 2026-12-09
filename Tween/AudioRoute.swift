@@ -16,13 +16,14 @@ enum AudioRoute {
               deviceID != 0
         else { return "" }
 
-        var name: CFString = "" as CFString
-        var nameSize = UInt32(MemoryLayout<CFString>.size)
+        // The property hands back a retained CFString; Unmanaged says so instead of writing into a Swift reference.
+        var name: Unmanaged<CFString>?
+        var nameSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         var nameAddress = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName,
                                                      mScope: kAudioObjectPropertyScopeGlobal,
                                                      mElement: kAudioObjectPropertyElementMain)
         guard AudioObjectGetPropertyData(deviceID, &nameAddress, 0, nil, &nameSize, &name) == noErr
         else { return "" }
-        return name as String
+        return name?.takeRetainedValue() as String? ?? ""
     }
 }

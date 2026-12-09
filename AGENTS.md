@@ -28,6 +28,33 @@ Read this first. It sums up everything decided so far, so a new session can pick
 
 **Do not rebuild these without reading why they failed:** adaptive/CAS sharpener (weaker, halos unproven), Full/Auto/Fast interpolation quality (card buffers cannot be CPU-locked on the render thread), pacing off the card's own repeat (p95 45 ms), a third drawable (+4.4 ms delay).
 
+## Lag hunt, recording cost and bug catching (2026-12-09, after v1.1; not yet tagged)
+
+CJ said Tween felt laggier. `live.log` showed it: ordinary play is unchanged (fullscreen Neural ~36 ms), but **recording added ~6 ms**, all in `pres` (commit → screen, 2.6 → 8.9 ms). What was found and done, uncommitted work now committed:
+- **The cause was the recording badge, not the encoder.** Anything animated or glass *over the picture* stops macOS sending Tween's frames straight to the display (direct-to-display in fullscreen), so every frame gets composited. Measured offline in fullscreen: no badge 3.1 ms, still plain badge 3.1, still Liquid Glass badge 7.3, pulsing badge 9.1. A 1 Hz timer tick costs nothing. **Rule: nothing over the picture animates or uses glass.** The badge and the toast now use `overPicture()` (plain dark capsule) in `ContentView.swift`. Glass stays on the panels, which are only up while the pointer is on them.
+- **Recorder rewritten** (`CompareRecorder` + `record_kernel` in `Shaders.metal`; `Compare.metal` deleted): one compute pass writes NV12 (BT.709 video range) straight into the encoder's buffer, so the video engine converts nothing, and it applies the shown **Look and sharpening**, which v1.1 clips were missing. Offline: 0.1-0.2 ms GPU per frame, ~half the CPU of the old BGRA render. Neutral look in = out within 2/255 (tested).
+- **Bug catching, new:**
+  - `zsh scripts/test.sh`: compiles the app's real sources (minus `TweenApp.swift`) with `Tests/main.swift` into a command-line program and runs 40 checks: Look survives relaunch (all four presets), the "custom" repair, slider → custom → back to preset, every setting round-trips, fresh-install defaults, old target names, `Updater.isNewer`, `MotionEstimator`, `DuplicateDetector`, and the recording kernel's colour. It uses its own defaults domain (never Tween's) and never opens the card. Proven to catch the original Custom-Look bug when it is put back. Run it before every commit.
+  - `python3 scripts/session-report.py [--last N]`: per launch and setup (method, window/fullscreen, recording), the median delay, present, model, shown fps and p95 spacing from `live.log`, flagging stretches worse than the best ≥1 min stretch with the same setup. This is "it feels laggier" as a number; run it after any change CJ plays with.
+  - `zsh scripts/tsan.sh`: a Thread Sanitizer Debug build into `build/tsan` (gitignored), never opened by the script. Running it needs CJ's Tween closed (one app per capture card) - **ask CJ first**. Delay numbers from it mean nothing.
+- **Also fixed:** two compiler warnings a filtered build had hidden (`AudioRoute` CFString pointer, an implicit `self` capture in the recorder). Always grep a *clean* build for `warning: `.
+- **Independent review (2026-12-09), fixed:**
+  - PSNR measurement could hang forever and leave frame generation paused (no frames scored while the model warmed up / after a method switch). Now bounded to 3x the tries, cancelled on method change, and all its state is under `qualityLock` (this also fixes the old `qualitySamples` race).
+  - `CaptureEngine.onAudio` race (set on main/capture, called on the audio queue): now under a lock.
+  - Deband dither was seeded by colour, so a flat band got one constant offset and kept its steps. Now seeded by pixel position (`tween_grade(rgb, pixel, c)`), screen and recording alike.
+  - Lookahead's Vision queue was unbounded; now one estimate in flight, a busy gap shows the real frame.
+  - Recorder backlog capped at 4 frames (drops counted), texture failures counted as drops.
+  - `dupdiff.txt` was written on the capture queue; now written on a utility queue.
+  - Quitting mid-recording left an unplayable MP4: a `willTerminate` observer now finishes the file (`finishBeforeQuit`, up to 5 s).
+  - Updater relaunch: opening the app while it runs only re-activated it, so Tween quit and stayed quit. A tiny `/bin/sh` helper now waits for the old process to exit, then `open`s the new app (never two copies on the card).
+  - Output device change (headphones, DAC) stopped the audio engine for good; `.AVAudioEngineConfigurationChange` now marks it stopped so it restarts on the next buffer. `setVolume` takes `startLock`.
+  - Neural stopped during its ~1.6 s load leaked a started VT session; now a `stopped` flag ends it.
+  - Recovery: a cancelled loop could clear a newer `recovery` and run `apply` after Reconnect; now checks `Task.isCancelled`.
+- **Review, not fixed (small, needs the card to verify):** recorded audio uses the card's PTS while video uses arrival time, so sound can lead the picture in clips by the arrival delay (a few ms); `CaptureEngine.configure` writes `device/chosen/audioDevice` on the capture queue while `fixQueue` reads them; YUY2/RGB cards record nothing (toast says so).
+- **Not yet real-played:** none of the above has been played on the card. Before tagging 1.2: CJ plays a session with and without Record in fullscreen, then `python3 scripts/session-report.py --last 1`; press Measure frame quality once (the PSNR number the README lacks); unplug/replug headphones once while playing; optionally run the TSan build (needs CJ's Tween closed).
+- **Next design task CJ asked for:** stronger Liquid Glass on the panels. Constraint found here: glass costs ~4 ms while it sits over the moving picture, so only the panels (pointer-shown) and Settings may get it, never anything that stays up during play.
+- **Still needed from CJ:** one real-play session recording vs not recording, in fullscreen, then `scripts/session-report.py --last 1`. Expected: `pres` the same with and without recording.
+
 ## Feature plan, audit and roadmap (2026-12-09, after v1.1)
 
 **Approved features (CJ picked all eight, in this order).** They are public in `ROADMAP.md`:
@@ -58,7 +85,7 @@ Ideas 2, 3, 4, 7 and 8 came from PushFPS's and Veyra's READMEs as ideas only: ne
 - **Verification:** builds clean with no warnings, checked unsigned. **Not yet real-play A/B'd:** run one session against v1.1 before the next tag.
 
 **Audit, reported and not fixed:**
-- **`measureQuality`:** the main thread resets `qualitySamples` while the render thread appends. This only matters during the one-second PSNR run.
+- ~~**`measureQuality`** race~~: fixed 2026-12-09 (see "Lag hunt").
 - **`NeuralInterpolator` 30 ms timeout:** after a timeout, `processLock` is released while VideoToolbox may still be working, so `stop()` could end a session mid-frame.
 - **Colour grading and sharpening on YUY2:** the YUY2 fallback shader has neither. NV12 is the path in use.
 - **Mono-audio cards play silence:** `AudioOut` needs two planes.
@@ -222,7 +249,7 @@ So: do **not** claim Tween is the only macOS option, and do **not** claim they n
 
 ## Record (2026-12-09)
 
-Same recorder as Record Compare (`CompareRecorder`, `Kind.clip`), with `clip_fragment`: the shown picture only (the renderer's "right" input is always what was on screen), full 1080p, no labels, card sound. Works with frame gen off too. Bottom bar **Record** + Play menu **⌃⌘R**; one recording at a time, either button stops it. Tested: 1920x1080, 60.0 fps, AAC audio. Files: `Movies/Tween/Tween Clip <date>.mp4`. In Lookahead the warped frames aren't pixel buffers, so a clip holds the real frames only. Instant Replay was built and then removed (next section).
+Same recorder as Record Compare (`CompareRecorder`, `Kind.clip`), now with `record_kernel` (see "Lag hunt" above): the shown picture only (the renderer's "right" input is always what was on screen), full 1080p, no labels, card sound. Works with frame gen off too. Bottom bar **Record** + Play menu **⌃⌘R**; one recording at a time, either button stops it. Tested: 1920x1080, 60.0 fps, AAC audio. Files: `Movies/Tween/Tween Clip <date>.mp4`. In Lookahead the warped frames aren't pixel buffers, so a clip holds the real frames only. Instant Replay was built and then removed (next section).
 
 ## Instant Replay (removed 2026-12-09)
 

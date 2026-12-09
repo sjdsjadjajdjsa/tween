@@ -48,7 +48,9 @@ static inline float tween_noise(float2 uv) {
     return n - 0.5;
 }
 
-static inline float3 tween_grade(float3 rgb, constant ColourParams &c) {
+// `pixel` is the screen (or recording) pixel the colour lands on: the dither must vary across the picture,
+// or a flat band gets the same offset everywhere and keeps its steps.
+static inline float3 tween_grade(float3 rgb, float2 pixel, constant ColourParams &c) {
     if (c.temperature != 0.0) {
         rgb.r *= 1.0 + 0.15 * c.temperature;
         rgb.b *= 1.0 - 0.15 * c.temperature;
@@ -70,7 +72,7 @@ static inline float3 tween_grade(float3 rgb, constant ColourParams &c) {
         rgb = mix(float3(luma), rgb, saturation);
     }
     if (c.dither > 0.0) {
-        rgb = saturate(rgb + tween_noise(rgb.xy * 4096.0 + rgb.z) * (c.dither / 255.0));
+        rgb = saturate(rgb + tween_noise(pixel) * (c.dither / 255.0));
     }
     return saturate(rgb);
 }
@@ -88,7 +90,7 @@ fragment float4 tween_fragment_nv12(VOut in [[stage_in]],
     float3 rgb = float3(y + 1.5748 * cbcr.y,
                         y - 0.1873 * cbcr.x - 0.4681 * cbcr.y,
                         y + 1.8556 * cbcr.x);
-    rgb = tween_grade(rgb, colour);
+    rgb = tween_grade(rgb, in.position.xy, colour);
     return float4(saturate(rgb), 1);
 }
 
@@ -113,7 +115,7 @@ fragment float4 tween_fragment_warp(VOut in [[stage_in]],
     float3 rgb = float3(y + 1.5748 * cbcr.y,
                         y - 0.1873 * cbcr.x - 0.4681 * cbcr.y,
                         y + 1.8556 * cbcr.x);
-    rgb = tween_grade(rgb, colour);
+    rgb = tween_grade(rgb, in.position.xy, colour);
     return float4(saturate(rgb), 1);
 }
 
@@ -146,6 +148,61 @@ fragment float4 tween_fragment_rgb(VOut in [[stage_in]], texture2d<float> frame 
                       + frame.sample(s, in.uv + float2( texel.x, 0.0)).rgb;
         rgb = saturate(rgb + sharpen * (4.0 * rgb - around));
     }
-    rgb = tween_grade(rgb, colour);
+    rgb = tween_grade(rgb, in.position.xy, colour);
     return float4(rgb, 1);
+}
+
+// MARK: - Recording (Record and Record Compare)
+
+// One pixel of the card's NV12 as the screen shows it: brightness sharpened, the block's shared colour
+// sample, graded. `cbcr` is read once per 2x2 block, exactly at its own sample, so nothing is blurred.
+static inline float3 tween_shown(texture2d<float> luma, sampler s, float2 uv, float2 pixel, float2 cbcr,
+                                 float sharpen, constant ColourParams &colour) {
+    float y = (tween_sharpen(luma, s, uv, sharpen) - 16.0 / 255.0) * (255.0 / 219.0);
+    float2 c = (cbcr - 128.0 / 255.0) * (255.0 / 224.0);
+    float3 rgb = float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x);
+    return tween_grade(saturate(rgb), pixel, colour);
+}
+
+// One thread per 2x2 block of the recording: four luma samples and the chroma sample they share, written
+// straight into the encoder's NV12 buffer (BT.709, video range), so the video engine converts nothing.
+// With a neutral look and no sharpening the output equals the input (checked by scripts/test.sh).
+// `params.x` = 1 for Record Compare: the left half comes from the original frame, the right half from the
+// generated one, with the divider and labels (`overlay`, premultiplied) on top. Record is the shown frame.
+kernel void record_kernel(texture2d<float> leftY [[texture(0)]], texture2d<float> leftC [[texture(1)]],
+                          texture2d<float> rightY [[texture(2)]], texture2d<float> rightC [[texture(3)]],
+                          texture2d<float> overlay [[texture(4)]],
+                          texture2d<float, access::write> outY [[texture(5)]],
+                          texture2d<float, access::write> outC [[texture(6)]],
+                          constant float2 &params [[buffer(0)]],
+                          constant ColourParams &colour [[buffer(1)]],
+                          uint2 gid [[thread_position_in_grid]]) {
+    uint2 size = uint2(outY.get_width(), outY.get_height());
+    if (gid.x * 2 >= size.x || gid.y * 2 >= size.y) { return; }
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    bool compare = params.x > 0.5;
+    // A block never straddles the divider (the width is even), so one side serves all four pixels.
+    float2 blockUV = (float2(gid) + 0.5) / float2(size / 2);
+    bool left = compare && blockUV.x < 0.5;
+    float2 cbcr = left ? leftC.sample(s, blockUV).rg : rightC.sample(s, blockUV).rg;
+    float3 sum = float3(0);
+    for (uint j = 0; j < 2; j++) {
+        for (uint i = 0; i < 2; i++) {
+            uint2 px = gid * 2 + uint2(i, j);
+            float2 uv = (float2(px) + 0.5) / float2(size);
+            float3 rgb = left ? tween_shown(leftY, s, uv, float2(px), cbcr, params.y, colour)
+                              : tween_shown(rightY, s, uv, float2(px), cbcr, params.y, colour);
+            if (compare) {
+                float4 o = overlay.sample(s, uv);
+                rgb = rgb * (1.0 - o.a) + o.rgb;
+            }
+            float y = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+            outY.write(float4(16.0 / 255.0 + y * (219.0 / 255.0)), px);
+            sum += rgb;
+        }
+    }
+    float3 rgb = sum * 0.25;
+    float y = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+    float cb = (rgb.b - y) / 1.8556, cr = (rgb.r - y) / 1.5748;
+    outC.write(float4(128.0 / 255.0 + cb * (224.0 / 255.0), 128.0 / 255.0 + cr * (224.0 / 255.0), 0, 0), gid);
 }

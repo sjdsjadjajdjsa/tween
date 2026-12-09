@@ -52,7 +52,7 @@ Over 11,700 real-play gaps with *Gentle*, the guard skipped 25 generated frames 
 
 - **CPU:** 38-41 % of one core with Neural and the guard on (sampled with `ps`).
 - **Memory:** ~265 MB resident, ~355 MB footprint including GPU buffers; flat after a few minutes of warm-up. `leaks` finds nothing of Tween's.
-- **Recording:** ~1.7 ms while it runs (present 5.9 → 7.3 ms), nothing after.
+- **Recording:** in v1.1, **+6 ms while it ran**: fullscreen Neural play went from 36.2 to 42.6 ms, all of it in the commit → screen step (present 2.6 → 8.9 ms, `live.log`, 2026-12-09). The cause was not the encoder but the **recording badge**: its pulsing dot, and the Liquid Glass under it re-blurring the moving picture, make macOS composite every frame instead of sending Tween's frames straight to the display. Measured offline in fullscreen: no badge 3.1 ms, a still plain badge 3.1, a still glass badge 7.3, a pulsing badge 9.1. Since 1.2 the badge is still and plain, and recording itself writes NV12 straight from one compute pass (0.1-0.2 ms GPU, about half the CPU of the old BGRA path). Expected cost now: ~0 ms, **still to be confirmed in real play** with `scripts/session-report.py`. The earlier 1.7 ms figure came from a windowed session, where macOS composites anyway.
 - **Sound:** 13.8 ms card input buffer and an 11.2 ms output buffer (USB DAC); Tween's own queue stays at 11-21 ms and can't grow.
 
 ## The delay does not drift
