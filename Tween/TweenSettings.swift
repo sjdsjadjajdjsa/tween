@@ -14,6 +14,10 @@ enum SettingKey {
             introSounds: true,
             appearance: Appearance.auto.rawValue,
             panelStyle: PanelStyle.glass.rawValue,
+            // The setup CJ landed on after real play: Neural, smooth to 60, gentle guard.
+            "frameGenMethod": "neural",
+            "frameGenTarget": "sixty",
+            "motionGuardLevel": "gentle",
         ])
     }
 }

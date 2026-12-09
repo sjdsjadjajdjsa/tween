@@ -51,6 +51,7 @@ final class GenLog {
     private let lock = NSLock()
     private let startTime = CACurrentMediaTime()
     private var lastFlush = 0.0
+    private var lastFileWrite = 0.0
     private let url: URL = {
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Tween/Diagnostics")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -76,6 +77,9 @@ final class GenLog {
 
         recent.append(contentsOf: rows)
         if recent.count > 4000 { recent.removeFirst(recent.count - 4000) }   // ~2 min at 30 gaps/s
+        // The file is for tuning only: refresh it every 10 s instead of rewriting it on every line.
+        let write = CACurrentMediaTime() - lastFileWrite > 10
+        lastFileWrite = write ? CACurrentMediaTime() : lastFileWrite
         var text = "time_s,note,gap,queue,mid,est,sleep_asked,sleep,mid_nd,mid_pres,real_nd,real_pres,real_total,busy,mid_draw,mid_encode,mid_commit,real_draw,real_encode,real_commit,mid_pool,mid_proc,idle\n"
         for r in recent {
             text += String(format: "%.2f,%@,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
@@ -84,7 +88,7 @@ final class GenLog {
                            r.busy, r.midDraw, r.midEncode, r.midCommit, r.realDraw, r.realEncode, r.realCommit,
                            r.midPool, r.midProc, r.idle)
         }
-        try? text.write(to: url, atomically: true, encoding: .utf8)
+        if write { try? text.write(to: url, atomically: true, encoding: .utf8) }
 
         func mean(_ pick: (Row) -> Double) -> Double {
             var sum = 0.0, n = 0

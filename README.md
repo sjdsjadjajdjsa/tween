@@ -43,6 +43,20 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 
 Every experimental feature is tested against *off* and only ships if it looks or feels better.
 
+### What it costs
+
+Measured on the Mac mini (M-series, 24 GB) with Neural on, 1080p60, full screen:
+
+| | |
+|---|---|
+| CPU | ~39 % of one core |
+| Memory | ~260 MB |
+| Delay without frame generation (Instant) | ~3.4 ms |
+| Delay with Neural | ~37 ms |
+| Delay with Lookahead (experimental) | ~5 ms |
+
+Nothing is uploaded, nothing phones home: the picture stays in the GPU's shared memory and Tween writes only local logs.
+
 ### Roadmap
 
 1. **Lookahead** — built as an experimental Method (real frame at once, gap predicted, ~5 ms). Next: judge the prediction on real play and tune it.

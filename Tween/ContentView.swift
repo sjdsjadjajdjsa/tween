@@ -283,6 +283,10 @@ private struct FrameGenPanel: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
+            // Switching method or target changes how much explaining there is; grow into it instead of jumping.
+            .animation(.smooth(duration: 0.28), value: model.frameGenMethod)
+            .animation(.smooth(duration: 0.28), value: model.frameGenTarget)
+            .animation(.smooth(duration: 0.2), value: on)
 
             Divider().padding(.vertical, 4)
 

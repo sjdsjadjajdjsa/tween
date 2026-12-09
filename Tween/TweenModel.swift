@@ -107,7 +107,7 @@ final class TweenModel {
         instant = d.bool(forKey: Keys.instant)
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
-        frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "off"
+        frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
         frameGenTarget = d.string(forKey: Keys.frameGenTarget) ?? "sixty"
         motionGuardLevel = d.string(forKey: Keys.motionGuard) ?? "gentle"
         applyMotionGuard()
