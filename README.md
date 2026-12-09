@@ -38,7 +38,7 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 |---|---|
 | Capture card picture and sound, 1080p60, NV12 | ✅ |
 | **Mac delay** ~10 ms, or **~3.4 ms** fullscreen with **Instant** | ✅ |
-| **Neural** frame generation: Apple's low-latency interpolation model, ~16 ms per generated frame | ✅ |
+| **Neural** frame generation: Apple's low-latency interpolation model on the **Neural Engine**, ~16 ms per generated frame ([how it works](#frame-generation)) | ✅ |
 | Even frame pacing: 30 → 60, or **Double** (60 → 120, see the note below), still screens and pauses left alone | ✅ |
 | **Record Compare**: split-screen video, original vs Neural, 1080p60, with the card's sound | ✅ |
 | Liquid launch animation with sound, Metal shaders, no files | ✅ |
@@ -48,7 +48,7 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 | **Motion guard** (Off / Gentle / Strong): skips the generated frame in camera turns and shows the real frame at once (~5 ms instead of ~40) | ✅ |
 | **Diagnostics**: live delay graph and a breakdown of where each generated frame's time goes | ✅ |
 | **Lookahead** (experimental): real frame the moment it arrives, the gap predicted — **~5 ms** instead of ~39 | 🧪 |
-| Neural delay measured and trimmed (full screen 63 → 39 ms) | ✅ |
+| Neural delay measured and trimmed (full screen 63 → ~37 ms) | ✅ |
 | **Flow**: fast GPU frame generation | 🧪 planned |
 
 Every experimental feature is tested against *off* and only ships if it looks or feels better.
@@ -104,6 +104,25 @@ Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~
 
 **Double** on a 60 FPS game would need a generated frame inside an 8 ms half-gap; the model takes ~16 ms, so Neural doesn't attempt it. Lookahead can fill those gaps, with the same prediction caveats.
 
+## Frame generation
+
+A console game that renders at 30 FPS sends the Mac 60 pictures a second, but only every second one is new — the other is a repeat. Tween fills that empty moment with a frame the game never rendered, so the picture moves at 60.
+
+| Method | What it does | Does the work | Mac delay | Best for |
+|---|---|---|---|---|
+| **Off** | Shows the newest real frame the instant it arrives. | — | ~3.4 ms | 60 FPS games, the cleanest picture |
+| **Neural** | *Interpolation.* Holds the newest real frame, asks Apple's low-latency frame interpolation model for the picture halfway between the last two real frames, shows that, then shows the real one half a gap later. | VideoToolbox model on the **Neural Engine** (ANE) and GPU | ~37 ms | 30 FPS games: smooth and clean |
+| **Lookahead** 🧪 | *Extrapolation.* Shows the real frame immediately, then predicts the next one from the camera's motion and warps it on the GPU. | Vision optical flow + Metal | ~5 ms | fast games where delay matters more than a perfect edge |
+
+The two differ in a way you can see:
+
+- **Interpolation** knows what happens on *both* sides of the frame it makes, so the picture stays true — even thin detail like hair. The price is time: the real frame has to wait while the model works, so ~37 ms instead of ~5.
+- **Extrapolation** can only look backwards. It is fast, but a guess can smear at the edges, on the HUD, and on fast-moving characters. It is also the only way to fill a 60 FPS game's 8 ms gap, since Neural needs ~16 ms.
+
+**Smooth to** decides how much is generated: *60 fps* fills 30 FPS games and leaves 60 FPS games alone; *Double* fills every gap (30 → 60, 60 → 120). **Motion guard** throws the generated frame away in very fast camera turns, where any interpolation glitches, and shows the real frame at once.
+
+The model is Apple's, run through VideoToolbox's low-latency frame interpolation API — Tween doesn't ship a network of its own. What Tween adds is the timing: the zero-copy pixel paths, the even spacing, the guard, the split-screen recording and the fallbacks when the machine can't keep up.
+
 ## Requirements
 
 - A Mac with Apple Silicon, macOS 26 or later
@@ -145,11 +164,11 @@ In the middle of the picture everything hides, including the pointer. Settings a
 
 Keyboard: **⌃⌘F** fullscreen, **⌘,** settings. Every panel choice, including the frame generation mode, comes back the way you left it.
 
-### Frame generation
+### Frame Gen panel
 
 | Control | What it does |
 |---|---|
-| **Method: Off / Neural / Lookahead** | *Neural* adds a generated frame between every two real ones (smooth; the real frame waits ~37 ms). *Lookahead* shows the real frame the moment it arrives and predicts the rest of the gap from the camera's motion (responsive, ~5 ms; the prediction can smear at the edges). Off by default. |
+| **Method: Off / Neural / Lookahead** | *Neural* adds a generated frame between every two real ones (smooth; the real frame waits ~37 ms). *Lookahead* shows the real frame the moment it arrives and predicts the rest of the gap from the camera's motion (responsive, ~5 ms; the prediction can smear at the edges). Neural is the default; [the two methods in full](#frame-generation). |
 | **Smooth to: 60 fps / Double** | *60 fps* smooths 30 FPS games to 60 and leaves 60 FPS games alone. *Double* doubles anything: 30 → 60, 60 → 120. |
 | **Motion guard: Off / Gentle / Strong** | In camera turns, thin details like hair can glitch in a generated frame. The guard measures camera speed and, where it fires, drops the generated frame and shows the real one immediately — the most responsive the picture gets, at the game's own frame rate. *Gentle* fires on really fast spins, *Strong* on ordinary turns. It can't add delay. |
 | **Instant** | Shows each frame the moment it's ready instead of waiting for the screen's refresh. Lowest delay; a thin tear line can appear in fast motion. |

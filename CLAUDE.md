@@ -127,6 +127,10 @@ Pipeline: `showLookahead` draws the real frame at once, starts the flow, waits u
 
 **Version and install (2026-12-08):** 0.2.0 (2), shown in Settings. `scripts/build-run.sh` now also installs a copy at `/Applications/Tween.app` with `ditto` and opens that, so the app CJ uses is a real app rather than a DerivedData path.
 
+## Neural is Apple's model (naming)
+
+Neural = `VTLowLatencyFrameInterpolationConfiguration` (VideoToolbox, macOS 26), Apple's low-latency frame interpolation model; it runs on the **Neural Engine** (ANE) and GPU. "ANR" is not a thing - CJ saw it somewhere; the chip block is the ANE. Tween ships no network of its own; the README says so. Lookahead is ours: Vision optical flow + a Metal warp (extrapolation, ~5 ms).
+
 ## Motion guard (2026-12-08)
 
 Thin details (Arthur's hair) glitch in generated frames during fast spins, worst at a standstill (CJ saw the same on Veyra with a 4060: inherent to interpolation). First try used mean brightness change: **never fired** (spins over grass barely change brightness). Now `MotionEstimator.swift`: 80×45 grid (each cell = avg of 4×4 points, from the capture buffer on the capture thread, only while the guard is on), exhaustive shift search ±14×±7 cells (24 px/cell), ~0.45 ms, accurate to one cell in offline tests (4 points/cell was fooled by fine texture). Runs on a global queue **while** Neural makes the mid frame, so **no added delay**; if slide > limit or leftover error > cut limit, the mid is dropped and the real frame keeps its slot. **Tuned from a 4-min RDR2 session (6,900 gaps):** slides were 0–24 px for 81%, and spins topped out at ~144–192 px per game frame (only 2 above 240); leftover error mostly <12. The first limits (216/120 px) almost never fired, so now **Gentle = 140 px or error >15 (~1.3% of gaps), Strong = 90 px or error >12 (~3%)**. CJ: still a bit glitchy, doesn't want to spend much more on it; the rest is inherent (Flow later). Setting `motionGuardLevel` off/gentle(default)/strong, segmented picker in the Frame Gen panel. `live.log` `guard=` = frames skipped per second.
@@ -138,6 +142,10 @@ Thin details (Arthur's hair) glitch in generated frames during fast spins, worst
 ## Resource use (2026-12-08, Neural + Gentle guard, RDR2)
 
 Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagnostics/usage.log`, sampled with `ps`). No Neural-off baseline yet. CJ wants Tween to cost the Mac next to nothing: find what the 39% is (render-thread sleep/semaphores, per-frame grids, SwiftUI stats timer).
+
+## The card can fall back to 20 fps (fixed 2026-12-08)
+
+Pressing **Record Compare** dropped the card from 60 to 20 Hz at that instant (proven in `live.log` at 7:49:57): adding the recorder's audio tap reconfigures the session and macOS resets the device to its default format - the same fallback guarded against at startup. At 20 Hz the even-spacing half-gap is 25 ms, so delay went ~37 → ~45 and stayed there after stopping, which read as "recording and then Tween both add delay". Fixed: `CaptureEngine.restoreChosenFormat()` after every audio-tap commit, plus a ~2 s watchdog (`watchFormat`) that puts the chosen format back for any cause and shows a toast. `live.log` now has `rec=on/off`. Recording costs ~1.7 ms while it runs (present 5.9 → 7.3), nothing after.
 
 ## Record Compare (shipped 2026-12-08)
 
