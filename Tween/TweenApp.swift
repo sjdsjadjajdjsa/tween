@@ -26,8 +26,6 @@ struct TweenApp: App {
                     .keyboardShortcut("s", modifiers: [.control, .command])
                 Button(model.recordingSince == nil ? "Record" : "Stop Recording") { model.toggleClipRecording() }
                     .keyboardShortcut("r", modifiers: [.control, .command])
-                Button("Save Replay") { model.saveReplay() }
-                    .keyboardShortcut("c", modifiers: [.control, .command])
                 Divider()
                 Button("Next frame generation method") { model.cycleMethod() }
                     .keyboardShortcut("m", modifiers: [.control, .command])

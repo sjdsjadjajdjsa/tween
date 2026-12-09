@@ -504,10 +504,6 @@ private struct ControlBar: View {
                 .help(model.canRecordCompare || compareOn
                       ? "Records a split-screen video: original on the left, Neural on the right. Saved to Movies → Tween."
                       : "Turn on Neural in the left panel to compare.")
-                if model.instantReplay {
-                    ControlButton("Save Replay", systemImage: "gobackward.30") { model.saveReplay() }
-                        .help("Saves the last 30 seconds to Movies → Tween. ⌃⌘C")
-                }
                 ControlButton("Diagnostics", systemImage: "chart.xyaxis.line") { onDiagnostics() }
                     .help("Live delay graph and where each generated frame's time goes.")
                 ControlButton("Reconnect", systemImage: "arrow.clockwise") { model.reconnect() }
