@@ -192,6 +192,11 @@ The multi-frame rewrite moved the camera-motion estimate *inside* the generation
 - All panels use one corner radius, 26, `style: .continuous` (the macOS squircle) - earlier there were 24 and 26 and two corner styles.
 - The Sound panel's device line is truncated in the middle with the full name in a tooltip, so a long DAC name can't push the panel's layout.
 
+## Colour grading and the quality setting that did not ship (2026-12-09)
+
+- **Picture panel** (right edge, under Sound): Saturation 0-200 %, Vibrance / Contrast / Warmth -100…+100, neutral by default, Reset. All of it is a `ColourParams` uniform applied in `tween_fragment_nv12`, `tween_fragment_warp` and the RGB fallback, in the draw that already happens - no extra pass, no delay. Neutral values keep the picture bit-identical, so it cannot regress anyone who leaves it alone.
+- **Half-size interpolation (Full / Auto / Fast) was built and reverted the same night.** The idea: run the model at 960x540 when 1080p cannot finish in its slot, so the cadence becomes exact. It fails because the card's frames cannot be locked on the render thread (`CVPixelBufferLockBaseAddress` fails while the GPU holds the texture), so the scaled pair was never produced and the model returned nil - frame generation silently stopped (`note=nil1/2`, `model=0.0`). The fix is to scale on the capture thread or in Metal. Do not re-add the setting until that is done.
+
 ## The pacing was presenting a draw late, every gap (fixed 2026-12-09)
 
 The generated frame's slot is `arrival + gap/2`, but the code slept *until* that slot and only then issued the draw - so the frame was presented a draw (3-5 ms) after its slot, every single gap. Subtracting the measured draw lead (`drawLeadMs`, an exponential average of drawable + encode + commit) from the sleep puts the present on the slot instead.

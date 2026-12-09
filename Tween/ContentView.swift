@@ -65,8 +65,11 @@ struct ContentView: View {
                 HStack {
                     Spacer()
                     if openEdge == .trailing {
-                        SoundPanel(model: model)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        VStack(spacing: 14) {
+                            SoundPanel(model: model)
+                            PicturePanel(model: model)
+                        }
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
                 .padding(.trailing, 14)
@@ -351,6 +354,61 @@ private struct FrameGenPanel: View {
 }
 
 // MARK: - Right: sound
+
+/// Colour controls for the picture. Every value is applied inside the draw that already happens, so nothing
+/// here can add a frame or a millisecond.
+private struct PicturePanel: View {
+    @Bindable var model: TweenModel
+
+    private var offTarget: Bool {
+        abs(model.saturation - 1) < 0.001 && abs(model.vibrance) < 0.001
+            && abs(model.contrast) < 0.001 && abs(model.temperature) < 0.001
+    }
+
+    var body: some View {
+        PanelCard(title: "Picture", systemImage: "paintpalette.fill") {
+            VStack(alignment: .leading, spacing: 10) {
+                slider("Saturation", value: $model.saturation, range: 0...2, readout: "\(Int((model.saturation * 100).rounded()))%")
+                slider("Vibrance", value: $model.vibrance, range: -1...1, readout: signed(model.vibrance))
+                slider("Contrast", value: $model.contrast, range: -1...1, readout: signed(model.contrast))
+                slider("Warmth", value: $model.temperature, range: -1...1, readout: signed(model.temperature))
+                HStack {
+                    Button("Reset") {
+                        model.saturation = 1
+                        model.vibrance = 0
+                        model.contrast = 0
+                        model.temperature = 0
+                    }
+                    .disabled(offTarget)
+                    Spacer()
+                    Text(offTarget ? "Neutral" : "Graded")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Brighter colour without touching the delay: this runs in the same shader that draws the picture.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func signed(_ value: Double) -> String {
+        let percent = Int((value * 100).rounded())
+        return percent > 0 ? "+\(percent)" : "\(percent)"
+    }
+
+    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, readout: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title).font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                Text(readout).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+            }
+            Slider(value: value, in: range).controlSize(.small)
+        }
+    }
+}
 
 private struct SoundPanel: View {
     @Bindable var model: TweenModel

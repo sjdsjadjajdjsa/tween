@@ -17,6 +17,10 @@ enum SettingKey {
             // The setup CJ landed on after real play: Neural, smooth to 60, gentle guard.
             "frameGenMethod": "neural",
             "frameGenTarget": "60",
+            "saturation": 1.0,
+            "vibrance": 0.0,
+            "contrast": 0.0,
+            "temperature": 0.0,
             "motionGuardLevel": "gentle",
             "instant": true,
             "sharpen": 0.0,

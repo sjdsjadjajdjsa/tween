@@ -29,6 +29,17 @@ final class TweenModel {
     private var emptySignalTicks = 0
 
     // Settings, remembered between launches.
+    /// Colour look, neutral at these values. Applied in the display shader, so nothing here costs delay.
+    var saturation = 1.0 { didSet { applyColour(); Self.defaults.set(saturation, forKey: Keys.saturation) } }
+    var vibrance = 0.0 { didSet { applyColour(); Self.defaults.set(vibrance, forKey: Keys.vibrance) } }
+    var contrast = 0.0 { didSet { applyColour(); Self.defaults.set(contrast, forKey: Keys.contrast) } }
+    var temperature = 0.0 { didSet { applyColour(); Self.defaults.set(temperature, forKey: Keys.temperature) } }
+
+    func applyColour() {
+        renderer?.setColour(saturation: Float(saturation), vibrance: Float(vibrance),
+                            contrast: Float(contrast), temperature: Float(temperature))
+    }
+
     var instant = false {
         didSet { renderer?.instant = instant; Self.defaults.set(instant, forKey: Keys.instant) }
     }
@@ -76,6 +87,8 @@ final class TweenModel {
     private enum Keys {
         static let instant = "instant", volume = "volume", muted = "muted"
         static let sharpen = "sharpen"
+        static let saturation = "saturation", vibrance = "vibrance"
+        static let contrast = "contrast", temperature = "temperature"
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
     }
@@ -130,6 +143,10 @@ final class TweenModel {
         let d = Self.defaults
         instant = d.bool(forKey: Keys.instant)
         sharpen = d.double(forKey: Keys.sharpen)
+        saturation = d.object(forKey: Keys.saturation) as? Double ?? 1
+        vibrance = d.object(forKey: Keys.vibrance) as? Double ?? 0
+        contrast = d.object(forKey: Keys.contrast) as? Double ?? 0
+        temperature = d.object(forKey: Keys.temperature) as? Double ?? 0
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
@@ -144,6 +161,7 @@ final class TweenModel {
         applyMotionGuard()
         renderer?.instant = instant  // didSet doesn't run inside init
         renderer?.setSharpen(Float(sharpen))
+        applyColour()
         renderer?.onFirstPresent = { [weak self] in
             DispatchQueue.main.async {
                 guard let self, !self.firstFrameShown else { return }

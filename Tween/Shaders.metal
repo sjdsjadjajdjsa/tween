@@ -31,10 +31,44 @@ static inline float tween_sharpen(texture2d<float> luma, sampler s, float2 uv, f
     return saturate(y + amount * (4.0 * y - around));
 }
 
+// Colour grading for the picture: saturation, vibrance, contrast and warmth, applied in the draw that is
+// already happening, so it costs nothing and adds no delay. Values are neutral at 0 (saturation 1).
+struct ColourParams {
+    float saturation;
+    float vibrance;
+    float contrast;
+    float temperature;
+};
+
+static inline float3 tween_grade(float3 rgb, constant ColourParams &c) {
+    if (c.temperature != 0.0) {
+        rgb.r *= 1.0 + 0.15 * c.temperature;
+        rgb.b *= 1.0 - 0.15 * c.temperature;
+    }
+    if (c.contrast != 0.0) {
+        rgb = saturate((rgb - 0.5) * (1.0 + c.contrast) + 0.5);
+    }
+    float saturation = c.saturation;
+    if (c.vibrance != 0.0) {
+        // Vibrance favours the pixels that have little colour to begin with, so skin and sky gain without
+        // the whole picture turning neon.
+        float highest = max(max(rgb.r, rgb.g), rgb.b);
+        float lowest = min(min(rgb.r, rgb.g), rgb.b);
+        float existing = highest <= 0.0001 ? 0.0 : (highest - lowest) / highest;
+        saturation += c.vibrance * (1.0 - existing);
+    }
+    if (saturation != 1.0) {
+        float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+        rgb = mix(float3(luma), rgb, saturation);
+    }
+    return saturate(rgb);
+}
+
 fragment float4 tween_fragment_nv12(VOut in [[stage_in]],
                                     texture2d<float> luma [[texture(0)]],
                                     texture2d<float> chroma [[texture(1)]],
-                                    constant float &sharpen [[buffer(1)]]) {
+                                    constant float &sharpen [[buffer(1)]],
+                                    constant ColourParams &colour [[buffer(2)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float y = tween_sharpen(luma, s, in.uv, sharpen);
     float2 cbcr = chroma.sample(s, in.uv).rg;
@@ -43,6 +77,7 @@ fragment float4 tween_fragment_nv12(VOut in [[stage_in]],
     float3 rgb = float3(y + 1.5748 * cbcr.y,
                         y - 0.1873 * cbcr.x - 0.4681 * cbcr.y,
                         y + 1.8556 * cbcr.x);
+    rgb = tween_grade(rgb, colour);
     return float4(saturate(rgb), 1);
 }
 
@@ -54,7 +89,8 @@ fragment float4 tween_fragment_warp(VOut in [[stage_in]],
                                     texture2d<float> chroma [[texture(1)]],
                                     texture2d<float> motion [[texture(2)]],
                                     constant float3 &params [[buffer(0)]],     // phase * sign, 1/W, 1/H
-                                    constant float &sharpen [[buffer(1)]]) {
+                                    constant float &sharpen [[buffer(1)]],
+                                   constant ColourParams &colour [[buffer(2)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
     float2 vector = motion.sample(nearest, in.uv).rg;
@@ -66,6 +102,7 @@ fragment float4 tween_fragment_warp(VOut in [[stage_in]],
     float3 rgb = float3(y + 1.5748 * cbcr.y,
                         y - 0.1873 * cbcr.x - 0.4681 * cbcr.y,
                         y + 1.8556 * cbcr.x);
+    rgb = tween_grade(rgb, colour);
     return float4(saturate(rgb), 1);
 }
 
@@ -85,7 +122,8 @@ fragment float4 tween_fragment_yuy2(VOut in [[stage_in]], texture2d<float> frame
 
 // Fallback if a card only hands over ready-made RGB frames.
 fragment float4 tween_fragment_rgb(VOut in [[stage_in]], texture2d<float> frame [[texture(0)]],
-                                   constant float &sharpen [[buffer(1)]]) {
+                                   constant float &sharpen [[buffer(1)]],
+                                   constant ColourParams &colour [[buffer(2)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float3 rgb = frame.sample(s, in.uv).rgb;
     if (sharpen > 0.001) {
@@ -96,5 +134,6 @@ fragment float4 tween_fragment_rgb(VOut in [[stage_in]], texture2d<float> frame 
                       + frame.sample(s, in.uv + float2( texel.x, 0.0)).rgb;
         rgb = saturate(rgb + sharpen * (4.0 * rgb - around));
     }
+    rgb = tween_grade(rgb, colour);
     return float4(rgb, 1);
 }

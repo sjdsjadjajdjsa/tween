@@ -168,10 +168,26 @@ final class Renderer: NSObject {
     /// Lowest delay; a thin tear line can show when the picture moves fast.
     private let lookLock = NSLock()
     private var sharpenLevel: Float = 0
+    /// Colour look: saturation 1 = neutral, vibrance/contrast/temperature 0 = neutral.
+    private var colourLook = SIMD4<Float>(1, 0, 0, 0)
 
     /// Picture sharpening, 0...1, brightness only. Done in the display shader: no extra pass, no delay.
     func setSharpen(_ amount: Float) {
         lookLock.lock(); sharpenLevel = min(max(amount, 0), 1); lookLock.unlock()
+    }
+
+    /// Colour look, applied in the same draw as the picture: saturation (1 = unchanged), vibrance, contrast
+    /// and temperature, each -1...1.
+    func setColour(saturation: Float, vibrance: Float, contrast: Float, temperature: Float) {
+        lookLock.lock()
+        colourLook = SIMD4<Float>(min(max(saturation, 0), 2), min(max(vibrance, -1), 1),
+                                  min(max(contrast, -1), 1), min(max(temperature, -1), 1))
+        lookLock.unlock()
+    }
+
+    private var colour: SIMD4<Float> {
+        lookLock.lock(); defer { lookLock.unlock() }
+        return colourLook
     }
 
     private var sharpen: Float {
@@ -713,12 +729,16 @@ final class Renderer: NSObject {
         encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
         var sharpenAmount = sharpen
         encoder.setFragmentBytes(&sharpenAmount, length: MemoryLayout<Float>.stride, index: 1)
+        var colour = self.colour
+        encoder.setFragmentBytes(&colour, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
         for (i, t) in textures.enumerated() {
             encoder.setFragmentTexture(CVMetalTextureGetTexture(t), index: i)
         }
         if let flowTexture {
             encoder.setFragmentTexture(CVMetalTextureGetTexture(flowTexture), index: 2)
             encoder.setFragmentBytes(&warpParams, length: MemoryLayout<SIMD3<Float>>.stride, index: 0)
+            var warpColour = self.colour
+            encoder.setFragmentBytes(&warpColour, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
         }
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
