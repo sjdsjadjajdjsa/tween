@@ -464,20 +464,20 @@ final class Renderer: NSObject {
                 r.gap = gap * 1000
                 r.queue = (showBegan - frame.arrivalTime) * 1000
                 r.idle = (showBegan - lastShowEnd) * 1000
-                // Measure the camera's speed on the CPU while the Neural Engine makes the in-between frame.
+                // Measure the camera's speed every gap, before deciding anything: this used to run inside the
+                // generation loop, so once a fast turn latched `lastGapFast` the measurement stopped happening
+                // and the skip could never clear - frame generation stayed off for good. ~0.45 ms, once per gap.
                 let guardSetting = motionGuard
                 var motion: MotionEstimator.Motion?
-                let measured = DispatchGroup()
                 if guardSetting != nil, let before = prev.grid, let after = frame.grid {
-                    measured.enter()
-                    DispatchQueue.global(qos: .userInteractive).async {
-                        motion = MotionEstimator.estimate(previous: before, current: after)
-                        measured.leave()
-                    }
+                    motion = MotionEstimator.estimate(previous: before, current: after)
                 }
                 // A turn that was already too fast for a generated frame last gap is still too fast now:
                 // don't make one. The real frame goes up as soon as it arrives (~6 ms instead of ~37).
+                let tooFast = guardSetting.flatMap { g in motion.map { $0.pixels > g.pixels || $0.error > g.cutError } } ?? false
+                if let m = motion { motionLog.record(m, guarded: tooFast) }
                 let skipMid = guardSetting != nil && lastGapFast
+                lastGapFast = tooFast
                 // How many slots this gap has for the chosen target: the real frame plus the generated ones.
                 let gameFPS = 1 / gap
                 // Round, not floor: a 30 FPS game measured at 29.8 makes 90/29.8 = 3.02 and 90/30.2 = 2.98,
@@ -488,10 +488,8 @@ final class Renderer: NSObject {
                 let midBegan = CACurrentMediaTime()
                 var reason = "none"
                 var made = 0
-                var motionKnown = false
-                var tooFast = false
                 var lastDrawn: DrawTiming?
-                if wanted > 0 && !skipMid {
+                if wanted > 0 && !skipMid && !tooFast {
                     for index in 1...wanted {
                         // Best effort: make a frame only if its moment has not already gone by. Timing the
                         // call against the slot up front used to reject nearly every gap - the render thread
@@ -505,15 +503,6 @@ final class Renderer: NSObject {
                                                               phase: Double(index) / Double(slots)) else { reason = "nil\(index)"; break }
                         recentMidMs.append((CACurrentMediaTime() - callBegan) * 1000)
                         if recentMidMs.count > 12 { recentMidMs.removeFirst() }
-                        // The camera's speed is measured while the model works; look at it before showing anything.
-                        if !motionKnown {
-                            measured.wait()
-                            motionKnown = true
-                            if let m = motion { motionLog.record(m, guarded: guardSetting.map { m.pixels > $0.pixels || m.error > $0.cutError } ?? false) }
-                            tooFast = guardSetting.flatMap { g in motion.map { $0.pixels > g.pixels || $0.error > g.cutError } } ?? false
-                            lastGapFast = tooFast
-                            if tooFast { reason = "fast"; break }
-                        }
                         let wait = deadline - CACurrentMediaTime()
                         if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
                         lastDrawn = draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true)
@@ -522,8 +511,6 @@ final class Renderer: NSObject {
                         made += 1
                     }
                 }
-                if !motionKnown { measured.wait(); motionKnown = true }
-                if tooFast || made > 0 { lastGapFast = tooFast }
                 let midTime = CACurrentMediaTime()
                 r.mid = (midTime - midBegan) * 1000   // whole gap step: model calls plus the sleeps between
                 r.midPool = interpolator.lastPoolMs

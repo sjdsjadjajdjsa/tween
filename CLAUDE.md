@@ -175,6 +175,10 @@ CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` 
 - Bonus: Record Compare no longer reconfigures the session at all (`beginAudioTap`/`endAudioTap` only set/clear a closure), so the 20 Hz fallback cannot be triggered by recording.
 - `live.log` carries `audio=on/<buffers>`; it should climb ~94/s at 48 kHz with 512-frame buffers.
 
+## Never let a latch clear itself inside the code it gates (fixed 2026-12-08)
+
+The multi-frame rewrite moved the camera-motion estimate *inside* the generation loop. `lastGapFast` (a fast turn skips a generated frame) is set from that estimate, so once it latched true the loop was skipped, the estimate never ran again, and **frame generation stayed off for the rest of the session** - seen in the log as `gen=0` for 29 of 40 samples after a fast turn. Fixed by measuring every gap, before deciding, and assigning `lastGapFast = tooFast` unconditionally each gap. The estimator is 0.45 ms on the render thread now instead of running in parallel with the model; that is the price of the invariant.
+
 ## Quality check (PSNR) and card recovery (2026-12-08)
 
 - **PSNR quality check**: a button in the diagnostics card (Neural only). While it runs, frame generation pauses, three consecutive real frames are collected, the model is asked for the middle one from the outer two, and the result is scored against the frame it never saw (mean squared error over luma -> dB). 8 samples, ~1 s. It changes no setting and stops by itself. CJ has not pressed it yet: the number is unverified until he does.
