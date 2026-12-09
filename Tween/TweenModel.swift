@@ -18,8 +18,6 @@ final class TweenModel {
     var gameFPS: Double = 0
     var shownFPS: Double = 0
     var latencyMs: Double = 0
-    var captureMs: Double = 0
-    var displayMs: Double = 0
 
     var instant = false { didSet { renderer?.instant = instant } }
 
@@ -84,8 +82,6 @@ final class TweenModel {
             self.gameFPS = s.gameFPS
             self.shownFPS = s.shownFPS
             self.latencyMs = s.latencyMs
-            self.captureMs = s.captureMs
-            self.displayMs = s.displayMs
             self.logTick += 1
             if self.logTick % 8 == 0 { self.appendLog(s) }
         }
@@ -94,9 +90,9 @@ final class TweenModel {
     /// One line every 2 seconds in ~/Projects/Tween/Diagnostics/live.log, so a run can be read back afterwards.
     private func appendLog(_ s: FrameStats.Snapshot) {
         let fullscreen = NSApp.keyWindow?.styleMask.contains(.fullScreen) ?? false
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f delay=%.1f capture=%.1f display=%.1f instant=%@ fullscreen=%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f delay=%.1f stamp=%.1f instant=%@ fullscreen=%@\n",
                           Date().formatted(date: .omitted, time: .standard),
-                          s.signalFPS, s.gameFPS, s.shownFPS, s.latencyMs, s.captureMs, s.displayMs,
+                          s.signalFPS, s.gameFPS, s.shownFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", fullscreen ? "yes" : "no")
         guard let data = line.data(using: .utf8) else { return }
         if let handle = try? FileHandle(forWritingTo: logURL) {

@@ -3,22 +3,25 @@ import QuartzCore
 
 /// Thread-safe running figures: signal frames per second, new game frames per second,
 /// frames shown per second, and the delay from the Mac receiving a frame to it being on screen.
+///
+/// The card's own timestamps are not real capture times: a per-frame trace showed they tick at an exact
+/// 1/60 s from an anchor, while frames really arrive ~200 ppm faster and skip a slot every ~90 s.
+/// So "Mac delay" starts at arrival, which is measured; the gap to the card's stamp is kept only as
+/// `stampMs` for diagnostics.
 final class FrameStats {
     private let lock = NSLock()
     private var captures: [CFTimeInterval] = []
     private var uniques: [CFTimeInterval] = []
     private var presents: [CFTimeInterval] = []
     private var latencies: [Double] = []
-    private var captureParts: [Double] = []
-    private var displayParts: [Double] = []
+    private var stampGaps: [Double] = []
 
     struct Snapshot {
         var signalFPS: Double
         var gameFPS: Double
         var shownFPS: Double
         var latencyMs: Double
-        var captureMs: Double
-        var displayMs: Double
+        var stampMs: Double
     }
 
     func recordCapture(isNew: Bool) {
@@ -30,24 +33,17 @@ final class FrameStats {
     }
 
     func recordPresent(at time: CFTimeInterval, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval) {
-        let latency = time - captureTime
-        let capturePart = arrivalTime - captureTime
-        let displayPart = time - arrivalTime
+        let latency = time - arrivalTime
+        let stampGap = arrivalTime - captureTime
         lock.lock(); defer { lock.unlock() }
         presents.append(time)
         trim(&presents)
         if latency > 0 && latency < 1 {
             latencies.append(latency)
-            captureParts.append(max(0, capturePart))
-            displayParts.append(max(0, displayPart))
+            stampGaps.append(stampGap)
         }
-        for i in [0, 1, 2] {
-            switch i {
-            case 0: if latencies.count > 120 { latencies.removeFirst(latencies.count - 120) }
-            case 1: if captureParts.count > 120 { captureParts.removeFirst(captureParts.count - 120) }
-            default: if displayParts.count > 120 { displayParts.removeFirst(displayParts.count - 120) }
-            }
-        }
+        if latencies.count > 120 { latencies.removeFirst(latencies.count - 120) }
+        if stampGaps.count > 120 { stampGaps.removeFirst(stampGaps.count - 120) }
     }
 
     func snapshot() -> Snapshot {
@@ -60,11 +56,11 @@ final class FrameStats {
         }
         return Snapshot(signalFPS: perSecond(captures), gameFPS: perSecond(uniques),
                         shownFPS: perSecond(presents), latencyMs: avgMs(latencies),
-                        captureMs: avgMs(captureParts), displayMs: avgMs(displayParts))
+                        stampMs: avgMs(stampGaps))
     }
 
     func reset() {
-        lock.lock(); captures.removeAll(); uniques.removeAll(); presents.removeAll(); latencies.removeAll(); captureParts.removeAll(); displayParts.removeAll(); lock.unlock()
+        lock.lock(); captures.removeAll(); uniques.removeAll(); presents.removeAll(); latencies.removeAll(); stampGaps.removeAll(); lock.unlock()
     }
 
     private func trim(_ list: inout [CFTimeInterval]) {

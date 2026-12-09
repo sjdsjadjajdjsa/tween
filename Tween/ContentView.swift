@@ -134,12 +134,7 @@ private struct StatsPill: View {
                 Stat(label: "Signal", value: "\(model.resolution) · \(Int(model.signalHz.rounded())) Hz")
                 Stat(label: "Game", value: "\(Int(model.gameFPS.rounded())) fps")
                 Stat(label: "Mac delay", value: model.latencyMs > 0 ? String(format: "%.1f ms", model.latencyMs) : "—")
-                if model.latencyMs > 0 {
-                    Text(String(format: "capture %.1f · display %.1f", model.captureMs, model.displayMs))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .font(.system(.caption, design: .rounded))
-                }
+                    .help("From the frame reaching your Mac to it being on screen. The capture card's own delay can't be seen by software.")
                 if !model.hasAudio {
                     Label("No sound", systemImage: "speaker.slash").foregroundStyle(.secondary)
                 }

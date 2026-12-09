@@ -42,16 +42,19 @@ Swift 5 mode · SwiftUI (Liquid Glass: `.glassEffect`, `.buttonStyle(.glass)`) �
 8. **Game Mode**: `LSSupportsGameMode`, `GCSupportsGameMode` and the games category are in the built app (verified). It turns on in fullscreen after a few seconds.
 9. The scheme runs a **Release** build with no debugger attached (shared scheme in `xcshareddata`).
 
-## Measured delay (Mac delay = card timestamp → on screen)
+## Measured delay (Mac delay = frame reaches the Mac → on screen)
 
-| Setup | Total | Capture | Display |
-|---|---|---|---|
-| YUY2, windowed | ~33.6 ms | ~24 ms | ~9.6 ms |
-| **NV12, windowed** | **~25 ms** | **~15 ms** | ~10 ms |
-| NV12, fullscreen, Instant off | 24–40 ms | 14–30 ms (swings) | ~10.2 ms |
-| **NV12, fullscreen, Instant on** | **~21–37 ms** | 14–30 ms (swings) | **~3.4 ms** |
+| Setup | Mac delay |
+|---|---|
+| Windowed, vsync | ~10.5 ms |
+| Fullscreen, vsync | ~10.2 ms |
+| **Fullscreen, Instant on** | **~3.4 ms** (no dropped frames) |
 
-Test drive 2026-12-08: Instant cuts display delay ~10.2 → ~3.4 ms with no dropped frames (shown ~60). Game FPS reads 30 correctly while driving (the earlier 0 was a still screen). **Capture delay is a sawtooth**: it jumps to ~30 ms then falls ~1 ms every 6 s to ~14 ms, repeating every ~84 s. Likely card-clock vs host-clock drift in `CMSyncConvertTime` (CaptureEngine.swift ~line 197) plus resync, not real lag; the earlier "~15 ms" was probably a low point. Fix the measurement before trusting capture numbers. The stats are labeled honestly ("Mac delay"); the card's own internal delay isn't visible to software. Don't make numbers look better than they are.
+**The card's timestamps aren't real capture times** (per-frame trace, 2026-12-08): they tick at exactly 1/60 s from an anchor, while frames really arrive ~200 ppm faster and skip one slot (a 35 ms gap) every ~90 s. So "card stamp → arrival" was a sawtooth between ~12 and ~33 ms that measured nothing; the old "capture ~15/24 ms" figures were points on it. Since then **Mac delay starts at arrival** and the pill shows only that (tooltip says the card's own delay is invisible to software). `live.log` keeps the old gap as `stamp=` for diagnostics only.
+
+The card's real delay (HDMI in → Mac) needs a hardware test, e.g. a **loopback**: Mac HDMI out → capture card, Tween flashes a patch and times when it comes back in.
+
+The ~90 s skipped slot is real: one frame shows twice. Barely matters at 30 fps game, but frame gen should treat that gap as a hiccup, not a scene change.
 
 ## UI (CJ likes it; keep the feel)
 
@@ -65,11 +68,13 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 ## Diagnostics
 
 - `~/Projects/Tween/Diagnostics/formats.txt`: every format the card offers, the chosen one (`*`), the active format, and whether the Game Mode keys are in the built app.
-- `~/Projects/Tween/Diagnostics/live.log`: one line every 2 s: signal, game, shown, delay, capture, display, instant, fullscreen. Use it to watch a play session without interrupting CJ.
+- `~/Projects/Tween/Diagnostics/live.log`: one line every 2 s: signal, game, shown, delay (arrival → screen), stamp (diagnostic only), instant, fullscreen. Use it to watch a play session without interrupting CJ.
 - `Diagnostics/` is git-ignored.
 
 ## Known issues / to check
 
+- **Instant isn't saved**: it resets to off on every launch. Persist it (UserDefaults).
+- **Game FPS may miss slow cinematic pans**: the DuplicateDetector threshold (mean |ΔY| > 0.6 on a 96×54 grid) was a guess. Test it before frame gen relies on it.
 - **Signing: fixed (2026-12-08).** Automatic signing with CJ's Personal Team `JP67K4Q5G4`; camera/mic popups no longer return on relaunch. CJ clicked **Allow** (not Always Allow) on the Keychain popups for `codesign`, so builds may ask for the Mac login password again; tell CJ to click **Always Allow** next time.
 - **`xcode-select` points at Command Line Tools**, so plain `xcodebuild` fails. Prefix builds with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until CJ runs `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
 - The built app lives in DerivedData (`~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app`); CJ can't easily find it to reopen. Open it for CJ with `open`, or offer an Applications copy / Dock shortcut.
