@@ -34,9 +34,23 @@ final class TweenModel {
         didSet { applyVolume(); Self.defaults.set(muted, forKey: Keys.muted) }
     }
 
+    /// Frame generation: "off" or "neural". Neural loads its model in the background (~1.6 s, during the intro).
+    var frameGenMethod = "off" {
+        didSet { Self.defaults.set(frameGenMethod, forKey: Keys.frameGenMethod); applyFrameGen() }
+    }
+    /// "sixty": smooth 30 fps games to 60, leave 60 fps games alone. "double": double any game (30 → 60, 60 → 120).
+    var frameGenTarget = "sixty" {
+        didSet { Self.defaults.set(frameGenTarget, forKey: Keys.frameGenTarget); applyFrameGen() }
+    }
+    /// "" when frame gen is running or off; otherwise what it's doing ("Warming up…") or why it can't run.
+    var frameGenStatus = ""
+    var generatedFPS: Double = 0
+    private var interpolator: NeuralInterpolator?
+
     private static let defaults = UserDefaults.standard
     private enum Keys {
         static let instant = "instant", volume = "volume", muted = "muted"
+        static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
     }
 
     /// A short note that fades out, e.g. after saving a screenshot.
@@ -65,6 +79,8 @@ final class TweenModel {
         instant = d.bool(forKey: Keys.instant)
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
+        frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "off"
+        frameGenTarget = d.string(forKey: Keys.frameGenTarget) ?? "sixty"
         renderer?.instant = instant  // didSet doesn't run inside init
         renderer?.onFirstPresent = { [weak self] in
             DispatchQueue.main.async {
@@ -73,6 +89,51 @@ final class TweenModel {
                 let ms = (CACurrentMediaTime() - self.launchTime) * 1000
                 self.appendLine(String(format: "%@ startup: first frame on screen %.0f ms after launch\n",
                                        Date().formatted(date: .omitted, time: .standard), ms))
+            }
+        }
+        applyFrameGen()  // didSet doesn't run inside init
+    }
+
+    /// Starts, retargets or stops frame generation to match the settings.
+    private func applyFrameGen() {
+        guard let renderer else { return }
+        let target: Renderer.FrameGenTarget = frameGenTarget == "double" ? .double : .sixty
+        guard frameGenMethod == "neural" else {
+            renderer.setFrameGen(nil, target: target)
+            interpolator?.stop()
+            interpolator = nil
+            frameGenStatus = ""
+            return
+        }
+        if let interpolator {
+            if interpolator.isReady { renderer.setFrameGen(interpolator, target: target) }
+            return
+        }
+        guard NeuralInterpolator.isSupported else {
+            frameGenStatus = "This Mac doesn't support Neural frame generation."
+            return
+        }
+        frameGenStatus = "Warming up…"
+        let starting = NeuralInterpolator()
+        interpolator = starting
+        let began = CACurrentMediaTime()
+        starting.start { [weak self] state in
+            DispatchQueue.main.async {
+                guard let self, self.interpolator === starting else { return }
+                switch state {
+                case .ready:
+                    self.frameGenStatus = ""
+                    let target: Renderer.FrameGenTarget = self.frameGenTarget == "double" ? .double : .sixty
+                    renderer.setFrameGen(starting, target: target)
+                    self.appendLine(String(format: "%@ neural: model ready in %.0f ms\n",
+                                           Date().formatted(date: .omitted, time: .standard),
+                                           (CACurrentMediaTime() - began) * 1000))
+                case .unavailable(let why):
+                    self.frameGenStatus = why
+                    self.interpolator = nil
+                case .warmingUp:
+                    break
+                }
             }
         }
     }
@@ -111,6 +172,7 @@ final class TweenModel {
             self.gameFPS = s.gameFPS
             self.shownFPS = s.shownFPS
             self.latencyMs = s.latencyMs
+            self.generatedFPS = s.generatedFPS
             self.logTick += 1
             if self.logTick % 8 == 0 { self.appendLog(s) }
         }
@@ -119,10 +181,10 @@ final class TweenModel {
     /// One line every 2 seconds in ~/Projects/Tween/Diagnostics/live.log, so a run can be read back afterwards.
     private func appendLog(_ s: FrameStats.Snapshot) {
         let fullscreen = NSApp.keyWindow?.styleMask.contains(.fullScreen) ?? false
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f delay=%.1f stamp=%.1f instant=%@ fullscreen=%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ fullscreen=%@\n",
                           Date().formatted(date: .omitted, time: .standard),
-                          s.signalFPS, s.gameFPS, s.shownFPS, s.latencyMs, s.stampMs,
-                          instant ? "on" : "off", fullscreen ? "yes" : "no")
+                          s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.latencyMs, s.stampMs,
+                          instant ? "on" : "off", frameGenMethod == "neural" ? frameGenTarget : "off", fullscreen ? "yes" : "no")
         appendLine(line)
     }
 

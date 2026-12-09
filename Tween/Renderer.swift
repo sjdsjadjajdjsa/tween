@@ -21,7 +21,8 @@ final class Renderer: NSObject {
     private var textureCache: CVMetalTextureCache?
 
     private let mailboxLock = NSLock()
-    private var mailbox: (buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval)?
+    private typealias Frame = (buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval, isNew: Bool)
+    private var mailbox: Frame?
     private let wake = DispatchSemaphore(value: 0)
     private let duplicates = DuplicateDetector()
     private var latest: CVPixelBuffer?
@@ -30,6 +31,27 @@ final class Renderer: NSObject {
 
     /// Called once, on any thread, when the very first frame is on screen.
     var onFirstPresent: (() -> Void)?
+
+    // MARK: Frame generation
+
+    enum FrameGenTarget { case sixty, double }
+
+    private let frameGenLock = NSLock()
+    private var frameGenSetting: (interpolator: NeuralInterpolator, target: FrameGenTarget)?
+    private var lastReal: Frame?   // render thread only
+    private var lastNewArrival: CFTimeInterval = 0   // capture thread only
+
+    /// Turns frame generation on (with a ready interpolator) or off (nil).
+    func setFrameGen(_ interpolator: NeuralInterpolator?, target: FrameGenTarget) {
+        frameGenLock.lock()
+        frameGenSetting = interpolator.map { ($0, target) }
+        frameGenLock.unlock()
+    }
+
+    private var frameGen: (interpolator: NeuralInterpolator, target: FrameGenTarget)? {
+        frameGenLock.lock(); defer { frameGenLock.unlock() }
+        return frameGenSetting
+    }
 
     /// Builds the renderer, or nil if this Mac's GPU can't be set up.
     static func make() -> Renderer? {
@@ -80,11 +102,21 @@ final class Renderer: NSObject {
     // MARK: - Capture side (capture thread)
 
     /// Never blocks: replaces whatever frame was waiting with this newer one and wakes the renderer.
+    /// With frame generation on, repeats of the same game frame are skipped: the renderer paces
+    /// real and generated frames itself.
     func submit(_ buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval) {
-        stats.recordCapture(isNew: duplicates.isNewFrame(buffer))
+        let isNew = duplicates.isNewFrame(buffer)
+        stats.recordCapture(isNew: isNew)
+        if isNew { lastNewArrival = arrivalTime }
+        // A repeat right after a new frame is the game running below 60: skip it, frame gen fills the gap.
+        // A still screen (menu, pause) has no new frames at all: let repeats through so nothing stalls.
+        if !isNew && frameGen != nil && arrivalTime - lastNewArrival < 0.05 {
+            mailboxLock.lock(); latest = buffer; mailboxLock.unlock()
+            return
+        }
         mailboxLock.lock()
         let wasEmpty = mailbox == nil
-        mailbox = (buffer, captureTime, arrivalTime)
+        mailbox = (buffer, captureTime, arrivalTime, isNew)
         latest = buffer
         mailboxLock.unlock()
         if wasEmpty { wake.signal() }
@@ -116,7 +148,7 @@ final class Renderer: NSObject {
                 self.mailbox = nil
                 self.mailboxLock.unlock()
                 if let frame {
-                    autoreleasepool { self.draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime) }
+                    autoreleasepool { self.show(frame) }
                 }
             }
         }
@@ -136,7 +168,34 @@ final class Renderer: NSObject {
         return out
     }
 
-    private func draw(_ buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval) {
+    /// Shows a real frame. With frame generation on, first makes and shows the frame halfway between
+    /// the previous real frame and this one, then shows this one half a game-frame later, so the
+    /// frames come out evenly spaced. Gaps that are too short (unless doubling) or too long (a pause,
+    /// a menu, a dropped signal) are left alone.
+    private func show(_ frame: Frame) {
+        guard let fg = frameGen, frame.isNew else {
+            if frameGen == nil { lastReal = nil }
+            draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
+            return
+        }
+        defer { lastReal = frame }
+        if let prev = lastReal {
+            let gap = frame.arrivalTime - prev.arrivalTime
+            let worthFilling = gap > 0.010 && gap < 0.070 && (fg.target == .double || gap > 0.025)
+            if worthFilling,
+               let mid = fg.interpolator.midpoint(previous: prev.buffer, previousTime: prev.arrivalTime,
+                                                  current: frame.buffer, currentTime: frame.arrivalTime) {
+                let midShown = CACurrentMediaTime()
+                draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true)
+                let wait = midShown + gap / 2 - CACurrentMediaTime()
+                if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
+            }
+        }
+        draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
+    }
+
+    private func draw(_ buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval,
+                      generated: Bool = false) {
         let size = layer.drawableSize
         guard size.width > 0, size.height > 0 else { return }
 
@@ -183,7 +242,10 @@ final class Renderer: NSObject {
 
         let stats = self.stats
         drawable.addPresentedHandler { [weak self] shown in
-            if shown.presentedTime > 0 {
+            guard shown.presentedTime > 0 else { return }
+            if generated {
+                stats.recordGenerated(at: shown.presentedTime)
+            } else {
                 stats.recordPresent(at: shown.presentedTime, captureTime: captureTime, arrivalTime: arrivalTime)
                 self?.firstPresent()
             }

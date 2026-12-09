@@ -42,6 +42,32 @@ final class DuplicateDetector {
 
         var total = 0
         for i in 0..<sample.count { total += abs(Int(sample[i]) - Int(previous[i])) }
-        return Double(total) / Double(sample.count) > 0.6
+        let diff = Double(total) / Double(sample.count)
+        recordForDiagnostics(diff)
+        return diff > threshold
+    }
+
+    /// Mean brightness change (0–255 scale) above which a frame counts as new. A repeat from the card
+    /// is near 0; `Diagnostics/dupdiff.txt` shows the real spread so this can be set from data.
+    var threshold = 0.05   // repeats from the card are exact copies (0.00 across 1800 frames)
+
+    // MARK: - Diagnostics: how different consecutive frames are (Diagnostics/dupdiff.txt)
+
+    private static let bins: [Double] = [0, 0.02, 0.05, 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1, 1.5, 2, 3, 5, 10, 1e9]
+    private var counts = [Int](repeating: 0, count: bins.count - 1)
+    private var seen = 0
+
+    private func recordForDiagnostics(_ diff: Double) {
+        if let i = Self.bins.indices.dropLast().last(where: { Self.bins[$0] <= diff }) { counts[i] += 1 }
+        seen += 1
+        guard seen % 1800 == 0 else { return }   // every ~30 s at 60 Hz
+        var text = "Mean brightness change between consecutive frames (\(seen) frames). Threshold: \(threshold)\n"
+        for i in counts.indices {
+            let bar = String(repeating: "#", count: min(60, counts[i] * 300 / max(1, seen)))
+            text += String(format: "%6.2f – %-6@ %6d  %@\n", Self.bins[i],
+                           Self.bins[i + 1] > 1e8 ? "up" : String(format: "%.2f", Self.bins[i + 1]), counts[i], bar)
+        }
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Tween/Diagnostics")
+        try? text.write(to: dir.appendingPathComponent("dupdiff.txt"), atomically: true, encoding: .utf8)
     }
 }

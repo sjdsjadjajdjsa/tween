@@ -160,6 +160,9 @@ private struct StatsPill: View {
                 Divider().frame(height: 16)
                 Stat(label: "Signal", value: "\(model.resolution) · \(Int(model.signalHz.rounded())) Hz")
                 Stat(label: "Game", value: "\(Int(model.gameFPS.rounded())) fps")
+                if model.generatedFPS > 0 {
+                    Stat(label: "Shown", value: "\(Int((model.gameFPS + model.generatedFPS).rounded())) fps")
+                }
                 Stat(label: "Mac delay", value: model.latencyMs > 0 ? String(format: "%.1f ms", model.latencyMs) : "—")
                     .help("From the frame reaching your Mac to it being on screen. The capture card's own delay can't be seen by software.")
                 if !model.hasAudio {
@@ -198,33 +201,44 @@ private struct Stat: View {
 
 private struct FrameGenPanel: View {
     @Bindable var model: TweenModel
-    @State private var method = 0
-    @State private var target = 0
+
+    private var on: Bool { model.frameGenMethod == "neural" }
 
     var body: some View {
         PanelCard(title: "Frame Gen", systemImage: "sparkles") {
             VStack(alignment: .leading, spacing: 14) {
                 LabeledRow("Method") {
-                    Picker("", selection: $method) {
-                        Text("Off").tag(0)
-                        Text("Apple ML").tag(1)
+                    Picker("", selection: $model.frameGenMethod) {
+                        Text("Off").tag("off")
+                        Text("Neural").tag("neural")
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
-                LabeledRow("Target") {
-                    Picker("", selection: $target) {
-                        Text("60").tag(0)
-                        Text("120").tag(1)
+                LabeledRow("Smooth to") {
+                    Picker("", selection: $model.frameGenTarget) {
+                        Text("60 fps").tag("sixty")
+                        Text("Double").tag("double")
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    .disabled(!on)
                 }
-                Text("Coming in the next build.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Group {
+                    if !model.frameGenStatus.isEmpty {
+                        Label(model.frameGenStatus, systemImage: model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")
+                    } else if on {
+                        Text(model.frameGenTarget == "double"
+                             ? "Doubles any game: 30 → 60, 60 → 120. Adds about one game frame of delay."
+                             : "Smooths 30 fps games to 60; 60 fps games are left as they are. Adds about one game frame of delay.")
+                    } else {
+                        Text("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .disabled(true)
 
             Divider().padding(.vertical, 4)
 

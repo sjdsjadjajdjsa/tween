@@ -1,0 +1,94 @@
+import VideoToolbox
+import CoreVideo
+import CoreMedia
+
+/// Neural frame generation: Apple's low-latency frame interpolation model (VideoToolbox, macOS 26),
+/// running on the Neural Engine / GPU. Given two real frames it makes the one halfway between them.
+///
+/// Measured on CJ's Mac mini at 1080p: ~6.5 ms per in-between frame, ~1.6 s to load the model.
+/// It takes NV12 (`420v`) only, which is exactly what the capture card sends, so frames go in
+/// without any conversion or copy.
+final class NeuralInterpolator {
+    enum State: Equatable { case warmingUp, ready, unavailable(String) }
+
+    static var isSupported: Bool { VTLowLatencyFrameInterpolationConfiguration.isSupported }
+
+    let width: Int
+    let height: Int
+    private(set) var state: State = .warmingUp
+
+    private let processor = VTFrameProcessor()
+    private var pool: CVPixelBufferPool?
+    private let lock = NSLock()
+
+    init(width: Int = 1920, height: Int = 1080) {
+        self.width = width
+        self.height = height
+    }
+
+    /// Loads the model. Slow (over a second), so call it off the main thread; `done` runs on that thread.
+    func start(done: @escaping (State) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let result: State
+            if !Self.isSupported {
+                result = .unavailable("This Mac doesn't support Neural frame generation.")
+            } else if let config = VTLowLatencyFrameInterpolationConfiguration(frameWidth: width, frameHeight: height,
+                                                                                 numberOfInterpolatedFrames: 1) {
+                do {
+                    try processor.startSession(configuration: config)
+                    var attrs = config.destinationPixelBufferAttributes
+                    attrs[kCVPixelBufferMetalCompatibilityKey as String] = true
+                    var newPool: CVPixelBufferPool?
+                    CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 4] as CFDictionary,
+                                            attrs as CFDictionary, &newPool)
+                    pool = newPool
+                    result = newPool == nil ? .unavailable("Couldn't set up frame memory.") : .ready
+                } catch {
+                    result = .unavailable("Neural couldn't start: \(error.localizedDescription)")
+                }
+            } else {
+                result = .unavailable("Neural doesn't support \(width)×\(height).")
+            }
+            lock.lock(); state = result; lock.unlock()
+            done(result)
+        }
+    }
+
+    var isReady: Bool { lock.lock(); defer { lock.unlock() }; return state == .ready }
+
+    /// The frame halfway between `previous` and `current`, or nil if it couldn't be made.
+    /// Blocks the calling thread (the render thread) until it's done, ~6.5 ms.
+    func midpoint(previous: CVPixelBuffer, previousTime: CFTimeInterval,
+                  current: CVPixelBuffer, currentTime: CFTimeInterval) -> CVPixelBuffer? {
+        guard isReady, let pool,
+              CVPixelBufferGetWidth(current) == width, CVPixelBufferGetHeight(current) == height,
+              CVPixelBufferGetWidth(previous) == width, CVPixelBufferGetHeight(previous) == height
+        else { return nil }
+
+        var out: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let out else { return nil }
+
+        func time(_ t: CFTimeInterval) -> CMTime { CMTime(seconds: t, preferredTimescale: 1_000_000) }
+        guard let prev = VTFrameProcessorFrame(buffer: previous, presentationTimeStamp: time(previousTime)),
+              let cur = VTFrameProcessorFrame(buffer: current, presentationTimeStamp: time(currentTime)),
+              let dst = VTFrameProcessorFrame(buffer: out, presentationTimeStamp: time((previousTime + currentTime) / 2)),
+              let params = VTLowLatencyFrameInterpolationParameters(sourceFrame: cur, previousFrame: prev,
+                                                                    interpolationPhase: [0.5], destinationFrames: [dst])
+        else { return nil }
+
+        let finished = DispatchSemaphore(value: 0)
+        var ok = false
+        processor.process(parameters: params) { _, error in
+            ok = error == nil
+            finished.signal()
+        }
+        // Never stall the picture on a hiccup: give up after 30 ms and show the real frame instead.
+        guard finished.wait(timeout: .now() + .milliseconds(30)) == .success, ok else { return nil }
+        return out
+    }
+
+    func stop() {
+        lock.lock(); state = .unavailable("Stopped"); lock.unlock()
+        processor.endSession()
+    }
+}

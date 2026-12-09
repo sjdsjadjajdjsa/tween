@@ -76,6 +76,14 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 - `live.log` gets a `startup: first frame on screen N ms` line each launch.
 - To check visuals, render stills offline: compile `Intro.metal` to a metallib and render with fixed time/form/open (no need to catch it live).
 
+## Frame generation: Neural (shipped 2026-12-08; CJ: "feels and looks great")
+
+`NeuralInterpolator.swift`: `VTLowLatencyFrameInterpolationConfiguration` (1920×1080, 1 interpolated frame, phase 0.5). Probe on this Mac: supported, **420v only** (= card format, zero copies), max 1920×1080, **startSession ~1.6 s** cold (61 ms when cached), **~6.5 ms per mid frame**. Loaded in the background at launch when Neural is on (during the intro).
+- Renderer (`show(_:)`): with frame gen on, repeats arriving <50 ms after a new frame are skipped; on a new frame R after real P (gap 10–70 ms, and >25 ms unless "Double"), make mid(P,R), show it, sleep gap/2, show R. Still screens pass repeats through.
+- Settings (UserDefaults): `frameGenMethod` off/neural (default **off**), `frameGenTarget` sixty/double. Panel: Method Off/Neural, "Smooth to" 60 fps/Double; pill shows **Shown** fps when generating.
+- **DuplicateDetector threshold is now 0.05** (was 0.6): `Diagnostics/dupdiff.txt` over 28,800 frames: card repeats are 0.00–0.02, real frames ≥0.05 (thousands in 0.05–0.2 that 0.6 missed).
+- `live.log` adds `gen=` and `framegen=`.
+
 ## Settings (⌘, or the gear in the bottom bar)
 
 `TweenSettings.swift`, all `@AppStorage`: **Play the intro** (on), **Intro sounds** (on), **Theme** Auto/Light/Dark (Auto follows macOS), **Panels** Liquid Glass/Solid (`.tweenPanel(in:)` / `.tweenButtonStyle()` instead of raw `.glassEffect` / `.buttonStyle(.glass)`). Looks only; nothing touches the video path. CJ wants Tween super lightweight: no feature may add delay.
@@ -96,8 +104,10 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 ## Next steps, in order
 
 1. **Test session:** CJ plays fullscreen; compare Instant off/on in `live.log`. Look for more capture-side savings (e.g. 1080p50 vs 60, smaller USB buffers if AVFoundation exposes any).
-2. **Frame generation, "Neural":** `VTFrameProcessor` with `VTLowLatencyFrameInterpolationConfiguration` (macOS 26). Notes: interpolation + 2× upscaling can only add **one** in-between frame, so 120 from 30 means interpolation only; **start the session off the main thread** (the ML model load can take longer than a frame). Use DuplicateDetector to fill only real gaps (**Auto Pace**: 30 → 60, 60 → 120, uneven games handled).
-3. Later and experimental, each one tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp), **Lookahead** (frame extrapolation for lower delay), direct USB capture that bypasses AVFoundation.
+2. **Record Compare** (in progress): split-screen clip, original left / Neural right, from Tween's own frames.
+3. **Motion guard**: skip the generated frame when a frame changed hugely (fast spins), since thin details like hair glitch for one frame (CJ saw this on Veyra too).
+4. **Neural delay**: measured ~41 ms Mac delay with Neural on vs ~4.5 ms off; expected ~23 ms. Find where the extra goes (sleep/vsync/drawable wait).
+5. Later and experimental, each one tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp), **Lookahead** (frame extrapolation for lower delay), direct USB capture that bypasses AVFoundation.
 
 Names are Tween's own (Neural, Flow, Lookahead, Auto Pace, Instant). Don't reuse PushFPS/Veyra names.
 
