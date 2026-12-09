@@ -11,6 +11,17 @@
 
 **Tween** puts your console on your Mac through a capture card, with as little delay as the hardware allows, and generates the frames a 30 FPS game leaves out. It is built for Apple Silicon from the ground up: the picture never leaves the GPU's shared memory, frame generation runs on Apple's own interpolation model, and the interface is pure Liquid Glass.
 
+## Screenshots
+
+<p align="center">
+  <img src=".github/assets/intro.png" alt="Tween's launch animation: two glass drops joined by a smaller one over a nebula" width="49%">
+  <img src=".github/assets/frame-gen.png" alt="The Frame Gen panel over a game: Method Off / Neural / Lookahead, Smooth to 60 fps or Double, Motion guard, Instant" width="49%">
+</p>
+<p align="center">
+  <img src=".github/assets/diagnostics.png" alt="The diagnostics card: two minutes of Mac delay as a graph, and where the last two seconds went" width="49%">
+</p>
+<p align="center"><sub>The launch animation · Frame generation in one panel · The honest delay meter, live</sub></p>
+
 ## Why another one?
 
 Capture-card frame generation took off with Windows apps. On the Mac they run as ports, with motion tracking on the CPU and little else. Tween starts from what a Mac is good at:
