@@ -339,7 +339,6 @@ private struct SoundPanel: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
