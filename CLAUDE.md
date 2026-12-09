@@ -107,11 +107,17 @@ Tween with Neural on was 34–38 ms windowed and **63 ms fullscreen**. A per-gap
 
 **Honest floor:** 16 model + 16.7 hold + 4.5 present ≈ **37 ms** fullscreen, measured 39. The 23 ms in the old notes counted the model as 6.5 ms and forgot present latency. Going lower needs **Lookahead** (extrapolation): interpolation always has to wait for the next real frame.
 
-## Lookahead research (parked 2026-12-08)
+## Lookahead (built 2026-12-08, needs judging on real play)
 
-Goal: show the real frame the instant it arrives and fill the rest of the gap with a *predicted* frame instead of a delayed in-between one — the only route below the ~37 ms interpolation floor.
+Goal: show the real frame the instant it arrives and fill the rest of the gap with a *predicted* frame, instead of a delayed in-between one — the only route below the ~37 ms interpolation floor.
 
-Measured: `VTOpticalFlowConfiguration` (macOS 26) is supported, **5.6 ms** per call at 1080p on synthetic NV12, and returns a **240×135 half-float pair** field (`2C0h`, non-planar, IOSurface-backed, 960 bytes per row). What is *not* documented and did not come out of probes: the units (cells vs full-res pixels) and which way the vectors point — a known 7 px pan gave x≈0.5–1.1, y≈−2, and the forward and backward buffers came back identical. Guessing a warp from that would push pixels the wrong way, so the shader was not written. Next step when picked up: print a dense grid of vectors for a smooth, non-repeating pan at several shifts, fit scale and sign from that, write `tween_fragment_warp`, then add a Method option.
+**Motion source: Vision's optical flow**, not VideoToolbox's. `VTOpticalFlowConfiguration` (macOS 26) is supported and fast (5.6 ms) but its field is undocumented and its destination buffers were never written in probes — identical values for opposite motion — so it was dropped. `VNGenerateOpticalFlowRequest` is documented, gives a per-pixel float2 field, and costs **12–18 ms at 1080p** at `.low` accuracy; it runs on its own queue (`MotionField.swift`) so the real frame never waits.
+
+**Calibration (synthetic pans, 1080p):** content moving right gives a negative vector (so the shader *adds* the field), and one unit is about **5.5 px** — 4 px pan → 0.93, 8 → 1.69, 16 → 3.14, 32 → 5.61. Baked in as `flowPixelsPerUnit`. **Re-check on real gameplay**: the fit is good at large pans and looser at small ones, and under-shooting the displacement only slows the prediction (it does not smear), while the wrong direction would be obvious.
+
+Pipeline: `showLookahead` draws the real frame at once, starts the flow, waits until arrival + half a gap, then draws the same frame with `tween_fragment_warp` (edges clamped; the sample is taken from behind, so the picture moves forward). If the field isn't ready in 4 ms, the real frame simply stays up. Guard and Record Compare are Neural-only; the guard picker is disabled for Lookahead.
+
+**What to judge with CJ:** does a turn feel like Instant (expect ~5–9 ms in the pill), does the predicted frame hold up in slow pans, and how bad is the smear at the frame edges. Then tune `flowPixelsPerUnit` and possibly raise the accuracy level.
 
 ## Motion guard (2026-12-08)
 
