@@ -301,8 +301,27 @@ final class TweenModel {
         appendLine(line)
     }
 
+    /// A 2-second line is ~400 bytes, so a long session would grow `live.log` without limit (it reached 3.8 MB
+    /// in one evening). Past 4 MB the oldest lines are dropped and the tail kept.
+    private var logBytes = 0
+
+    private func trimLogIfNeeded() {
+        if logBytes == 0,
+           let attributes = try? FileManager.default.attributesOfItem(atPath: logURL.path),
+           let size = attributes[.size] as? Int {
+            logBytes = size
+        }
+        guard logBytes > 4_000_000,
+              let text = try? String(contentsOf: logURL, encoding: .utf8) else { return }
+        let kept = text.split(separator: "\n", omittingEmptySubsequences: false).suffix(3000).joined(separator: "\n")
+        try? kept.write(to: logURL, atomically: true, encoding: .utf8)
+        logBytes = kept.utf8.count
+    }
+
     private func appendLine(_ line: String) {
+        trimLogIfNeeded()
         guard let data = line.data(using: .utf8) else { return }
+        logBytes += data.count
         if let handle = try? FileHandle(forWritingTo: logURL) {
             handle.seekToEndOfFile()
             handle.write(data)
