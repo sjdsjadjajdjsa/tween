@@ -293,6 +293,30 @@ section("lip sync holds the picture's extra delay, within bounds") {
     check(AudioOut.lipSyncHoldMs(pictureMs: .nan, soundMs: 10) == 0, "a bad reading holds nothing")
 }
 
+section("mini window: 16:9, in the corner, always on screen") {
+    let screen = CGRect(x: 0, y: 25, width: 2560, height: 1390)     // visible frame: below the menu bar, above the Dock
+    let corner = MiniWindow.cornerFrame(in: screen)
+    check(corner.width == MiniWindow.defaultWidth && corner.height == 270, "default size 480x270, got \(corner.size)")
+    check(corner.maxX == screen.maxX - MiniWindow.margin && corner.minY == screen.minY + MiniWindow.margin,
+          "bottom-right corner, inside the margin")
+    check(MiniWindow.fitted(nil, in: screen) == corner, "nothing remembered: the corner")
+    // A remembered frame keeps its place and size, made 16:9 again.
+    let moved = MiniWindow.fitted(CGRect(x: 100, y: 900, width: 640, height: 400), in: screen)
+    check(moved == CGRect(x: 100, y: 900, width: 640, height: 360), "kept where it was, 16:9, got \(moved)")
+    // Saved on a bigger screen: pulled fully back on.
+    let off = MiniWindow.fitted(CGRect(x: 3000, y: -200, width: 480, height: 270), in: screen)
+    check(screen.contains(off), "an off-screen frame comes back on screen, got \(off)")
+    let tiny = MiniWindow.fitted(CGRect(x: 0, y: 25, width: 50, height: 20), in: screen)
+    check(tiny.width == MiniWindow.minWidth, "never smaller than the minimum, got \(tiny.width)")
+    let small = CGRect(x: 0, y: 0, width: 800, height: 600)
+    check(MiniWindow.cornerFrame(in: small).width == 400, "on a small screen the default is half its width")
+}
+
+section("a launch is never mini") {
+    freshDefaults()
+    check(!relaunch().isMini, "Tween opens full size")
+}
+
 UserDefaults.standard.removePersistentDomain(forName: domain)
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)

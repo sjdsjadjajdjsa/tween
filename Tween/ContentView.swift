@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var introDone = !UserDefaults.standard.bool(forKey: SettingKey.introEnabled)
     @State private var introSound: IntroSound?
     @State private var diagnosticsShown = false
+    @State private var miniHover = false
 
     var body: some View {
         GeometryReader { geo in
@@ -40,42 +41,49 @@ struct ContentView: View {
                     }
                 }
 
+                if model.isMini {
+                    miniOverlay
+                }
+
                 VStack {
                     if let since = model.recordingSince, openEdge != .top {
                         RecordingBadge(since: since, title: model.recordingKind == .compare ? "Recording compare" : "Recording")
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    if introDone && (openEdge == .top || model.state != .live) {
+                    if introDone && !model.isMini && (openEdge == .top || model.state != .live) {
                         StatsPill(model: model) { diagnosticsShown = true }
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     Spacer()
                 }
-                .padding(.top, 14)
+                .padding(.top, model.isMini ? 8 : 14)
 
-                HStack {
-                    if openEdge == .leading {
-                        FrameGenPanel(model: model)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
-                    Spacer()
-                }
-                .padding(.leading, 14)
-
-                HStack {
-                    Spacer()
-                    if openEdge == .trailing {
-                        VStack(spacing: 14) {
-                            SoundPanel(model: model)
-                            PicturePanel(model: model)
+                // The full window's panels; the mini window has its own small bar instead.
+                if !model.isMini {
+                    HStack {
+                        if openEdge == .leading {
+                            FrameGenPanel(model: model)
+                                .transition(.move(edge: .leading).combined(with: .opacity))
                         }
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        Spacer()
                     }
-                }
-                .padding(.trailing, 14)
+                    .padding(.leading, 14)
 
-                if diagnosticsShown {
-                    diagnosticsCard
+                    HStack {
+                        Spacer()
+                        if openEdge == .trailing {
+                            VStack(spacing: 14) {
+                                SoundPanel(model: model)
+                                PicturePanel(model: model)
+                            }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+                    }
+                    .padding(.trailing, 14)
+
+                    if diagnosticsShown {
+                        diagnosticsCard
+                    }
                 }
 
                 if model.settingsShown {
@@ -91,13 +99,14 @@ struct ContentView: View {
                             .overPicture()
                             .transition(.opacity)
                     }
-                    if openEdge == .bottom {
+                    if openEdge == .bottom && !model.isMini {
                         ControlBar(model: model) { diagnosticsShown = true }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .padding(.bottom, 14)
+                .padding(.bottom, model.isMini ? 44 : 14)
             }
+            .background(WindowReader { model.window = $0 })
             .contentShape(Rectangle())
             .onContinuousHover { phase in
                 switch phase {
@@ -105,6 +114,7 @@ struct ContentView: View {
                     pointerMoved(to: point, in: geo.size)
                 case .ended:
                     openEdge = nil
+                    miniHover = false
                 }
             }
         }
@@ -112,7 +122,12 @@ struct ContentView: View {
         .animation(.spring(duration: 0.35, bounce: 0.15), value: openEdge)
         .animation(.easeInOut(duration: 0.25), value: model.toast)
         .animation(.spring(duration: 0.35, bounce: 0.15), value: model.recordingSince)
-        .frame(minWidth: 720, minHeight: 405)
+        .frame(minWidth: model.isMini ? MiniWindow.minWidth : 720, minHeight: model.isMini ? MiniWindow.minHeight : 405)
+        .onChange(of: model.isMini) {
+            openEdge = nil
+            miniHover = false
+            diagnosticsShown = false
+        }
         .animation(.spring(duration: 0.35, bounce: 0.15), value: diagnosticsShown)
         .onAppear {
             if !introDone && UserDefaults.standard.bool(forKey: SettingKey.introSounds) {
@@ -129,6 +144,9 @@ struct ContentView: View {
     /// and hides the pointer after a moment of stillness in the middle of the picture.
     private func pointerMoved(to p: CGPoint, in size: CGSize) {
         guard introDone else { return }
+        // Mini: one small set of buttons while the pointer is on the window, and the pointer never hides
+        // (it is usually on its way to another app).
+        if model.isMini { if !miniHover { miniHover = true }; return }
         if diagnosticsShown || model.settingsShown { if openEdge != nil { openEdge = nil }; return }
         let reach: CGFloat = 64
         var edge: Edge?
@@ -150,6 +168,24 @@ struct ContentView: View {
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled && openEdge == nil { NSCursor.setHiddenUntilMouseMoves(true) }
         }
+    }
+
+    /// Mini window: drag anywhere to move it, double-click to go back to full size. The buttons are only up
+    /// while the pointer is on the window, like the full window's panels; nothing stays over the picture.
+    private var miniOverlay: some View {
+        ZStack(alignment: .bottom) {
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
+                .allowsWindowActivationEvents(true)
+                .onTapGesture(count: 2) { model.toggleMini() }
+            if miniHover {
+                MiniBar(model: model)
+                    .padding(.bottom, 10)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3, bounce: 0.15), value: miniHover)
     }
 
     /// Settings, floating over the picture: the same glass as the panels, because the picture is behind it.
@@ -527,6 +563,8 @@ private struct ControlBar: View {
                 ControlButton("Diagnostics", systemImage: "chart.xyaxis.line") { onDiagnostics() }
                     .help("Live delay graph and where each generated frame's time goes.")
                 ControlButton("Reconnect", systemImage: "arrow.clockwise") { model.reconnect() }
+                ControlButton("Mini", systemImage: "pip.enter") { model.toggleMini() }
+                    .help("A small Tween in a corner, always on top, while you use other apps. Frame generation pauses while it's small. ⌃⌘P")
                 ControlButton("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") {
                     NSApp.keyWindow?.toggleFullScreen(nil)
                 }
@@ -536,6 +574,47 @@ private struct ControlBar: View {
                 ControlButton("Settings", systemImage: "gearshape") { model.settingsShown = true }
                     .help("Settings (⌘,)")
             }
+        }
+    }
+}
+
+/// The mini window's only controls: sound on/off and back to full size.
+private struct MiniBar: View {
+    @Bindable var model: TweenModel
+
+    var body: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                Button { model.muted.toggle() } label: {
+                    Image(systemName: model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .frame(width: 18)
+                }
+                .tweenButtonStyle()
+                .help(model.muted ? "Sound on" : "Mute")
+                Button { model.toggleMini() } label: {
+                    Label("Full size", systemImage: "pip.exit")
+                }
+                .tweenButtonStyle()
+                .help("Back to the full window, as it was. ⌃⌘P")
+            }
+        }
+    }
+}
+
+/// Hands the hosting NSWindow to the model once the view is in one.
+private struct WindowReader: NSViewRepresentable {
+    let found: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView { Reader(found: found) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class Reader: NSView {
+        let found: (NSWindow) -> Void
+        init(found: @escaping (NSWindow) -> Void) { self.found = found; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError("not used") }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { found(window) }
         }
     }
 }

@@ -9,21 +9,21 @@ Tween's one rule: **nothing ships that adds delay, stutter or a noticeable CPU o
 
 ## Shipped
 
+- **Mini window** (2026-12-09), ⌃⌘P or the bottom bar's Mini button. Real play: 110 s in mini at 4.8 ms delay and 60 shown, with frame generation paused. Neural came straight back at full size, with no warm-up.
 - **Volume boost**, **Auto lip sync** and **Night mode** (2026-12-09), in the Sound panel. Real play: picture delay 37.5 ms vs 37.7 before, 60 shown, no audio drops after startup.
 
 ## Next: new features, in order
 
 | | Feature | What it does | Cost while you play |
 |---|---|---|---|
-| 1 | **Mini window** | A small always-on-top Tween in a corner while you work in other apps. | Lighter than the full window: frame generation pauses while it's mini |
-| 2 | **Interactive Compare** | Freeze the picture and drag a divider between the real frame and the generated one. | None: it only runs while frozen |
-| 3 | **Live Text on a frozen frame** | Select, copy or translate text from the game (codes, signs, menus) with the Mac's own Live Text. | None: it runs only on the frozen still |
-| 4 | **Shortcuts** | Record, screenshot and switch methods from macOS Shortcuts, Siri or a Stream Deck. | None until it's called |
-| 5 | **Share after recording** | The macOS share sheet (AirDrop, Messages) on a clip you just saved. | None |
-| 6 | **Vertical Compare clip** | A 9:16 split-screen for Shorts and TikTok. | Same as Record today, only while recording |
-| 7 | **Loopback delay test** | Plug the Mac's HDMI out into the capture card; Tween flashes a patch and times its return, giving the card's own delay. | None: it's a test mode |
+| 1 | **Interactive Compare** | Freeze the picture and drag a divider between the real frame and the generated one. | None: it only runs while frozen |
+| 2 | **Live Text on a frozen frame** | Select, copy or translate text from the game (codes, signs, menus) with the Mac's own Live Text. | None: it runs only on the frozen still |
+| 3 | **Shortcuts** | Record, screenshot and switch methods from macOS Shortcuts, Siri or a Stream Deck. | None until it's called |
+| 4 | **Share after recording** | The macOS share sheet (AirDrop, Messages) on a clip you just saved. | None |
+| 5 | **Vertical Compare clip** | A 9:16 split-screen for Shorts and TikTok. | Same as Record today, only while recording |
+| 6 | **Loopback delay test** | Plug the Mac's HDMI out into the capture card; Tween flashes a patch and times its return, giving the card's own delay. | None: it's a test mode |
 
-Lip sync (shipped) and ideas 3, 5 and 6 come from features in the Windows apps [PushFPS](https://github.com/DosukaSOL/PushFPS) and [Veyra](https://github.com/Likely7/Veyra-NRVideo). Tween builds its own versions from scratch and shares no code with them.
+Lip sync (shipped) and ideas 2, 4 and 5 come from features in the Windows apps [PushFPS](https://github.com/DosukaSOL/PushFPS) and [Veyra](https://github.com/Likely7/Veyra-NRVideo). Tween builds its own versions from scratch and shares no code with them.
 
 ## On hold
 

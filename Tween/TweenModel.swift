@@ -156,7 +156,16 @@ final class TweenModel {
     var canRecordClip: Bool { state == .live }
 
     /// Frame gen is running, so there's something to compare against.
-    var canRecordCompare: Bool { frameGenMethod == "neural" && frameGenStatus.isEmpty && state == .live }
+    var canRecordCompare: Bool { frameGenMethod == "neural" && frameGenStatus.isEmpty && state == .live && !isMini }
+
+    /// Mini window: small, always on top, in a corner. Frame generation pauses while mini (the model is
+    /// kept loaded, so going back is instant) and the picture is the card's own frames at a small size.
+    private(set) var isMini = false
+    private let mini = MiniWindow()
+    /// The window the picture lives in, reported by the view.
+    @ObservationIgnored weak var window: NSWindow?
+    /// Frame generation is chosen and not paused by the mini window.
+    private var frameGenActive: Bool { frameGenMethod != "off" && !isMini }
     private var interpolator: NeuralInterpolator?
 
     private static let defaults = UserDefaults.standard
@@ -201,6 +210,7 @@ final class TweenModel {
 
     /// How frame generation is set up, for the log line.
     private var frameGenLabel: String {
+        if isMini { return "off" }   // paused: the picture is the card's own frames
         switch frameGenMethod {
         case "neural": return "neural-\(frameGenTarget)"
         case "lookahead": return "lookahead"
@@ -269,6 +279,8 @@ final class TweenModel {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
+                // Quit while mini: put the window back first, so the size macOS remembers is the full one.
+                if let self, self.isMini, let window = self.window { self.isMini = false; self.mini.exit(window) }
                 guard let self, let recorder = self.recorder else { return }
                 self.recorder = nil
                 self.renderer?.setRecorder(nil)
@@ -300,8 +312,15 @@ final class TweenModel {
         renderer.cancelQualityMeasurement()   // scored against the old method's model: meaningless now
         // A split-screen comparison only means something while Neural is the method: stop the clip
         // rather than keep writing one with both halves identical.
-        if frameGenMethod != "neural", recordingKind == .compare { toggleCompareRecording() }
+        if frameGenMethod != "neural" || isMini, recordingKind == .compare { toggleCompareRecording() }
         let target = Renderer.FrameGenTarget(rawValue: Int(frameGenTarget) ?? 60) ?? .fps60
+        // Mini: paused, not stopped. A loaded model stays loaded so the full window gets it back at once,
+        // and a model that hasn't loaded yet waits for the full window.
+        if isMini {
+            renderer.setFrameGen(nil, target: target)
+            applyLipSync()
+            return
+        }
         if frameGenMethod == "lookahead" {   // no model to load: Vision's flow is ready when called
             interpolator?.stop()
             interpolator = nil
@@ -330,7 +349,7 @@ final class TweenModel {
         let began = CACurrentMediaTime()
         starting.start { [weak self] state in
             DispatchQueue.main.async {
-                guard let self, self.interpolator === starting else { return }
+                guard let self, self.interpolator === starting, !self.isMini else { return }
                 switch state {
                 case .ready:
                     self.frameGenStatus = ""
@@ -399,11 +418,11 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ mini=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", frameGenLabel, motionGuardLevel,
-                          fullscreen ? "yes" : "no", renderer?.isRecording == true ? "on" : "off",
+                          fullscreen ? "yes" : "no", isMini ? "yes" : "no", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
                           renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,
                           size.width, size.height, gen.isEmpty ? "" : " " + gen)
@@ -546,7 +565,7 @@ final class TweenModel {
 
     /// Only frame generation delays the picture enough to matter; with it off (~4 ms) the hold is zero anyway.
     private func applyLipSync() {
-        let on = lipSync && frameGenMethod != "off" && latencyMs > 0
+        let on = lipSync && frameGenActive && latencyMs > 0
         capture.setPictureDelay(on ? latencyMs : nil)
         let hold = capture.lipSyncHoldMs.rounded()
         if hold != lipSyncHoldMs { lipSyncHoldMs = hold }   // redraw the panel only when the number changes
@@ -624,6 +643,25 @@ final class TweenModel {
 
     /// Menu commands: next method, next guard level. Both show a toast, because a shortcut with no
     /// feedback is a shortcut you press twice.
+    /// Mini window on or off (Play menu, the bottom bar, the mini window's own button).
+    func toggleMini() {
+        guard let window, !mini.isBusy else { return }
+        if isMini {
+            isMini = false
+            mini.exit(window)
+        } else {
+            settingsShown = false
+            isMini = true
+            // One turn of the run loop first, so SwiftUI has dropped the full window's minimum size
+            // before the window shrinks below it.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isMini, let window = self.window else { return }
+                self.mini.enter(window)
+            }
+        }
+        applyFrameGen()
+    }
+
     func cycleMethod() {
         switch frameGenMethod {
         case "off": frameGenMethod = "neural"

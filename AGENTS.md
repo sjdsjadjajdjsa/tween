@@ -12,6 +12,7 @@ Read this first. It sums up everything decided so far, so a new session can pick
 **State:** repo is **public**; release **v1.1** is Latest with `Tween-1.1.dmg` and a 12-second Record Compare clip (`tween-compare.mp4`, correct split). v1.1 = v1.0 + **Record** (⌃⌘R), the Record Compare squeeze fix, and the motion-guard stutter fix; Instant Replay was built and removed the same day. README leads with `reel.gif` (the opening of CJ's L.L.L edit, silent - **the full edit is never uploaded: it carries a copyrighted song**) and `compare.jpg`. CJ's edit toolkit lives outside the repo in `~/Projects/tween-edit` (`make.sh`, `plan.py`, `edit.metal`).
 
 **Shipped since the notes below were written:**
+- **Mini window** (⌃⌘P): always-on-top 16:9 corner window, with frame gen paused while mini. See "Mini window".
 - **Colour grading + Look presets** (`Neutral / Vivid / Cinematic / Warm`) and **deband**, all inside the display shader - no extra pass, no extra frame, no delay (measured: delay and frame spacing identical with the grade on).
 - **Local motion guard**: `MotionEstimator` reports `localShare` (share of cells that disagree after the best global shift); the guard fires on it. First session: p50 0 %, p90 2.3 %, p99 18.9 %, skips in 7 of 90 samples. CJ: spins "pretty much perfect".
 - **Pacing**: the sleep now subtracts the measured draw lead, so the generated frame is presented *on* its slot rather than ~4 ms after it (cadence p95 25.9 → 23.9, worst-decile 49 → 33). Gaps with no generated frame re-present the real frame at the halfway slot so the spacing never collapses to 33 ms.
@@ -162,7 +163,7 @@ The ~90 s skipped slot is real: one frame shows twice. Barely matters at 30 fps 
 
 ## UI (CJ likes it; keep the feel)
 
-The picture fills the window. Panels hide until the pointer nears an edge, with spring animations and a fade. The README's "Using it" table is the current list of what each edge holds (stats pill on top, Frame Gen + Picture on the left, Sound on the right, the bottom bar with Screenshot, Record Compare, Reconnect, Fullscreen and Settings); "UI additions" and "Settings" below have the details. The pointer hides after 2 s of stillness in the middle, and every setting is remembered between launches.
+The picture fills the window. Panels hide until the pointer nears an edge, with spring animations and a fade. The README's "Using it" table is the current list of what each edge holds (stats pill on top, Frame Gen + Picture on the left, Sound on the right, the bottom bar with Screenshot, Record, Record Compare, Diagnostics, Reconnect, Mini, Fullscreen and Settings); "UI additions" and "Settings" below have the details. The pointer hides after 2 s of stillness in the middle, and every setting is remembered between launches.
 
 ## Loading screen (shipped 2026-12-08)
 
@@ -262,6 +263,15 @@ Commit 8553045 decided the split-screen was wrong because the left half of a cli
 ## Memory: warms up, then stops (measured 2026-12-08)
 
 Five separate `footprint` sessions, same shape: +7-12 MB during the first minutes, then flat (349 -> 356 MB with the last samples identical). RSS ~265 MB, footprint ~355 MB (the difference is GPU/IOSurface buffers). `leaks` reports nothing of ours. The texture-cache flush and the "stop drawing while hidden" change both came out of this hunt; the flush did not change the slope, so the growth was warm-up, not a leak. Do not run `heap`/`vmmap` against the live app - they suspend it.
+
+## Mini window (2026-12-09, shipped)
+
+`MiniWindow.swift` + `TweenModel.toggleMini()`: Play menu **⌃⌘P**, the bottom bar's **Mini** button, or the mini window's own **Full size** button (or a double-click on it). The same window, with no second window or drawable. It goes to `.floating`, `[.canJoinAllSpaces, .fullScreenAuxiliary]`, `contentAspectRatio` 16:9, traffic lights hidden, and a remembered frame (`miniFrame` default, fitted back onto the screen) or 480×270 in the bottom-right corner. Exit restores the frame, level, Spaces behaviour, aspect/increments and fullscreen as saved. From fullscreen it leaves fullscreen first (`didExitFullScreen`) and toggles are ignored until that lands (`isBusy`). Quitting while mini restores first, so macOS remembers the full size.
+- **Frame gen pauses, not stops:** `applyFrameGen` sets the renderer to nil while `isMini`, and the loaded Neural session stays loaded, so full size gets Neural back at once. A model still loading waits. Lip sync uses `frameGenActive`, and Record Compare stops and can't start in mini. Record keeps running.
+- **Layout:** in mini only the picture, the recording badge, toasts and a hover-only `MiniBar` (mute, Full size). There are no panels or stats pill, and the pointer never auto-hides. `WindowDragGesture` moves it from anywhere. The SwiftUI min size switches to 288×162 one run-loop turn *before* the window shrinks, or AppKit holds the old 720×405 minimum.
+- `live.log` has `mini=yes/no`, logged as `framegen=off` while mini. `session-report.py` shows mini as its own setup.
+- **Real play (same launch, 2026-12-09):** mini 110 s, delay **4.8 ms**, 60 shown, spacing p95 20.5. Full size before it: Neural 39.5 ms, and back to full size Neural resumed at once (37.5 ms on the first line). CPU ~22-27 % of a core in mini vs ~39 % for full Neural (older measurement). CJ: "mini player looks so good… I'm able to use it in mini player." The full-size stretch *after* mini was only a few seconds: a longer one is still worth reading.
+- Tests: corner placement, refit of a remembered frame, minimum size, small screens, never mini at launch.
 
 ## Sound: boost, lip sync, night mode (2026-12-09, shipped)
 

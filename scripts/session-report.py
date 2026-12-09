@@ -63,7 +63,8 @@ def summarise(sessions):
             # own setup: its delay is the Off delay and would make every real Neural second look slow.
             if method.startswith("neural") and number(f, "gen") < 25:
                 method += " (not generating)" if number(f, "gen") < 5 else " (partly generating)"
-            setup = (method, "fullscreen" if f.get("fullscreen") == "yes" else "window",
+            setup = (method, "mini" if f.get("mini") == "yes" else
+                     "fullscreen" if f.get("fullscreen") == "yes" else "window",
                      "recording" if f.get("rec") == "on" else "-", "instant" if f.get("instant") == "on" else "vsync")
             by_setup.setdefault(setup, []).append(f)
         for setup, rows in by_setup.items():
