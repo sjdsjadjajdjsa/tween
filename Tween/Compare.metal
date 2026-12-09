@@ -30,7 +30,11 @@ fragment float4 compare_fragment(CompareOut in [[stage_in]],
                                  texture2d<float> leftY [[texture(0)]], texture2d<float> leftC [[texture(1)]],
                                  texture2d<float> rightY [[texture(2)]], texture2d<float> rightC [[texture(3)]],
                                  texture2d<float> overlay [[texture(4)]]) {
-    float3 rgb = in.uv.x < 0.5 ? nv12(leftY, leftC, in.uv) : nv12(rightY, rightC, in.uv);
+    // Each half shows the WHOLE frame, squeezed into its side. Sampling `in.uv` directly would put the
+    // left half of the original next to the right half of the generated one - which is what it used to do,
+    // so the two sides were never the same picture and the comparison was meaningless.
+    float2 side = float2(fract(in.uv.x * 2.0), in.uv.y);
+    float3 rgb = in.uv.x < 0.5 ? nv12(leftY, leftC, side) : nv12(rightY, rightC, side);
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float4 o = overlay.sample(s, in.uv);          // premultiplied
     return float4(rgb * (1 - o.a) + o.rgb, 1);
