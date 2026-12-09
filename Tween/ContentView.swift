@@ -232,7 +232,7 @@ private struct Stat: View {
 private struct FrameGenPanel: View {
     @Bindable var model: TweenModel
 
-    private var on: Bool { model.frameGenMethod == "neural" }
+    private var on: Bool { model.frameGenMethod != "off" }
 
     var body: some View {
         PanelCard(title: "Frame Gen", systemImage: "sparkles") {
@@ -241,6 +241,7 @@ private struct FrameGenPanel: View {
                     Picker("", selection: $model.frameGenMethod) {
                         Text("Off").tag("off")
                         Text("Neural").tag("neural")
+                        Text("Lookahead").tag("lookahead")
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -262,12 +263,14 @@ private struct FrameGenPanel: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .disabled(!on)
+                    .disabled(model.frameGenMethod != "neural")
                     .help("In very fast camera turns, thin details like hair can glitch in the new frame. The guard skips it there. Gentle: only really fast spins. Strong: fast turns too. No extra delay either way.")
                 }
                 Group {
                     if !model.frameGenStatus.isEmpty {
                         Label(model.frameGenStatus, systemImage: model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")
+                    } else if model.frameGenMethod == "lookahead" {
+                        Text("Shows the real frame the moment it arrives and predicts the picture after it. Lowest delay of the two; the prediction can smear where things enter the edge of the frame.")
                     } else if on {
                         Text(model.frameGenTarget == "double"
                              ? "Doubles any game: 30 → 60, 60 → 120. Adds about one game frame of delay."

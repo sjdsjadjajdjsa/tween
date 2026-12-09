@@ -32,6 +32,28 @@ fragment float4 tween_fragment_nv12(VOut in [[stage_in]],
     return float4(saturate(rgb), 1);
 }
 
+// Lookahead: the newest frame pushed forward along a motion field, so the picture shows where things
+// are heading instead of waiting for the next real frame. `phase` is how far into the gap to predict,
+// `sign` picks which way the field points. Edges clamp: a soft smear at the border beats a black bar.
+fragment float4 tween_fragment_warp(VOut in [[stage_in]],
+                                    texture2d<float> luma [[texture(0)]],
+                                    texture2d<float> chroma [[texture(1)]],
+                                    texture2d<float> motion [[texture(2)]],
+                                    constant float3 &params [[buffer(0)]]) {   // phase * sign, 1/W, 1/H
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
+    float2 vector = motion.sample(nearest, in.uv).rg;
+    float2 uv = clamp(in.uv + vector * float2(params.y, params.z) * params.x, 0.0, 1.0);
+    float y = luma.sample(s, uv).r;
+    float2 cbcr = chroma.sample(s, uv).rg;
+    y = (y - 16.0 / 255.0) * (255.0 / 219.0);
+    cbcr = (cbcr - 128.0 / 255.0) * (255.0 / 224.0);
+    float3 rgb = float3(y + 1.5748 * cbcr.y,
+                        y - 0.1873 * cbcr.x - 0.4681 * cbcr.y,
+                        y + 1.8556 * cbcr.x);
+    return float4(saturate(rgb), 1);
+}
+
 // YUY2 ("yuvs") exactly as the capture card sends it: packed 4:2:2, read with the GPU's own
 // 4:2:2 texture format (it fills in the colour between pixels), then turned into RGB here.
 fragment float4 tween_fragment_yuy2(VOut in [[stage_in]], texture2d<float> frame [[texture(0)]]) {

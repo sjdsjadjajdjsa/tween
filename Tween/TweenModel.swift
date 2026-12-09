@@ -84,6 +84,15 @@ final class TweenModel {
 
     var rendererForView: Renderer? { renderer }
 
+    /// How frame generation is set up, for the log line.
+    private var frameGenLabel: String {
+        switch frameGenMethod {
+        case "neural": return "neural-\(frameGenTarget)"
+        case "lookahead": return "lookahead"
+        default: return "off"
+        }
+    }
+
     /// Diagnostics for the panel: the delay history and where each generated frame's time went.
     func delayHistory() -> [FrameStats.Sample] { renderer?.stats.history() ?? [] }
     var genAverages: GenLog.Averages { renderer?.genLog.averages ?? .init() }
@@ -120,7 +129,7 @@ final class TweenModel {
     /// to be tuned from Diagnostics/motion.txt.
     private func applyMotionGuard() {
         switch motionGuardLevel {
-        case "strong": renderer?.setMotionGuard(.init(pixels: 40, cutError: 12))
+        case "strong": renderer?.setMotionGuard(.init(pixels: 90, cutError: 12))
         case "gentle": renderer?.setMotionGuard(.init(pixels: 140, cutError: 15))
         default: renderer?.setMotionGuard(nil)
         }
@@ -130,6 +139,13 @@ final class TweenModel {
     private func applyFrameGen() {
         guard let renderer else { return }
         let target: Renderer.FrameGenTarget = frameGenTarget == "double" ? .double : .sixty
+        if frameGenMethod == "lookahead" {   // no model to load: Vision's flow is ready when called
+            interpolator?.stop()
+            interpolator = nil
+            frameGenStatus = ""
+            renderer.setFrameGen(.lookahead, target: target)
+            return
+        }
         guard frameGenMethod == "neural" else {
             renderer.setFrameGen(nil, target: target)
             interpolator?.stop()
@@ -138,7 +154,7 @@ final class TweenModel {
             return
         }
         if let interpolator {
-            if interpolator.isReady { renderer.setFrameGen(interpolator, target: target) }
+            if interpolator.isReady { renderer.setFrameGen(.neural(interpolator), target: target) }
             return
         }
         guard NeuralInterpolator.isSupported else {
@@ -156,7 +172,7 @@ final class TweenModel {
                 case .ready:
                     self.frameGenStatus = ""
                     let target: Renderer.FrameGenTarget = self.frameGenTarget == "double" ? .double : .sixty
-                    renderer.setFrameGen(starting, target: target)
+                    renderer.setFrameGen(.neural(starting), target: target)
                     self.appendLine(String(format: "%@ neural: model ready in %.0f ms\n",
                                            Date().formatted(date: .omitted, time: .standard),
                                            (CACurrentMediaTime() - began) * 1000))
@@ -219,7 +235,7 @@ final class TweenModel {
         let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
-                          instant ? "on" : "off", frameGenMethod == "neural" ? frameGenTarget : "off", motionGuardLevel,
+                          instant ? "on" : "off", frameGenLabel, motionGuardLevel,
                           fullscreen ? "yes" : "no", size.width, size.height, gen.isEmpty ? "" : " " + gen)
         appendLine(line)
     }

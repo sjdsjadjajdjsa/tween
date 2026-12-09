@@ -18,6 +18,11 @@ final class Renderer: NSObject {
     private let yuy2Pipeline: MTLRenderPipelineState
     private let nv12Pipeline: MTLRenderPipelineState
     private let rgbPipeline: MTLRenderPipelineState
+    private let warpPipeline: MTLRenderPipelineState
+    private let motionField = MotionField()
+    /// Vision's flow field is not in pixels: on synthetic pans of 4, 8, 16 and 32 px the vector came out at
+    /// 0.93, 1.69, 3.14 and 5.61, so one unit is about 5.5 px. Worth re-checking on real gameplay.
+    private let flowPixelsPerUnit: Float = 5.5
     private var textureCache: CVMetalTextureCache?
 
     private let mailboxLock = NSLock()
@@ -36,8 +41,16 @@ final class Renderer: NSObject {
 
     enum FrameGenTarget { case sixty, double }
 
+    /// How a frame is produced: Neural waits for the next real frame and makes the one in between
+    /// (smooth, but the real frame waits); Lookahead shows the real frame at once and predicts the rest
+    /// of the gap (responsive, and the prediction is only used for the moment between real frames).
+    enum FrameGenMethod {
+        case neural(NeuralInterpolator)
+        case lookahead
+    }
+
     private let frameGenLock = NSLock()
-    private var frameGenSetting: (interpolator: NeuralInterpolator, target: FrameGenTarget)?
+    private var frameGenSetting: (method: FrameGenMethod, target: FrameGenTarget)?
     private var lastReal: Frame?   // render thread only
 
     /// Motion guard: when the picture slid further than `pixels` between two real frames (a very fast
@@ -65,13 +78,13 @@ final class Renderer: NSObject {
     let genLog = GenLog()
 
     /// Turns frame generation on (with a ready interpolator) or off (nil).
-    func setFrameGen(_ interpolator: NeuralInterpolator?, target: FrameGenTarget) {
+    func setFrameGen(_ method: FrameGenMethod?, target: FrameGenTarget) {
         frameGenLock.lock()
-        frameGenSetting = interpolator.map { ($0, target) }
+        frameGenSetting = method.map { ($0, target) }
         frameGenLock.unlock()
     }
 
-    private var frameGen: (interpolator: NeuralInterpolator, target: FrameGenTarget)? {
+    private var frameGen: (method: FrameGenMethod, target: FrameGenTarget)? {
         frameGenLock.lock(); defer { frameGenLock.unlock() }
         return frameGenSetting
     }
@@ -103,17 +116,20 @@ final class Renderer: NSObject {
         }
         guard let yuy2 = pipeline("tween_fragment_yuy2"),
               let nv12 = pipeline("tween_fragment_nv12"),
-              let rgb = pipeline("tween_fragment_rgb") else { return nil }
-        return Renderer(device: device, queue: queue, yuy2: yuy2, nv12: nv12, rgb: rgb)
+              let rgb = pipeline("tween_fragment_rgb"),
+              let warp = pipeline("tween_fragment_warp") else { return nil }
+        return Renderer(device: device, queue: queue, yuy2: yuy2, nv12: nv12, rgb: rgb, warp: warp)
     }
 
     private init(device: MTLDevice, queue: MTLCommandQueue,
-                 yuy2: MTLRenderPipelineState, nv12: MTLRenderPipelineState, rgb: MTLRenderPipelineState) {
+                 yuy2: MTLRenderPipelineState, nv12: MTLRenderPipelineState, rgb: MTLRenderPipelineState,
+                 warp: MTLRenderPipelineState) {
         self.device = device
         self.queue = queue
         self.yuy2Pipeline = yuy2
         self.nv12Pipeline = nv12
         self.rgbPipeline = rgb
+        self.warpPipeline = warp
         super.init()
 
         CVMetalTextureCacheCreate(nil, nil, device, nil, &textureCache)
@@ -217,6 +233,11 @@ final class Renderer: NSObject {
             return
         }
         defer { lastReal = frame }
+        if case .lookahead = fg.method {
+            showLookahead(frame, target: fg.target)
+            return
+        }
+        guard case .neural(let interpolator) = fg.method else { return }
         var row: GenLog.Row?
         if let prev = lastReal {
             let gap = frame.arrivalTime - prev.arrivalTime
@@ -241,12 +262,12 @@ final class Renderer: NSObject {
                 // don't make one. The real frame goes up as soon as it arrives (~6 ms instead of ~37).
                 let skipMid = guardSetting != nil && lastGapFast
                 let midBegan = CACurrentMediaTime()
-                let mid = skipMid ? nil : fg.interpolator.midpoint(previous: prev.buffer, previousTime: prev.arrivalTime,
+                let mid = skipMid ? nil : interpolator.midpoint(previous: prev.buffer, previousTime: prev.arrivalTime,
                                                                    current: frame.buffer, currentTime: frame.arrivalTime)
                 let midTime = CACurrentMediaTime()
                 r.mid = (midTime - midBegan) * 1000
-                r.midPool = fg.interpolator.lastPoolMs
-                r.midProc = fg.interpolator.lastProcessMs
+                r.midPool = interpolator.lastPoolMs
+                r.midProc = interpolator.lastProcessMs
                 measured.wait()
                 r.est = (CACurrentMediaTime() - midTime) * 1000
                 let tooFast = guardSetting.flatMap { g in motion.map { $0.pixels > g.pixels || $0.error > g.cutError } } ?? false
@@ -307,6 +328,27 @@ final class Renderer: NSObject {
         recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
     }
 
+    /// Lookahead: the real frame goes up the moment it arrives, and a predicted frame — the same frame
+    /// pushed forward along the camera's motion — fills the second half of the gap. Nothing here holds
+    /// the real frame back.
+    private func showLookahead(_ frame: Frame, target: FrameGenTarget) {
+        let recorder = self.recorder
+        draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
+        recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
+        guard let prev = lastReal else { return }
+        let gap = frame.arrivalTime - prev.arrivalTime
+        guard gap > 0.010, gap < 0.070, (target == .double || gap > 0.025) else { return }
+
+        // The flow runs while the real frame is already on screen; the predicted frame is due half a gap later.
+        let field = motionField.estimate(previous: prev.buffer, current: frame.buffer)
+        let due = frame.arrivalTime + gap / 2
+        let wait = due - CACurrentMediaTime()
+        if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
+        guard let flow = field.wait(0.004) else { return }   // not ready in time: the real frame just stays up
+        draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true,
+             motion: flow, phase: 0.5)
+    }
+
     /// Where a draw spent its time: everything up to a drawable (`drawableWaitMs`, which includes
     /// wrapping the frame as a texture), then commit → on screen (`present`) and arrival → on screen (`total`).
     private struct DrawTiming {
@@ -319,14 +361,15 @@ final class Renderer: NSObject {
 
     @discardableResult
     private func draw(_ buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval,
-                      generated: Bool = false) -> DrawTiming? {
+                      generated: Bool = false, motion: CVPixelBuffer? = nil, phase: Float = 0) -> DrawTiming? {
         let began = CACurrentMediaTime()
         let size = layer.drawableSize
         guard size.width > 0, size.height > 0 else { return nil }
 
         let pixelFormat = CVPixelBufferGetPixelFormatType(buffer)
-        let pipeline: MTLRenderPipelineState
+        var pipeline: MTLRenderPipelineState
         var textures: [CVMetalTexture] = []
+        var flowTexture: CVMetalTexture?
         switch pixelFormat {
         case kCVPixelFormatType_422YpCbCr8_yuvs:
             guard let t = texture(buffer, plane: 0, format: .gbgr422) else { return nil }
@@ -338,6 +381,18 @@ final class Renderer: NSObject {
         default:
             guard let t = texture(buffer, plane: 0, format: .bgra8Unorm) else { return nil }
             textures = [t]; pipeline = rgbPipeline
+        }
+
+        // Lookahead: push the picture forward along the motion field, if there is one and the frame is NV12.
+        var warpParams = SIMD3<Float>(phase, 1, 1)
+        if let motion, pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange || pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange {
+            if let flow = texture(motion, plane: 0, format: .rg32Float) {
+                flowTexture = flow
+                pipeline = warpPipeline
+                warpParams = SIMD3<Float>(phase * flowPixelsPerUnit,
+                                          1 / Float(CVPixelBufferGetWidth(buffer)),
+                                          1 / Float(CVPixelBufferGetHeight(buffer)))
+            }
         }
 
         guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return nil }
@@ -364,6 +419,10 @@ final class Renderer: NSObject {
         for (i, t) in textures.enumerated() {
             encoder.setFragmentTexture(CVMetalTextureGetTexture(t), index: i)
         }
+        if let flowTexture {
+            encoder.setFragmentTexture(CVMetalTextureGetTexture(flowTexture), index: 2)
+            encoder.setFragmentBytes(&warpParams, length: MemoryLayout<SIMD3<Float>>.stride, index: 0)
+        }
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
         timing.encodeMs = (CACurrentMediaTime() - encodeBegan) * 1000
@@ -383,7 +442,8 @@ final class Renderer: NSObject {
             }
         }
         commands.present(drawable)
-        commands.addCompletedHandler { _ in _ = textures }  // capture memory stays valid until the GPU is done
+        // Capture (and motion field) memory stays valid until the GPU is done with it.
+        commands.addCompletedHandler { _ in _ = textures; _ = flowTexture; _ = motion }
         commands.commit()
         timing.commitMs = (CACurrentMediaTime() - committed) * 1000
         return timing
