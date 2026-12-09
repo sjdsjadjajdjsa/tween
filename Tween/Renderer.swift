@@ -234,7 +234,7 @@ final class Renderer: NSObject {
         }
         defer { lastReal = frame }
         if case .lookahead = fg.method {
-            showLookahead(frame, target: fg.target)
+            showLookahead(frame, target: fg.target, showBegan: showBegan)
             return
         }
         guard case .neural(let interpolator) = fg.method else { return }
@@ -331,22 +331,45 @@ final class Renderer: NSObject {
     /// Lookahead: the real frame goes up the moment it arrives, and a predicted frame — the same frame
     /// pushed forward along the camera's motion — fills the second half of the gap. Nothing here holds
     /// the real frame back.
-    private func showLookahead(_ frame: Frame, target: FrameGenTarget) {
+    private func showLookahead(_ frame: Frame, target: FrameGenTarget, showBegan: CFTimeInterval) {
         let recorder = self.recorder
-        draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
+        var r = GenLog.Row()
+        r.queue = (showBegan - frame.arrivalTime) * 1000
+        let realDraw = draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
+        r.realND = realDraw?.drawableWaitMs ?? .nan
+        r.realPres = realDraw?.present
+        r.realTotal = realDraw?.total
         recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
         guard let prev = lastReal else { return }
         let gap = frame.arrivalTime - prev.arrivalTime
-        guard gap > 0.010, gap < 0.070, (target == .double || gap > 0.025) else { return }
+        r.gap = gap * 1000
+        guard gap > 0.010, gap < 0.070, (target == .double || gap > 0.025) else {
+            genLog.record(withNote(&r, "idle"))
+            return
+        }
 
         // The flow runs while the real frame is already on screen; the predicted frame is due half a gap later.
+        let flowBegan = CACurrentMediaTime()
         let field = motionField.estimate(previous: prev.buffer, current: frame.buffer)
         let due = frame.arrivalTime + gap / 2
         let wait = due - CACurrentMediaTime()
+        r.sleepAsked = wait * 1000
+        let sleptAt = CACurrentMediaTime()
         if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
-        guard let flow = field.wait(0.004) else { return }   // not ready in time: the real frame just stays up
-        draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true,
-             motion: flow, phase: 0.5)
+        r.slp = (CACurrentMediaTime() - sleptAt) * 1000
+        let flow = field.wait(0.004)   // not ready in time: the real frame simply stays up
+        r.mid = (CACurrentMediaTime() - flowBegan) * 1000
+        if let flow {
+            _ = draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime,
+                     generated: true, motion: flow, phase: 0.5)
+        }
+        r.busy = (CACurrentMediaTime() - showBegan) * 1000
+        genLog.record(withNote(&r, flow == nil ? "miss" : "warp"))
+    }
+
+    private func withNote(_ row: inout GenLog.Row, _ note: String) -> GenLog.Row {
+        row.note = note
+        return row
     }
 
     /// Where a draw spent its time: everything up to a drawable (`drawableWaitMs`, which includes

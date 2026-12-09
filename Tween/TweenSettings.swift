@@ -50,6 +50,12 @@ struct SettingsView: View {
     @AppStorage(SettingKey.appearance) private var appearance = Appearance.auto.rawValue
     @AppStorage(SettingKey.panelStyle) private var panelStyle = PanelStyle.glass.rawValue
 
+    private static var version: String {
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "\(short) (\(build))"
+    }
+
     var body: some View {
         Form {
             Section {
@@ -76,6 +82,13 @@ struct SettingsView: View {
                 Text("Appearance")
             } footer: {
                 Text("Auto follows your Mac's light or dark mode. These only change the panels: the picture and its delay stay the same.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                LabeledContent("Version") { Text(Self.version).monospacedDigit() }
+            } footer: {
+                Text("Tween \(Self.version). Everything here is looks only: the picture path never reads these settings.")
                     .foregroundStyle(.secondary)
             }
         }

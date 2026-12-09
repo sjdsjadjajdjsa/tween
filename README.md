@@ -36,6 +36,7 @@ Capture-card frame generation took off with Windows apps. On the Mac they run as
 | Screenshots to Pictures/Tween | ✅ |
 | **Motion guard** (Off / Gentle / Strong): skips the generated frame in camera turns and shows the real frame at once (~5 ms instead of ~40) | ✅ |
 | **Diagnostics**: live delay graph and a breakdown of where each generated frame's time goes | ✅ |
+| **Lookahead** (experimental): real frame the moment it arrives, the gap predicted — **~5 ms** instead of ~39 | 🧪 |
 | Neural delay measured and trimmed (full screen 63 → 39 ms) | ✅ |
 | **Flow**: fast GPU frame generation | 🧪 planned |
 | **Lookahead**: experimental frame extrapolation for lower delay | 🧪 planned |
@@ -44,7 +45,7 @@ Every experimental feature is tested against *off* and only ships if it looks or
 
 ### Roadmap
 
-1. **Lookahead** — show the real frame the moment it arrives and extrapolate the frames after it. The only way below the ~39 ms interpolation floor.
+1. **Lookahead** — built as an experimental Method (real frame at once, gap predicted, ~5 ms). Next: judge the prediction on real play and tune it.
 2. **Flow** — GPU motion estimation, for thin details like hair in fast turns.
 3. **Audio** in Record Compare.
 4. **120 FPS** output, once generating a frame is cheap enough to fit twice in a 30 FPS gap.
@@ -75,7 +76,7 @@ Frame generation has to wait for the next real frame before it can make the one 
 | Frame to the screen | ~4 |
 | **Total, frame reaches the Mac → on screen** | **~39** |
 
-Without Neural the same measurement is **~3.4 ms**. The ~39 ms is the floor for interpolation: the model has to wait for the next frame, and the real frame has to wait for the model. Neural is off by default, and the stats always show the real cost. **Lookahead** (extrapolation, planned) is the only way lower.
+Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~5 ms** (median 4.6, p90 6.6 in a test ride): the real frame is never held back, and the predicted frame only fills the moment between real ones. The ~39 ms is the floor for interpolation: the model has to wait for the next frame, and the real frame has to wait for the model. Neural is off by default, and the stats always show the real cost. **Lookahead** (extrapolation, planned) is the only way lower.
 
 **Double** on a 60 FPS game would need a generated frame inside an 8 ms half-gap, and the model takes ~16 ms, so it is experimental rather than promised: try it, watch *Shown*, and expect it to fall short on 60 FPS games.
 
@@ -122,7 +123,7 @@ In the middle of the picture everything hides, including the pointer. Settings a
 
 | Control | What it does |
 |---|---|
-| **Method: Off / Neural** | Neural adds a generated frame between every two real ones, using Apple's interpolation model. Off by default. |
+| **Method: Off / Neural / Lookahead** | *Neural* adds a generated frame between every two real ones (smooth; the real frame waits ~37 ms). *Lookahead* shows the real frame the moment it arrives and predicts the rest of the gap from the camera's motion (responsive, ~5 ms; the prediction can smear at the edges). Off by default. |
 | **Smooth to: 60 fps / Double** | *60 fps* smooths 30 FPS games to 60 and leaves 60 FPS games alone. *Double* doubles anything: 30 → 60, 60 → 120. |
 | **Motion guard: Off / Gentle / Strong** | In camera turns, thin details like hair can glitch in a generated frame. The guard measures camera speed and, where it fires, drops the generated frame and shows the real one immediately — the most responsive the picture gets, at the game's own frame rate. *Gentle* fires on really fast spins, *Strong* on ordinary turns. It can't add delay. |
 | **Instant** | Shows each frame the moment it's ready instead of waiting for the screen's refresh. Lowest delay; a thin tear line can appear in fast motion. |

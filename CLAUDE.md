@@ -117,7 +117,13 @@ Goal: show the real frame the instant it arrives and fill the rest of the gap wi
 
 Pipeline: `showLookahead` draws the real frame at once, starts the flow, waits until arrival + half a gap, then draws the same frame with `tween_fragment_warp` (edges clamped; the sample is taken from behind, so the picture moves forward). If the field isn't ready in 4 ms, the real frame simply stays up. Guard and Record Compare are Neural-only; the guard picker is disabled for Lookahead.
 
-**What to judge with CJ:** does a turn feel like Instant (expect ~5–9 ms in the pill), does the predicted frame hold up in slow pans, and how bad is the smear at the frame edges. Then tune `flowPixelsPerUnit` and possibly raise the accuracy level.
+**First ride with CJ (2026-12-08):** Lookahead delay **p50 4.6 ms, mean 5.3, p90 6.6** (vs 37 with Neural), and CJ: "feels better than the other stuff". Worth keeping as the experimental Method.
+
+**Open question:** `live.log` showed `shown=0` for long stretches while `game=30` during that ride, which should be impossible if real frames are presented — either a counting bug or real stalls. `showLookahead` now writes a `GenLog` row per gap (`note` = `warp` / `miss` / `idle`, `mid` = flow latency, `tot` = real-frame delay), so `gen.csv` and the `live.log` averages answer it on the next ride. Check that before calling Lookahead done.
+
+**What to judge with CJ:** how often `note=miss` (flow not ready in 4 ms), whether the predicted frame holds up in slow pans, and how bad the smear is at the frame edges. Then tune `flowPixelsPerUnit` and possibly raise the accuracy level.
+
+**Version and install (2026-12-08):** 0.2.0 (2), shown in Settings. `scripts/build-run.sh` now also installs a copy at `/Applications/Tween.app` with `ditto` and opens that, so the app CJ uses is a real app rather than a DerivedData path.
 
 ## Motion guard (2026-12-08)
 

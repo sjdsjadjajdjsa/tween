@@ -22,6 +22,12 @@ if [[ -z $app ]]; then
     exit 1
 fi
 
+# Keep a real copy in /Applications, so Tween is always the same app wherever it is opened from.
+if [[ -w /Applications ]]; then
+    rm -rf /Applications/Tween.app
+    ditto "$app" /Applications/Tween.app && app=/Applications/Tween.app
+fi
+
 if [[ ${1:-} == --no-run ]]; then
     echo "Built $app"
     exit 0
