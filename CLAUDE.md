@@ -84,6 +84,10 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 - **DuplicateDetector threshold is now 0.05** (was 0.6): `Diagnostics/dupdiff.txt` over 28,800 frames: card repeats are 0.00–0.02, real frames ≥0.05 (thousands in 0.05–0.2 that 0.6 missed).
 - `live.log` adds `gen=` and `framegen=`.
 
+## Record Compare (shipped 2026-12-08)
+
+`CompareRecorder.swift` + `Compare.metal`: bottom-bar button (needs Neural running), red badge + timer at top. Saves `Movies/Tween/Tween Compare <local date>.mp4`: 1080p60 H.264 40 Mbps, left half = original, right half = Neural, same game moment (next to a generated frame the left shows the previous real frame). GPU composite + hardware encode on its own queue; drops a frame rather than stall. Overlay (divider, "Original" / "Tween Neural" pills) drawn once with AppKit. No audio yet. CJ's first clips: 59.9 fps, max gap 26.7 ms.
+
 ## Settings (⌘, or the gear in the bottom bar)
 
 `TweenSettings.swift`, all `@AppStorage`: **Play the intro** (on), **Intro sounds** (on), **Theme** Auto/Light/Dark (Auto follows macOS), **Panels** Liquid Glass/Solid (`.tweenPanel(in:)` / `.tweenButtonStyle()` instead of raw `.glassEffect` / `.buttonStyle(.glass)`). Looks only; nothing touches the video path. CJ wants Tween super lightweight: no feature may add delay.
@@ -104,10 +108,9 @@ The picture fills the window. Panels hide until the pointer nears an edge, with 
 ## Next steps, in order
 
 1. **Test session:** CJ plays fullscreen; compare Instant off/on in `live.log`. Look for more capture-side savings (e.g. 1080p50 vs 60, smaller USB buffers if AVFoundation exposes any).
-2. **Record Compare** (in progress): split-screen clip, original left / Neural right, from Tween's own frames.
-3. **Motion guard**: skip the generated frame when a frame changed hugely (fast spins), since thin details like hair glitch for one frame (CJ saw this on Veyra too).
-4. **Neural delay**: measured ~41 ms Mac delay with Neural on vs ~4.5 ms off; expected ~23 ms. Find where the extra goes (sleep/vsync/drawable wait).
-5. Later and experimental, each one tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp), **Lookahead** (frame extrapolation for lower delay), direct USB capture that bypasses AVFoundation.
+2. **Motion guard**: skip the generated frame when a frame changed hugely (fast spins), since thin details like hair glitch for one frame (CJ saw this on Veyra too).
+3. **Neural delay**: measured ~41 ms Mac delay with Neural on vs ~4.5 ms off; expected ~23 ms. Find where the extra goes (sleep/vsync/drawable wait).
+4. Later and experimental, each one tested against "off" before shipping: **Flow** (GPU motion via `VTMotionEstimationSession` + Metal warp), **Lookahead** (frame extrapolation for lower delay), direct USB capture that bypasses AVFoundation.
 
 Names are Tween's own (Neural, Flow, Lookahead, Auto Pace, Instant). Don't reuse PushFPS/Veyra names.
 

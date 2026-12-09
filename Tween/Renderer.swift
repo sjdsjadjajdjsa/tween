@@ -53,6 +53,18 @@ final class Renderer: NSObject {
         return frameGenSetting
     }
 
+    private var recorderSetting: CompareRecorder?
+
+    /// Record Compare: every frame shown is also handed to the recorder, paired with the original.
+    func setRecorder(_ recorder: CompareRecorder?) {
+        frameGenLock.lock(); recorderSetting = recorder; frameGenLock.unlock()
+    }
+
+    private var recorder: CompareRecorder? {
+        frameGenLock.lock(); defer { frameGenLock.unlock() }
+        return recorderSetting
+    }
+
     /// Builds the renderer, or nil if this Mac's GPU can't be set up.
     static func make() -> Renderer? {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -173,9 +185,11 @@ final class Renderer: NSObject {
     /// frames come out evenly spaced. Gaps that are too short (unless doubling) or too long (a pause,
     /// a menu, a dropped signal) are left alone.
     private func show(_ frame: Frame) {
+        let recorder = self.recorder
         guard let fg = frameGen, frame.isNew else {
             if frameGen == nil { lastReal = nil }
             draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
+            recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
             return
         }
         defer { lastReal = frame }
@@ -187,11 +201,14 @@ final class Renderer: NSObject {
                                                   current: frame.buffer, currentTime: frame.arrivalTime) {
                 let midShown = CACurrentMediaTime()
                 draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true)
+                // Without frame gen, the player would still be looking at the previous real frame here.
+                recorder?.append(left: prev.buffer, right: mid, time: (prev.arrivalTime + frame.arrivalTime) / 2)
                 let wait = midShown + gap / 2 - CACurrentMediaTime()
                 if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
             }
         }
         draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
+        recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
     }
 
     private func draw(_ buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval,

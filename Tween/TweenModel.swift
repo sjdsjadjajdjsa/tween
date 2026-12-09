@@ -45,6 +45,13 @@ final class TweenModel {
     /// "" when frame gen is running or off; otherwise what it's doing ("Warming up…") or why it can't run.
     var frameGenStatus = ""
     var generatedFPS: Double = 0
+
+    /// Record Compare is running since this moment.
+    var recordingSince: Date?
+    private var recorder: CompareRecorder?
+
+    /// Frame gen is running, so there's something to compare against.
+    var canRecordCompare: Bool { frameGenMethod == "neural" && frameGenStatus.isEmpty && state == .live }
     private var interpolator: NeuralInterpolator?
 
     private static let defaults = UserDefaults.standard
@@ -199,6 +206,31 @@ final class TweenModel {
         }
     }
 
+    /// Starts or stops Record Compare (split-screen video in Movies/Tween).
+    func toggleCompareRecording() {
+        if let recorder {
+            self.recorder = nil
+            recordingSince = nil
+            renderer?.setRecorder(nil)
+            showToast("Saving…")
+            recorder.finish { [weak self] url in
+                self?.showToast(url == nil ? "Nothing was recorded" : "Saved to Movies → Tween")
+            }
+            return
+        }
+        guard canRecordCompare else {
+            showToast("Turn on Neural in the left panel first")
+            return
+        }
+        guard let renderer, let recorder = CompareRecorder(device: renderer.device) else {
+            showToast("Couldn't start recording")
+            return
+        }
+        self.recorder = recorder
+        recordingSince = Date()
+        renderer.setRecorder(recorder)
+    }
+
     func reconnect() {
         capture.stop()
         start()
@@ -214,8 +246,7 @@ final class TweenModel {
         let image = CIImage(cvPixelBuffer: buffer)
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/Tween")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
-            .replacingOccurrences(of: ":", with: ".")
+        let stamp = Date.fileStamp()
         let url = folder.appendingPathComponent("Tween \(stamp).png")
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         do {

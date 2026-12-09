@@ -124,3 +124,13 @@ private struct TweenButton: ViewModifier {
         }
     }
 }
+
+extension Date {
+    /// "2026-12-08 at 16.44.01" in the Mac's own time zone, for file names (":" isn't allowed in Finder).
+    static func fileStamp() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return f.string(from: Date())
+    }
+}

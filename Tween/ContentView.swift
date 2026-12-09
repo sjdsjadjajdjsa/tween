@@ -40,6 +40,10 @@ struct ContentView: View {
                 }
 
                 VStack {
+                    if let since = model.recordingSince, openEdge != .top {
+                        RecordingBadge(since: since)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     if introDone && (openEdge == .top || model.state != .live) {
                         StatsPill(model: model)
                             .transition(.move(edge: .top).combined(with: .opacity))
@@ -95,6 +99,7 @@ struct ContentView: View {
         .ignoresSafeArea()
         .animation(.spring(duration: 0.35, bounce: 0.15), value: openEdge)
         .animation(.easeInOut(duration: 0.25), value: model.toast)
+        .animation(.spring(duration: 0.35, bounce: 0.15), value: model.recordingSince)
         .frame(minWidth: 720, minHeight: 405)
         .onAppear {
             if !introDone && UserDefaults.standard.bool(forKey: SettingKey.introSounds) {
@@ -304,6 +309,18 @@ private struct ControlBar: View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
                 ControlButton("Screenshot", systemImage: "camera") { model.takeScreenshot() }
+                Button { model.toggleCompareRecording() } label: {
+                    Label(model.recordingSince == nil ? "Record Compare" : "Stop",
+                          systemImage: model.recordingSince == nil ? "rectangle.split.2x1" : "stop.fill")
+                        .padding(.horizontal, 4)
+                }
+                .tweenButtonStyle(prominent: model.recordingSince != nil)
+                .tint(model.recordingSince != nil ? .red : nil)
+                .controlSize(.large)
+                .disabled(model.recordingSince == nil && !model.canRecordCompare)
+                .help(model.canRecordCompare || model.recordingSince != nil
+                      ? "Records a split-screen video: original on the left, Neural on the right. Saved to Movies → Tween."
+                      : "Turn on Neural in the left panel to compare.")
                 ControlButton("Reconnect", systemImage: "arrow.clockwise") { model.reconnect() }
                 ControlButton("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") {
                     NSApp.keyWindow?.toggleFullScreen(nil)
@@ -375,6 +392,26 @@ private struct LabeledRow<Content: View>: View {
             Text(label).font(.subheadline).foregroundStyle(.secondary)
             content
         }
+    }
+}
+
+/// Stays at the top while Record Compare runs, even with the panels hidden.
+private struct RecordingBadge: View {
+    let since: Date
+    @State private var pulse = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(.red).frame(width: 9, height: 9)
+                .opacity(pulse ? 0.35 : 1)
+                .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
+            Text("Recording compare")
+            Text(since, style: .timer).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .font(.system(.callout, design: .rounded))
+        .padding(.horizontal, 16).padding(.vertical, 9)
+        .tweenPanel(in: .capsule)
+        .onAppear { pulse = true }
     }
 }
 
