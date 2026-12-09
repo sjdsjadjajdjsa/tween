@@ -143,6 +143,12 @@ Thin details (Arthur's hair) glitch in generated frames during fast spins, worst
 
 Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagnostics/usage.log`, sampled with `ps`). No Neural-off baseline yet. CJ wants Tween to cost the Mac next to nothing: find what the 39% is (render-thread sleep/semaphores, per-frame grids, SwiftUI stats timer).
 
+## Upscaling: what Apple actually offers (probed 2026-12-08)
+
+`VTLowLatencySuperResolutionScalerConfiguration` (VideoToolbox, macOS 26+) is **supported** on this Mac: `maximumDimensions` 1280×1280, `minimumDimensions` 96×96, scale factors 1.5 / 2.0 / 4.0. Measured with a standalone probe: **1280×720 → 1920×1080 (×1.5) works at 1.4 ms per frame** (median, n=10); a **1920×1080 source is refused** (destination pool comes back nil), and 1280×720 ×2.0 is refused too. So it cannot upscale a 1080p capture — don't promise 1080p → 4K with it. MetalFX (`MTLFXSpatialScaler`, `MTLFXTemporalScaler`, `MTLFXFrameInterpolator`) is the other local option: spatial takes any size; temporal needs the game's motion vectors and depth, which a capture card never provides.
+
+Also present and untried: `VTOpticalFlowConfiguration` (Apple's optical flow, with quality prioritisation) for Lookahead, and `MTLFXFrameInterpolator` as a second interpolation engine to compare against VideoToolbox.
+
 ## The card can fall back to 20 fps (fixed 2026-12-08)
 
 Pressing **Record Compare** dropped the card from 60 to 20 Hz at that instant (proven in `live.log` at 7:49:57): adding the recorder's audio tap reconfigures the session and macOS resets the device to its default format - the same fallback guarded against at startup. At 20 Hz the even-spacing half-gap is 25 ms, so delay went ~37 → ~45 and stayed there after stopping, which read as "recording and then Tween both add delay". Fixed: `CaptureEngine.restoreChosenFormat()` after every audio-tap commit, plus a ~2 s watchdog (`watchFormat`) that puts the chosen format back for any cause and shows a toast. `live.log` now has `rec=on/off`. Recording costs ~1.7 ms while it runs (present 5.9 → 7.3), nothing after.

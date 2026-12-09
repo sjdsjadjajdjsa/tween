@@ -81,7 +81,7 @@ What's being considered, and how honest each one can be about what it will show:
 |---|---|
 | **Sharpen** — contrast-adaptive sharpening in the display shader (CAS-style) | Next. Costs nothing: same draw call, no extra frame, no delay. The one quality feature that is visible on any display |
 | **60 FPS games to 120** — Lookahead filling the 8 ms half-gap | Next, and it needs a real ride to judge |
-| **ML upscale** — 1080p to 1440p/4K with Apple's `VTLowLatencySuperResolutionScaler` (VideoToolbox, macOS 26+, same frame-processor pattern as Neural) | Wanted. Needs a probe for its cost per frame. *Honest caveat:* on a 1080p display there is nothing to see — it pays off on a 1440p or 4K screen |
+| **ML upscale** — probed on this Mac: Apple's `VTLowLatencySuperResolutionScaler` accepts sources up to **1280×1280** and scaled 1280×720 to 1920×1080 in **1.4 ms**; it refuses 1920×1080 outright | Not the route for a 1080p capture, as measured. Bigger output would need MetalFX's spatial scaler — and on a 1080p display neither is visible |
 | **Lookahead on Apple's optical flow** — `VTOpticalFlowConfiguration` instead of Vision | Worth trying: Apple's flow may smear less on thin detail than the Vision request does |
 | **A second interpolator to compare** — MetalFX's frame interpolator, against VideoToolbox's | Exploring. Only ships if it wins on the same content |
 | **Packaging** — Developer ID, hardened runtime, notarisation, signed installer | The gate to anyone else running it |
