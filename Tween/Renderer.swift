@@ -70,7 +70,8 @@ final class Renderer: NSObject {
         frameGenLock.lock()
         let wanted = motionGuardSetting != nil && frameGenSetting != nil
         frameGenLock.unlock()
-        duplicates.wantsMotion = wanted
+        // A hidden window generates nothing, so it needs no camera-motion picture either.
+        duplicates.wantsMotion = wanted && isOnScreen
     }
     private var motionGuard: MotionGuard? {
         frameGenLock.lock(); defer { frameGenLock.unlock() }
@@ -239,6 +240,39 @@ final class Renderer: NSObject {
     /// a menu, a dropped signal) are left alone.
     private var draws = 0
 
+    private let visibilityLock = NSLock()
+    private var visible = true
+    private var resyncNeeded = false
+
+    /// Whether the window is on screen right now (reported by the view).
+    var isOnScreen: Bool {
+        visibilityLock.lock(); defer { visibilityLock.unlock() }
+        return visible
+    }
+
+    /// Called by the view when the window appears, hides, minimises or moves to another Space.
+    func setVisible(_ isVisible: Bool) {
+        visibilityLock.lock()
+        let changed = isVisible != visible
+        visible = isVisible
+        if changed && isVisible { resyncNeeded = true }
+        visibilityLock.unlock()
+        guard changed else { return }
+        updateMotionGrids()
+        if isVisible { wake.signal() }
+    }
+
+    /// Render thread only: false while the window is hidden. On the first visible frame the pacing
+    /// history is thrown away, so the picture comes back at once instead of being paced against a frame
+    /// from minutes ago.
+    private func consumeVisibility() -> Bool {
+        visibilityLock.lock()
+        defer { visibilityLock.unlock() }
+        guard visible else { return false }
+        if resyncNeeded { resyncNeeded = false; lastReal = nil }
+        return true
+    }
+
     /// The texture cache keeps a texture and its buffer per source frame. With a card that hands out a
     /// fresh buffer every frame instead of recycling a small pool, that grows with the session: measured
     /// at ~2 MB a minute. Flushing every couple of seconds keeps it flat, and re-making two textures
@@ -250,6 +284,9 @@ final class Renderer: NSObject {
     }
 
     private func show(_ frame: Frame) {
+        // Nothing on screen means nothing to pace: minimised (or on another Space) the window gets no
+        // drawables, and drawing plus the model would cost a third of a core for frames nobody sees.
+        guard consumeVisibility() else { return }
         let showBegan = CACurrentMediaTime()
         let recorder = self.recorder
         guard let fg = frameGen, frame.isNew else {

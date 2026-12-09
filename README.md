@@ -66,6 +66,7 @@ Measured on the Mac mini (M-series, 24 GB) with Neural on, 1080p60, full screen:
 |---|---|
 | CPU | ~39 % of one core |
 | Memory | ~260 MB |
+| Minimised | ~12 % of one core, no frame generation, resumes instantly |
 | Delay without frame generation (Instant) | ~3.4 ms |
 | Delay with Neural | ~37 ms |
 | Delay with Lookahead (experimental) | ~5 ms |
