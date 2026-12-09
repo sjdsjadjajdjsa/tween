@@ -16,7 +16,7 @@
 
 <p align="center">
   <img src=".github/assets/intro.png" alt="Tween's launch animation: two glass drops joined by a smaller one over a nebula" width="49%">
-  <img src=".github/assets/frame-gen.png" alt="The Frame Gen panel over a game: Method Off / Neural / Lookahead, Smooth to 60 fps or Double, Motion guard, Instant" width="49%">
+  <img src=".github/assets/frame-gen.png" alt="The Frame Gen panel over a game: Method Off / Neural / Lookahead, Target 60 or 90, Motion guard, Instant, Sharpen" width="49%">
 </p>
 <p align="center">
   <img src=".github/assets/diagnostics.png" alt="The diagnostics card: two minutes of Mac delay as a graph, and where the last two seconds went" width="49%">
@@ -160,7 +160,7 @@ The two differ in a way you can see:
 - **Interpolation** knows what happens on *both* sides of the frame it makes, so the picture stays true — even thin detail like hair. The price is time: the real frame has to wait while the model works, so ~37 ms instead of ~5.
 - **Extrapolation** can only look backwards. It is fast, but a guess can smear at the edges, on the HUD, and on fast-moving characters. It is also the only one of the two that can fill a 60 FPS game's 8 ms gap, since Neural needs ~16 ms.
 
-**Smooth to** decides how much is generated: *60 fps* fills 30 FPS games and leaves 60 FPS games alone; *Double* fills every gap (30 → 60, 60 → 120). **Motion guard** throws the generated frame away in very fast camera turns, where any interpolation glitches, and shows the real frame at once.
+**Target** decides how much is generated: 60 fills 30 FPS games and leaves 60 FPS games alone; 90 aims for three frames per gap and takes whatever the model can finish in time. **Motion guard** throws the generated frame away in very fast camera turns, where any interpolation glitches, and shows the real frame at once.
 
 <img src=".github/assets/methods.svg" alt="Timeline: real frames P and R 33 ms apart; Neural's generated frame can only appear after R arrives, while Lookahead's predicted frame appears right after P" width="100%">
 
@@ -205,7 +205,7 @@ Move the pointer to an edge of the window:
 | Edge | Panel |
 |---|---|
 | Top | Live stats: Signal, Game FPS, Shown FPS (with frame gen), Mac delay |
-| Left | Frame Gen: Method, Smooth to, Motion guard · Instant |
+| Left | Frame Gen: Method, Target, Motion guard · Sharpen · Instant |
 | Right | Sound: volume and mute |
 | Bottom | Screenshot · Record Compare · Diagnostics · Reconnect · Fullscreen (⌃⌘F) · Settings (⌘,) |
 
