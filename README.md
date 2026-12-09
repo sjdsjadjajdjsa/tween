@@ -19,7 +19,7 @@
 
 https://github.com/user-attachments/assets/415121c7-b918-4cd8-965e-ad4a34d3ea26
 
-<p align="center"><sub>11 seconds, 60 fps · <a href="https://github.com/sjdsjadjajdjsa/tween/releases/download/v0.2.0/tween-compare.mp4">download it</a></sub></p>
+<p align="center"><sub>11 seconds, 60 fps · <a href="https://github.com/sjdsjadjajdjsa/tween/releases/download/v1.0/tween-compare.mp4">download it</a></sub></p>
 
 
 
@@ -111,6 +111,21 @@ What Tween aims at isn't more switches: it's the Mac app of the bunch — native
 - [Frame generation in detail](docs/frame-generation.md) — how Neural and Lookahead work, and where the milliseconds go
 - [Measurements](docs/measurements.md) — every number in this README, how it was taken, and what was rejected
 - [Diagnostics](docs/diagnostics.md) — what each field in `live.log` means
+
+## Built on
+
+Tween is written against Apple's own frameworks, not on top of someone else's engine:
+
+| Framework | What Tween uses it for |
+|---|---|
+| [VideoToolbox](https://developer.apple.com/documentation/videotoolbox) | Apple's [frame processor](https://developer.apple.com/documentation/videotoolbox/frame-processing) for the Neural method — the [low-latency interpolation configuration](https://developer.apple.com/documentation/videotoolbox/vtlowlatencyframeinterpolationconfiguration) — and H.264 encoding for Record Compare |
+| [Vision](https://developer.apple.com/documentation/vision) | [optical flow](https://developer.apple.com/documentation/vision/vngenerateopticalflowrequest) — the camera motion Lookahead warps with |
+| [Metal](https://developer.apple.com/metal/) | every pixel: the NV12 shaders, the Lookahead warp, the split-screen composite, the colour grade |
+| [CoreVideo](https://developer.apple.com/documentation/corevideo) | the card's buffers as GPU textures, with no copy at any point |
+| [AVFoundation](https://developer.apple.com/documentation/avfoundation) | the capture card and the console's sound |
+| [SwiftUI](https://developer.apple.com/documentation/swiftui) | the interface, Liquid Glass included |
+
+The frame-generation API arrived in macOS 26; Apple introduced it in [WWDC25 session 300](https://developer.apple.com/videos/play/wwdc2025/300/).
 
 ## Project
 

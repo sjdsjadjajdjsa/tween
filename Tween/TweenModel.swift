@@ -35,9 +35,14 @@ final class TweenModel {
     var contrast = 0.0 { didSet { applyColour(); Self.defaults.set(contrast, forKey: Keys.contrast) } }
     var temperature = 0.0 { didSet { applyColour(); Self.defaults.set(temperature, forKey: Keys.temperature) } }
 
+    /// Removes the banding 8-bit gradients show in skies and fog: a least-significant-bit of noise, which is
+    /// invisible on its own but breaks up the steps.
+    var deband = false { didSet { applyColour(); Self.defaults.set(deband, forKey: Keys.deband) } }
+
     func applyColour() {
         renderer?.setColour(saturation: Float(saturation), vibrance: Float(vibrance),
-                            contrast: Float(contrast), temperature: Float(temperature))
+                            contrast: Float(contrast), temperature: Float(temperature),
+                            dither: deband ? 1 : 0)
     }
 
     var instant = false {
@@ -88,7 +93,7 @@ final class TweenModel {
         static let instant = "instant", volume = "volume", muted = "muted"
         static let sharpen = "sharpen"
         static let saturation = "saturation", vibrance = "vibrance"
-        static let contrast = "contrast", temperature = "temperature"
+        static let contrast = "contrast", temperature = "temperature", deband = "deband"
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
     }
@@ -147,6 +152,7 @@ final class TweenModel {
         vibrance = d.object(forKey: Keys.vibrance) as? Double ?? 0
         contrast = d.object(forKey: Keys.contrast) as? Double ?? 0
         temperature = d.object(forKey: Keys.temperature) as? Double ?? 0
+        deband = d.bool(forKey: Keys.deband)
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"

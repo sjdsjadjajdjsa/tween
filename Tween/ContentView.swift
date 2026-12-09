@@ -372,6 +372,9 @@ private struct PicturePanel: View {
                 slider("Vibrance", value: $model.vibrance, range: -1...1, readout: signed(model.vibrance))
                 slider("Contrast", value: $model.contrast, range: -1...1, readout: signed(model.contrast))
                 slider("Warmth", value: $model.temperature, range: -1...1, readout: signed(model.temperature))
+                Toggle("Deband", isOn: $model.deband)
+                    .toggleStyle(.switch)
+                    .help("Breaks up the banding that 8-bit gradients show in skies and fog. One least-significant bit of noise, invisible on its own.")
                 HStack {
                     Button("Reset") {
                         model.saturation = 1

@@ -38,7 +38,15 @@ struct ColourParams {
     float vibrance;
     float contrast;
     float temperature;
+    float dither;          // deband amount, 0 = off
 };
+
+/// A cheap hash for ordered dither. Banding comes from 8-bit rounding on smooth gradients (skies, fog,
+//  fade-outs); one least-significant-bit of noise breaks the steps without touching the picture elsewhere.
+static inline float tween_noise(float2 uv) {
+    float n = fract(sin(dot(uv, float2(12.9898, 78.233))) * 43758.5453);
+    return n - 0.5;
+}
 
 static inline float3 tween_grade(float3 rgb, constant ColourParams &c) {
     if (c.temperature != 0.0) {
@@ -60,6 +68,9 @@ static inline float3 tween_grade(float3 rgb, constant ColourParams &c) {
     if (saturation != 1.0) {
         float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
         rgb = mix(float3(luma), rgb, saturation);
+    }
+    if (c.dither > 0.0) {
+        rgb = saturate(rgb + tween_noise(rgb.xy * 4096.0 + rgb.z) * (c.dither / 255.0));
     }
     return saturate(rgb);
 }

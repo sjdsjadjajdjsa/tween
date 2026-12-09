@@ -66,6 +66,15 @@ final class Renderer: NSObject {
     /// `pixels` and `cutError` are the camera's own motion; `localShare` is the share of the frame that moves
     /// on its own (a turning head, a swinging limb) - the part a global estimate cannot see.
     struct MotionGuard { var pixels: Double; var cutError: Double; var localShare: Double }
+
+    /// Matches `ColourParams` in Shaders.metal, field for field.
+    struct ColourUniforms {
+        var saturation: Float
+        var vibrance: Float
+        var contrast: Float
+        var temperature: Float
+        var dither: Float
+    }
     private var motionGuardSetting: MotionGuard?
     func setMotionGuard(_ setting: MotionGuard?) {
         frameGenLock.lock(); motionGuardSetting = setting; frameGenLock.unlock()
@@ -171,7 +180,7 @@ final class Renderer: NSObject {
     private let lookLock = NSLock()
     private var sharpenLevel: Float = 0
     /// Colour look: saturation 1 = neutral, vibrance/contrast/temperature 0 = neutral.
-    private var colourLook = SIMD4<Float>(1, 0, 0, 0)
+    private var colourLook = ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0)
 
     /// Picture sharpening, 0...1, brightness only. Done in the display shader: no extra pass, no delay.
     func setSharpen(_ amount: Float) {
@@ -180,14 +189,17 @@ final class Renderer: NSObject {
 
     /// Colour look, applied in the same draw as the picture: saturation (1 = unchanged), vibrance, contrast
     /// and temperature, each -1...1.
-    func setColour(saturation: Float, vibrance: Float, contrast: Float, temperature: Float) {
+    func setColour(saturation: Float, vibrance: Float, contrast: Float, temperature: Float, dither: Float = 0) {
         lookLock.lock()
-        colourLook = SIMD4<Float>(min(max(saturation, 0), 2), min(max(vibrance, -1), 1),
-                                  min(max(contrast, -1), 1), min(max(temperature, -1), 1))
+        colourLook = ColourUniforms(saturation: min(max(saturation, 0), 2),
+                                    vibrance: min(max(vibrance, -1), 1),
+                                    contrast: min(max(contrast, -1), 1),
+                                    temperature: min(max(temperature, -1), 1),
+                                    dither: min(max(dither, 0), 2))
         lookLock.unlock()
     }
 
-    private var colour: SIMD4<Float> {
+    private var colour: ColourUniforms {
         lookLock.lock(); defer { lookLock.unlock() }
         return colourLook
     }
@@ -737,7 +749,7 @@ final class Renderer: NSObject {
         var sharpenAmount = sharpen
         encoder.setFragmentBytes(&sharpenAmount, length: MemoryLayout<Float>.stride, index: 1)
         var colour = self.colour
-        encoder.setFragmentBytes(&colour, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        encoder.setFragmentBytes(&colour, length: MemoryLayout<ColourUniforms>.stride, index: 2)
         for (i, t) in textures.enumerated() {
             encoder.setFragmentTexture(CVMetalTextureGetTexture(t), index: i)
         }
@@ -745,7 +757,7 @@ final class Renderer: NSObject {
             encoder.setFragmentTexture(CVMetalTextureGetTexture(flowTexture), index: 2)
             encoder.setFragmentBytes(&warpParams, length: MemoryLayout<SIMD3<Float>>.stride, index: 0)
             var warpColour = self.colour
-            encoder.setFragmentBytes(&warpColour, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+            encoder.setFragmentBytes(&warpColour, length: MemoryLayout<ColourUniforms>.stride, index: 2)
         }
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
