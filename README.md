@@ -258,7 +258,13 @@ They also live in the **Play** menu, so they are discoverable rather than secret
 
 The chart button in the bottom bar opens a live view: the last two minutes of Mac delay, the average, and (with Neural on) where the last two seconds went — the model, the queue, the pacing hold, the drawable and the commit to screen. It is read-only, so opening it can't change the delay.
 
-### Settings (⌘,)
+### Settings
+
+The Settings window is the same glass as the panels over the picture (a transparent window with a rounded panel inside it, so the desktop shows through), and *Reset to defaults* is at the bottom.
+
+<img src=".github/assets/settings.png" alt="The Settings window: glass panel with Loading screen, Appearance and Reset sections, and the version at the top right" width="52%">
+
+## Settings (⌘,)
 
 - **Play the intro**, **Intro sounds**
 - **Theme**: Auto (follows your Mac), Light or Dark

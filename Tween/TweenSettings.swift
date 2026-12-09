@@ -65,56 +65,86 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("Settings", systemImage: "gearshape.fill")
+                    .font(.system(.title2, design: .rounded).weight(.semibold))
+                Spacer()
+                Text("Tween \(Self.version)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            section("Loading screen", "sparkles") {
                 Toggle("Play the intro", isOn: $introEnabled)
+                    .toggleStyle(.switch)
                 Toggle("Intro sounds", isOn: $introSounds)
+                    .toggleStyle(.switch)
                     .disabled(!introEnabled)
-            } header: {
-                Text("Loading screen")
-            } footer: {
-                Text("The liquid animation when Tween opens. The capture card starts underneath it either way.")
-                    .foregroundStyle(.secondary)
+                note("The liquid animation when Tween opens. The capture card starts underneath it either way.")
             }
 
-            Section {
-                Picker("Theme", selection: $appearance) {
-                    ForEach(Appearance.allCases) { Text($0.title).tag($0.rawValue) }
+            section("Appearance", "paintpalette.fill") {
+                HStack {
+                    Text("Theme")
+                    Spacer(minLength: 16)
+                    Picker("Theme", selection: $appearance) {
+                        ForEach(Appearance.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 210)
                 }
-                .pickerStyle(.segmented)
-                Picker("Panels", selection: $panelStyle) {
-                    ForEach(PanelStyle.allCases) { Text($0.title).tag($0.rawValue) }
+                HStack {
+                    Text("Panels")
+                    Spacer(minLength: 16)
+                    Picker("Panels", selection: $panelStyle) {
+                        ForEach(PanelStyle.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 210)
                 }
-                .pickerStyle(.segmented)
-            } header: {
-                Text("Appearance")
-            } footer: {
-                Text("Auto follows your Mac's light or dark mode. These only change the panels: the picture and its delay stay the same.")
-                    .foregroundStyle(.secondary)
+                note("Auto follows your Mac's light or dark mode. These only change the panels: the picture and its delay stay the same.")
             }
 
-            Section {
-                Button("Reset to defaults") {
-                    introEnabled = true
-                    introSounds = true
-                    appearance = Appearance.auto.rawValue
-                    panelStyle = PanelStyle.glass.rawValue
+            section("Reset", "arrow.counterclockwise") {
+                HStack {
+                    Button("Reset to defaults") {
+                        introEnabled = true
+                        introSounds = true
+                        appearance = Appearance.auto.rawValue
+                        panelStyle = PanelStyle.glass.rawValue
+                    }
+                    Spacer()
                 }
-            } footer: {
-                Text("Resets the four settings on this page. Frame generation, the motion guard and sound are untouched.")
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                LabeledContent("Version") { Text(Self.version).monospacedDigit() }
-            } footer: {
-                Text("Tween \(Self.version). Everything here is looks only: the picture path never reads these settings.")
-                    .foregroundStyle(.secondary)
+                note("Resets the settings on this window. Frame generation, the motion guard and sound are untouched.")
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 460)
+        .padding(22)
+        .frame(width: 470)
         .fixedSize(horizontal: false, vertical: true)
+        .tweenPanel(in: .rect(cornerRadius: 26))
+        .padding(.horizontal, 12)
+        .padding(.top, 30)      // room for the window's close button, since the title bar is hidden
+        .padding(.bottom, 12)
+        .background(GlassWindow())
+    }
+
+    private func section<C: View>(_ title: String, _ symbol: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: symbol)
+                .font(.system(.headline, design: .rounded).weight(.semibold))
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -172,4 +202,22 @@ extension Date {
         f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
         return f.string(from: Date())
     }
+}
+
+/// Makes the Settings window transparent so the panel's glass shows the desktop, like the panels over the
+/// picture do. Without this the window paints its own opaque background behind the glass and it reads flat.
+private struct GlassWindow: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            guard let window = view.window else { return }
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
