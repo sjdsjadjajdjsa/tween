@@ -1,0 +1,77 @@
+import Foundation
+import QuartzCore
+
+/// Where the time goes on each generated gap, in milliseconds.
+///
+/// The render thread only appends a row (a few dozen words, no formatting, no I/O), so tracing costs the
+/// picture nothing. Every 2 s the stats timer writes the last ~20 s of rows to `Diagnostics/gen.csv` and
+/// puts the averages in the `live.log` line, which is how the pacing gets checked and tuned.
+final class GenLog {
+    /// A moment that happens on Metal's own thread when the frame reaches the screen. Filled in later,
+    /// so the row is written after the presents have landed.
+    final class Mark {
+        private let lock = NSLock()
+        private var storage = Double.nan
+        func set(_ ms: Double) { lock.lock(); storage = ms; lock.unlock() }
+        var ms: Double { lock.lock(); defer { lock.unlock() }; return storage }
+    }
+
+    /// All times in ms. `queue` = arrival → the render thread starting on the frame (mailbox + wake),
+    /// `mid` = the Neural call, `est` = waiting for the motion guard beyond that, `slp` = the pacing sleep,
+    /// `nd` = blocked in nextDrawable, `pres` = commit → on screen, `tot` = arrival → on screen.
+    struct Row {
+        var time = CACurrentMediaTime()
+        var note = ""            // "ok", "guard" (motion guard skipped it), "none" (Neural made nothing)
+        var gap = Double.nan
+        var queue = Double.nan
+        var mid = Double.nan
+        var est = Double.nan
+        var sleepAsked = Double.nan
+        var slp = Double.nan
+        var midND = Double.nan, realND = Double.nan
+        var midPres: Mark?, realPres: Mark?, realTotal: Mark?
+    }
+
+    private var recent: [Row] = []      // last ~20 s, rewritten to gen.csv
+    private var batch: [Row] = []       // rows since the last flush, for the averages
+    private let lock = NSLock()
+    private let startTime = CACurrentMediaTime()
+    private let url: URL = {
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/Tween/Diagnostics")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("gen.csv")
+    }()
+
+    /// Render thread: remember one gap.
+    func record(_ row: Row) {
+        lock.lock(); batch.append(row); lock.unlock()
+    }
+
+    /// Main thread, every 2 s: write `gen.csv` and return the averages for the log line ("" when nothing ran).
+    func flush() -> String {
+        lock.lock()
+        let rows = batch
+        batch.removeAll(keepingCapacity: true)
+        lock.unlock()
+        guard !rows.isEmpty else { return "" }
+
+        recent.append(contentsOf: rows)
+        if recent.count > 600 { recent.removeFirst(recent.count - 600) }
+        var text = "time_s,note,gap,queue,mid,est,sleep_asked,sleep,mid_nd,mid_pres,real_nd,real_pres,real_total\n"
+        for r in recent {
+            text += String(format: "%.2f,%@,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
+                           r.time - startTime, r.note, r.gap, r.queue, r.mid, r.est, r.sleepAsked, r.slp,
+                           r.midND, r.midPres?.ms ?? .nan, r.realND, r.realPres?.ms ?? .nan, r.realTotal?.ms ?? .nan)
+        }
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+
+        func mean(_ pick: (Row) -> Double) -> Double {
+            var sum = 0.0, n = 0
+            for r in rows { let v = pick(r); if v.isFinite { sum += v; n += 1 } }
+            return n == 0 ? .nan : sum / Double(n)
+        }
+        return String(format: "mid=%.1f q=%.1f est=%.1f slp=%.1f nd=%.1f pres=%.1f tot=%.1f",
+                      mean(\.mid), mean(\.queue), mean(\.est), mean(\.slp), mean(\.realND),
+                      mean { $0.realPres?.ms ?? .nan }, mean { $0.realTotal?.ms ?? .nan })
+    }
+}

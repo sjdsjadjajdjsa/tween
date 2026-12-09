@@ -209,10 +209,13 @@ final class TweenModel {
     /// One line every 2 seconds in ~/Projects/Tween/Diagnostics/live.log, so a run can be read back afterwards.
     private func appendLog(_ s: FrameStats.Snapshot) {
         let fullscreen = NSApp.keyWindow?.styleMask.contains(.fullScreen) ?? false
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@\n",
+        // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
+        let gen = renderer?.genLog.flush() ?? ""
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
-                          instant ? "on" : "off", frameGenMethod == "neural" ? frameGenTarget : "off", motionGuardLevel, fullscreen ? "yes" : "no")
+                          instant ? "on" : "off", frameGenMethod == "neural" ? frameGenTarget : "off", motionGuardLevel,
+                          fullscreen ? "yes" : "no", gen.isEmpty ? "" : " " + gen)
         appendLine(line)
     }
 
