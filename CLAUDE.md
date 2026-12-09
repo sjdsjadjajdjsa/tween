@@ -200,6 +200,18 @@ The front page was 317 lines. It is now ~128, with the long material moved to `d
 
 `scripts`-free: the clip is pulled from `Movies/Tween`, and `/tmp/pick.swift`-style sampling picks the **frame whose two halves differ most** (mean absolute difference between left and right on a 192×108 grid) instead of a guessed timestamp - a still with no motion shows nothing. The chosen frame (27.5 s clip, best at 20.5 s, difference 8.2) is `.github/assets/compare.png` and leads the Screenshots section. Clips stay out of the repo (129 MB); only the still is committed.
 
+## Sharpening: the adaptive version was built, measured, and not shipped (2026-12-09)
+
+Idea: replace the plain unsharp mask with a contrast-adaptive one so 80-100 % stops making halos. Built it, measured on the paused console frame with `/tmp/measure.swift` (mean |Laplacian| for edge energy, overshoot beyond the neighbours' min/max for halos):
+
+| | edge energy | overshoot |
+|---|---|---|
+| sharpen 0 | 3.26 | 0.156 % |
+| adaptive, full | **5.01** | 0.489 % |
+| plain formula, 0.8 (documented earlier) | **3.6x of flat** | not measured |
+
+So the adaptive kernel sharpens *less* than the formula it would replace at a lower slider position, and without the old formula's overshoot number there is no evidence the halos are better. Reverted; the shipped sharpener is unchanged. The missing piece before this can be judged is an overshoot measurement of the plain formula on the same frame - cheap, and it should be taken before the idea is tried again. CIJ's verdict on the shipped sharpener stands as the baseline.
+
 ## Motion guard: local motion, measured (2026-12-09)
 
 The guard only knew the camera's global slide and leftover error, so a character turning its head - a few cells moving hard while the camera stays put - never fired it, and the generated frame glitched on the head. `MotionEstimator` now does a second pass at the winning shift and reports `localShare`: the share of grid cells that still differ by more than 20/255. The guard fires when that passes a limit (Gentle 8 %, Strong 5 %), and `live.log` carries `loc=` (per cent).
