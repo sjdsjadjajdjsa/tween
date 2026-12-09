@@ -265,6 +265,9 @@ final class Renderer: NSObject {
         let thread = Thread { [weak self] in
             while let self {
                 self.wake.wait()
+                // Frozen for Compare: nothing new is drawn, and the frame waiting in the mailbox stays there
+                // (so the card stops waking this thread) until the picture goes live again.
+                if self.serviceCompare() { continue }
                 self.mailboxLock.lock()
                 let frame = self.mailbox
                 self.mailbox = nil
@@ -513,7 +516,7 @@ final class Renderer: NSObject {
         if frame.isNew && isMeasuringQuality { collectForQuality(frame.buffer) }
         // A measurement pauses generation so the frames it looks at are the card's own, undistributed.
         guard let fg = frameGen, frame.isNew, !isMeasuringQuality else {
-            if frameGen == nil { lastReal = nil }
+            if frameGen == nil { lastReal = nil; lastPair = nil }   // nothing to compare: hold no buffers
             draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
             recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
             return
@@ -590,6 +593,8 @@ final class Renderer: NSObject {
                         lastDrawn = draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true)
                         let at = Double(index) / Double(slots)
                         recorder?.append(left: prev.buffer, right: mid, time: prev.arrivalTime + gap * at)
+                        // Two references swapped, nothing copied or drawn: what Compare freezes on.
+                        lastPair = (prev.buffer, mid)
                         made += 1
                         if let drawn = lastDrawn {
                             let measured = drawn.drawableWaitMs + drawn.encodeMs + drawn.commitMs
@@ -664,6 +669,134 @@ final class Renderer: NSObject {
             genLog.record(r)
         }
         recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
+    }
+
+    // MARK: - Interactive Compare
+
+    /// The last generated frame and the real frame before it (the one on screen without frame generation at
+    /// that moment). Kept as two references, replaced every generated gap; render thread only.
+    private var lastPair: (real: CVPixelBuffer, generated: CVPixelBuffer)?
+    private var frozenPair: (real: CVPixelBuffer, generated: CVPixelBuffer)?   // render thread only
+    private let compareLock = NSLock()
+    private var compareWanted = false
+    private var compareDirty = false
+    private var compareDivider: Float = 0.5
+    private var compareStarted: ((Bool) -> Void)?
+
+    /// Freezes the picture on the last generated frame and its real frame. `done(false)` when there is none
+    /// yet (Neural hasn't made a frame this session). Called on the render thread.
+    func beginCompare(divider: Float, done: @escaping (Bool) -> Void) {
+        compareLock.lock()
+        compareWanted = true
+        compareDivider = divider
+        compareDirty = true
+        compareStarted = done
+        compareLock.unlock()
+        wake.signal()
+    }
+
+    /// Back to the live picture.
+    func endCompare() {
+        compareLock.lock(); compareWanted = false; compareLock.unlock()
+        wake.signal()
+    }
+
+    /// Where the divider is, 0 (all generated) to 1 (all real), across the picture.
+    func setCompareDivider(_ x: Float) {
+        compareLock.lock()
+        let changed = compareWanted && x != compareDivider
+        compareDivider = x
+        if changed { compareDirty = true }
+        compareLock.unlock()
+        if changed { wake.signal() }
+    }
+
+    /// The window changed size: a frozen picture has to be drawn again to fill it.
+    func drawableChanged() {
+        compareLock.lock()
+        let wanted = compareWanted
+        if wanted { compareDirty = true }
+        compareLock.unlock()
+        if wanted { wake.signal() }
+    }
+
+    /// Render thread: true while frozen (the caller then draws nothing live).
+    private func serviceCompare() -> Bool {
+        compareLock.lock()
+        let wanted = compareWanted, dirty = compareDirty, divider = compareDivider
+        let started = compareStarted
+        compareDirty = false
+        compareStarted = nil
+        if wanted && frozenPair == nil && lastPair == nil { compareWanted = false }
+        compareLock.unlock()
+
+        guard wanted else {
+            if frozenPair != nil {
+                frozenPair = nil
+                lastReal = nil      // pace from the next frame, not one from before the freeze
+                wake.signal()       // the mailbox may already hold a frame: show it now
+            }
+            return false
+        }
+        if frozenPair == nil {
+            frozenPair = lastPair
+            started?(frozenPair != nil)
+            guard frozenPair != nil else { return false }
+        }
+        if dirty, let pair = frozenPair { autoreleasepool { drawCompare(pair, divider: divider) } }
+        return true
+    }
+
+    /// Real frame left of the divider, generated frame right of it: the same shader as the live picture
+    /// (Look and sharpening included), drawn twice with a scissor. Only runs while frozen.
+    private func drawCompare(_ pair: (real: CVPixelBuffer, generated: CVPixelBuffer), divider: Float) {
+        let size = layer.drawableSize
+        guard size.width > 0, size.height > 0,
+              let realY = texture(pair.real, plane: 0, format: .r8Unorm), let realC = texture(pair.real, plane: 1, format: .rg8Unorm),
+              let genY = texture(pair.generated, plane: 0, format: .r8Unorm), let genC = texture(pair.generated, plane: 1, format: .rg8Unorm),
+              let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+
+        let frameAspect = Float(CVPixelBufferGetWidth(pair.real)) / Float(CVPixelBufferGetHeight(pair.real))
+        var scale = Self.fitScale(frameAspect: frameAspect, viewAspect: Float(size.width / size.height))
+        let split = Self.compareSplitX(divider: divider, scaleX: scale.x, drawableWidth: Int(size.width))
+        var sharpenAmount = sharpen
+        var colour = self.colour
+        encoder.setRenderPipelineState(nv12Pipeline)
+        encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+        encoder.setFragmentBytes(&sharpenAmount, length: MemoryLayout<Float>.stride, index: 1)
+        encoder.setFragmentBytes(&colour, length: MemoryLayout<ColourUniforms>.stride, index: 2)
+        let height = Int(size.height)
+        for (y, c, x, w) in [(realY, realC, 0, split), (genY, genC, split, Int(size.width) - split)] where w > 0 {
+            encoder.setScissorRect(MTLScissorRect(x: x, y: 0, width: w, height: height))
+            encoder.setFragmentTexture(CVMetalTextureGetTexture(y), index: 0)
+            encoder.setFragmentTexture(CVMetalTextureGetTexture(c), index: 1)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
+        encoder.endEncoding()
+        commands.present(drawable)
+        let textures = [realY, realC, genY, genC]
+        commands.addCompletedHandler { _ in _ = textures; _ = pair }
+        commands.commit()
+    }
+
+    /// How much of the view the picture fills, keeping its aspect (black bars on the long side).
+    static func fitScale(frameAspect: Float, viewAspect: Float) -> SIMD2<Float> {
+        viewAspect > frameAspect ? SIMD2<Float>(frameAspect / viewAspect, 1) : SIMD2<Float>(1, viewAspect / frameAspect)
+    }
+
+    /// The drawable column where the real frame ends: `divider` of the way across the picture, which sits
+    /// centred in the drawable and `scaleX` of its width.
+    static func compareSplitX(divider: Float, scaleX: Float, drawableWidth: Int) -> Int {
+        let w = Float(drawableWidth)
+        let left = w * (1 - scaleX) / 2
+        let x = left + min(max(divider, 0), 1) * w * scaleX
+        return min(max(Int(x.rounded()), 0), drawableWidth)
     }
 
     /// Lookahead: the real frame goes up the moment it arrives, and a predicted frame — the same frame
@@ -773,9 +906,7 @@ final class Renderer: NSObject {
         let height = CVPixelBufferGetHeight(buffer)
         let frameAspect = Float(width) / Float(height)
         let viewAspect = Float(size.width / size.height)
-        var scale = viewAspect > frameAspect
-            ? SIMD2<Float>(frameAspect / viewAspect, 1)
-            : SIMD2<Float>(1, viewAspect / frameAspect)
+        var scale = Self.fitScale(frameAspect: frameAspect, viewAspect: viewAspect)
 
         let encodeBegan = CACurrentMediaTime()
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }

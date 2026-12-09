@@ -27,6 +27,8 @@ struct TweenApp: App {
                     .keyboardShortcut("s", modifiers: [.control, .command])
                 Button(model.recordingSince == nil ? "Record" : "Stop Recording") { model.toggleClipRecording() }
                     .keyboardShortcut("r", modifiers: [.control, .command])
+                Button(model.isComparing ? "Back to Live" : "Compare") { model.toggleCompare() }
+                    .keyboardShortcut("c", modifiers: [.control, .command])
                 Button(model.isMini ? "Full Size Window" : "Mini Window") { model.toggleMini() }
                     .keyboardShortcut("p", modifiers: [.control, .command])
                 Divider()

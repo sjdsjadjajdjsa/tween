@@ -41,6 +41,11 @@ struct ContentView: View {
                     }
                 }
 
+                if model.isComparing {
+                    CompareOverlay(model: model)
+                        .transition(.opacity)
+                }
+
                 if model.isMini {
                     miniOverlay
                 }
@@ -560,6 +565,17 @@ private struct ControlBar: View {
                 .help(model.canRecordCompare || compareOn
                       ? "Records a split-screen video: original on the left, Neural on the right. Saved to Movies → Tween."
                       : "Turn on Neural in the left panel to compare.")
+                Button { model.toggleCompare() } label: {
+                    Label(model.isComparing ? "Live" : "Compare",
+                          systemImage: model.isComparing ? "play.fill" : "slider.horizontal.below.rectangle")
+                        .padding(.horizontal, 4)
+                }
+                .tweenButtonStyle(prominent: model.isComparing)
+                .controlSize(.large)
+                .disabled(!model.isComparing && !model.canCompare)
+                .help(model.isComparing || model.canCompare
+                      ? "Freezes the picture: drag the divider between the real frame and the one Neural made. ⌃⌘C"
+                      : "Turn on Neural in the left panel to compare.")
                 ControlButton("Diagnostics", systemImage: "chart.xyaxis.line") { onDiagnostics() }
                     .help("Live delay graph and where each generated frame's time goes.")
                 ControlButton("Reconnect", systemImage: "arrow.clockwise") { model.reconnect() }
@@ -575,6 +591,80 @@ private struct ControlBar: View {
                     .help("Settings (⌘,)")
             }
         }
+    }
+}
+
+/// Interactive Compare, over the frozen picture: the divider and its handle, a label for each side, and the
+/// way back to live. The picture itself is drawn by the renderer (real left of the divider, generated right),
+/// so this view only says where the divider is. Nothing here moves unless you drag it.
+private struct CompareOverlay: View {
+    @Bindable var model: TweenModel
+    @State private var dragging = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let picture = Self.pictureRect(in: geo.size)
+            let x = picture.minX + picture.width * model.compareDivider
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            dragging = true
+                            model.compareDivider = min(max((value.location.x - picture.minX) / picture.width, 0), 1)
+                        }
+                        .onEnded { _ in dragging = false })
+                Rectangle()
+                    .fill(.white)
+                    .frame(width: 2, height: picture.height)
+                    .shadow(color: .black.opacity(0.5), radius: 2)
+                    .position(x: x, y: picture.midY)
+                    .allowsHitTesting(false)
+                Image(systemName: "arrow.left.and.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .frame(width: 36, height: 36)
+                    .overPicture(in: .circle)
+                    .scaleEffect(dragging ? 1.1 : 1)
+                    .position(x: x, y: picture.midY)
+                    .allowsHitTesting(false)
+                label("Real")
+                    .position(x: max(picture.minX + 50, x - 60), y: picture.minY + 70)
+                    .opacity(model.compareDivider > 0.08 ? 1 : 0)
+                label("Generated")
+                    .position(x: min(picture.maxX - 70, x + 80), y: picture.minY + 70)
+                    .opacity(model.compareDivider < 0.92 ? 1 : 0)
+                Button { model.toggleCompare() } label: {
+                    Label("Live", systemImage: "play.fill")
+                }
+                .tweenButtonStyle(prominent: true)
+                .controlSize(.large)
+                .keyboardShortcut(.cancelAction)
+                .help("Back to the live picture (Esc)")
+                .position(x: picture.midX, y: picture.maxY - 120)
+            }
+            .animation(.spring(duration: 0.2), value: dragging)
+        }
+        .ignoresSafeArea()
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(.system(.callout, design: .rounded).weight(.semibold))
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .overPicture()
+            .allowsHitTesting(false)
+    }
+
+    /// Where the 16:9 picture sits in the view (the renderer letterboxes it the same way).
+    static func pictureRect(in size: CGSize) -> CGRect {
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let aspect: CGFloat = 16 / 9
+        if size.width / size.height > aspect {
+            let w = size.height * aspect
+            return CGRect(x: (size.width - w) / 2, y: 0, width: w, height: size.height)
+        }
+        let h = size.width / aspect
+        return CGRect(x: 0, y: (size.height - h) / 2, width: size.width, height: h)
     }
 }
 
@@ -709,11 +799,13 @@ extension View {
     /// Liquid Glass has to re-blur the moving picture under it every frame, which stops macOS sending frames
     /// straight to the display: a still glass badge measured +4 ms commit → screen in fullscreen (3.3 → 7.3),
     /// a plain one nothing. Glass stays on the panels, which are only up while the pointer is on them.
-    func overPicture() -> some View {
+    func overPicture() -> some View { overPicture(in: Capsule()) }
+
+    func overPicture<S: InsettableShape>(in shape: S) -> some View {
         self.foregroundStyle(.white)
             .environment(\.colorScheme, .dark)
-            .background(Color.black.opacity(0.55), in: .capsule)
-            .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+            .background(Color.black.opacity(0.55), in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 1))
     }
 }
 

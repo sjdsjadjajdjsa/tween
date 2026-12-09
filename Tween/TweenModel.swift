@@ -153,7 +153,7 @@ final class TweenModel {
     private var recorder: CompareRecorder?
 
     /// Record works whenever there's a picture: with frame gen on it saves the smooth picture you see.
-    var canRecordClip: Bool { state == .live }
+    var canRecordClip: Bool { state == .live && !isComparing }
 
     /// Frame gen is running, so there's something to compare against.
     var canRecordCompare: Bool { frameGenMethod == "neural" && frameGenStatus.isEmpty && state == .live && !isMini }
@@ -164,6 +164,17 @@ final class TweenModel {
     private let mini = MiniWindow()
     /// The window the picture lives in, reported by the view.
     @ObservationIgnored weak var window: NSWindow?
+    /// Interactive Compare: the picture is frozen on the last generated frame, with the real frame before it
+    /// left of a divider you drag. Nothing runs for it during play beyond keeping two buffer references.
+    private(set) var isComparing = false
+    private var comparePending = false
+    private var compareRequest = 0
+    /// 0 = all generated, 1 = all real.
+    var compareDivider = 0.5 { didSet { renderer?.setCompareDivider(Float(compareDivider)) } }
+    var canCompare: Bool {
+        frameGenMethod == "neural" && frameGenStatus.isEmpty && state == .live && !isMini && recordingSince == nil
+    }
+
     /// Frame generation is chosen and not paused by the mini window.
     private var frameGenActive: Bool { frameGenMethod != "off" && !isMini }
     private var interpolator: NeuralInterpolator?
@@ -310,6 +321,7 @@ final class TweenModel {
     private func applyFrameGen() {
         guard let renderer else { return }
         renderer.cancelQualityMeasurement()   // scored against the old method's model: meaningless now
+        endCompare()                           // the frozen frames came from the old setup
         // A split-screen comparison only means something while Neural is the method: stop the clip
         // rather than keep writing one with both halves identical.
         if frameGenMethod != "neural" || isMini, recordingKind == .compare { toggleCompareRecording() }
@@ -418,11 +430,11 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ mini=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", frameGenLabel, motionGuardLevel,
-                          fullscreen ? "yes" : "no", isMini ? "yes" : "no", renderer?.isRecording == true ? "on" : "off",
+                          fullscreen ? "yes" : "no", isMini ? "yes" : "no", isComparing ? "on" : "off", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
                           renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,
                           size.width, size.height, gen.isEmpty ? "" : " " + gen)
@@ -484,7 +496,7 @@ final class TweenModel {
             return
         }
         guard canRecordClip else {
-            showToast("No picture to record yet")
+            showToast(isComparing ? "Go back to live first" : "No picture to record yet")
             return
         }
         guard let renderer, let recorder = CompareRecorder(device: renderer.device, withAudio: hasAudio, kind: kind,
@@ -503,6 +515,7 @@ final class TweenModel {
     }
 
     func reconnect() {
+        endCompare()
         recovery?.cancel()
         recovery = nil
         capture.stop()
@@ -646,6 +659,7 @@ final class TweenModel {
     /// Mini window on or off (Play menu, the bottom bar, the mini window's own button).
     func toggleMini() {
         guard let window, !mini.isBusy else { return }
+        endCompare()
         if isMini {
             isMini = false
             mini.exit(window)
@@ -660,6 +674,36 @@ final class TweenModel {
             }
         }
         applyFrameGen()
+    }
+
+    /// Compare on or off (Play menu, the bottom bar, Esc or the Live button while frozen).
+    func toggleCompare() {
+        guard let renderer else { return }
+        if isComparing || comparePending { endCompare(); return }
+        guard frameGenMethod == "neural", frameGenStatus.isEmpty, state == .live, !isMini else {
+            showToast("Compare needs Neural running")
+            return
+        }
+        guard recordingSince == nil else { showToast("Stop recording first"); return }
+        compareDivider = 0.5
+        comparePending = true
+        compareRequest += 1
+        let request = compareRequest
+        renderer.beginCompare(divider: 0.5) { [weak self] ok in
+            DispatchQueue.main.async {
+                guard let self, self.compareRequest == request, self.comparePending else { return }
+                self.comparePending = false
+                if ok { self.isComparing = true } else { self.showToast("No generated frame yet: play for a moment first") }
+            }
+        }
+    }
+
+    private func endCompare() {
+        guard isComparing || comparePending else { return }
+        compareRequest += 1
+        comparePending = false
+        isComparing = false
+        renderer?.endCompare()
     }
 
     func cycleMethod() {

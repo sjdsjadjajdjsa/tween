@@ -12,6 +12,7 @@ Read this first. It sums up everything decided so far, so a new session can pick
 **State:** repo is **public**; release **v1.1** is Latest with `Tween-1.1.dmg` and a 12-second Record Compare clip (`tween-compare.mp4`, correct split). v1.1 = v1.0 + **Record** (⌃⌘R), the Record Compare squeeze fix, and the motion-guard stutter fix; Instant Replay was built and removed the same day. README leads with `reel.gif` (the opening of CJ's L.L.L edit, silent - **the full edit is never uploaded: it carries a copyrighted song**) and `compare.jpg`. CJ's edit toolkit lives outside the repo in `~/Projects/tween-edit` (`make.sh`, `plan.py`, `edit.metal`).
 
 **Shipped since the notes below were written:**
+- **Interactive Compare** (⌃⌘C): freeze the picture and drag a real | generated divider. See "Interactive Compare".
 - **Mini window** (⌃⌘P): always-on-top 16:9 corner window, with frame gen paused while mini. See "Mini window".
 - **Colour grading + Look presets** (`Neutral / Vivid / Cinematic / Warm`) and **deband**, all inside the display shader - no extra pass, no extra frame, no delay (measured: delay and frame spacing identical with the grade on).
 - **Local motion guard**: `MotionEstimator` reports `localShare` (share of cells that disagree after the best global shift); the guard fires on it. First session: p50 0 %, p90 2.3 %, p99 18.9 %, skips in 7 of 90 samples. CJ: spins "pretty much perfect".
@@ -23,7 +24,7 @@ Read this first. It sums up everything decided so far, so a new session can pick
 **Open, and only these:**
 1. **PSNR was never measured.** The button exists in the diagnostics card. One press gives the number the README is missing.
 2. **90 beta has never been judged** by CJ in play - keep or drop.
-3. **Interactive compare** (freeze the picture, drag a divider between real and generated) - designed, not built. Pure GPU composite; the flashiest thing left. First of the eight approved features in `ROADMAP.md`.
+3. ~~Interactive compare~~ - **shipped 2026-12-09**, see "Interactive Compare".
 4. ~~Instant replay~~ - built and **removed** 2026-12-09 at CJ's call, see "Instant Replay (removed)".
 5. **A perfectly even 60** needs the model to finish ~4 ms before its slot. It costs 12-16 ms while the display is live (contention; 7.9 ms with the window hidden), so ~3 ms of slack remains. The only route is half-size interpolation, and that attempt is documented as broken below.
 
@@ -263,6 +264,16 @@ Commit 8553045 decided the split-screen was wrong because the left half of a cli
 ## Memory: warms up, then stops (measured 2026-12-08)
 
 Five separate `footprint` sessions, same shape: +7-12 MB during the first minutes, then flat (349 -> 356 MB with the last samples identical). RSS ~265 MB, footprint ~355 MB (the difference is GPU/IOSurface buffers). `leaks` reports nothing of ours. The texture-cache flush and the "stop drawing while hidden" change both came out of this hunt; the flush did not change the slope, so the growth was warm-up, not a leak. Do not run `heap`/`vmmap` against the live app - they suspend it.
+
+## Interactive Compare (2026-12-09, shipped)
+
+**⌃⌘C**, the bottom bar's **Compare** button (it turns into **Live**), and **Esc** or the overlay's **Live** button to leave. Neural only, like Record Compare.
+- **During play:** after each generated frame the renderer sets `lastPair = (prev.buffer, mid)`. That is two references, with no copy and no draw. It is cleared when frame gen is off, so no buffers are held then. Because the pair always exists, Compare works on a paused game. Same-session real play: Neural 37.4 ms and 60 shown, against 37.5 ms the launch before. Delay before and after a freeze was identical (37.3 / 37.4). CJ: "Looks good".
+- **Frozen:** `serviceCompare()` runs at the top of the render loop. While frozen it leaves the mailbox frame where it is, so `submit` stops waking the thread, and draws only when the divider moves or the drawable changes (`drawableChanged()` from `MetalVideoView`). `drawCompare` is the live NV12 pipeline (Look and sharpening) drawn twice with a scissor: `prev` left of `compareSplitX`, the generated frame right of it. Leaving clears `lastReal`, so pacing restarts from the next frame. `beginCompare` answers `false` when Neural hasn't made a frame yet (toast).
+- **The real side is `prev`**, the frame on screen at that moment without frame gen. That is the same pairing Record Compare uses.
+- **UI:** `CompareOverlay` (ContentView) maps the drag to 0-1 across the letterboxed 16:9 picture (`pictureRect`, the same fit as `Renderer.fitScale`). It has a white line, a plain `overPicture(in: .circle)` handle and Real / Generated labels. Compare can't start while recording, Record can't start while frozen, and switching method, going mini or reconnecting ends it.
+- `live.log` has `cmp=on/off`. Frozen seconds show `shown=0`, so `session-report.py` already leaves them out.
+- Tests: the divider column for 16:9, 21:9 and 4:3 windows (the bars are skipped), clamping, and no compare without Neural.
 
 ## Mini window (2026-12-09, shipped)
 

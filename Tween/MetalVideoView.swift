@@ -69,7 +69,10 @@ struct MetalVideoView: NSViewRepresentable {
         private func updateDrawableSize() {
             let scale = window?.backingScaleFactor ?? 2
             renderer.layer.contentsScale = scale
-            renderer.layer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+            let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+            guard size != renderer.layer.drawableSize else { return }
+            renderer.layer.drawableSize = size
+            renderer.drawableChanged()   // a frozen Compare picture is redrawn to the new size
         }
     }
 }

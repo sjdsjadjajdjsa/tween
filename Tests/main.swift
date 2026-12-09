@@ -312,6 +312,32 @@ section("mini window: 16:9, in the corner, always on screen") {
     check(MiniWindow.cornerFrame(in: small).width == 400, "on a small screen the default is half its width")
 }
 
+section("compare: the divider lands on the same column as the overlay's line") {
+    // 16:9 picture in a 16:9 drawable: the divider is simply that share of the width.
+    let full = Renderer.fitScale(frameAspect: 16.0 / 9, viewAspect: 16.0 / 9)
+    check(full == SIMD2<Float>(1, 1), "16:9 in 16:9 fills it, got \(full)")
+    check(Renderer.compareSplitX(divider: 0.5, scaleX: full.x, drawableWidth: 3840) == 1920, "half way")
+    check(Renderer.compareSplitX(divider: 0, scaleX: full.x, drawableWidth: 3840) == 0, "all generated")
+    check(Renderer.compareSplitX(divider: 1, scaleX: full.x, drawableWidth: 3840) == 3840, "all real")
+    // A wider window: black bars left and right, and the divider moves only across the picture.
+    let wide = Renderer.fitScale(frameAspect: 16.0 / 9, viewAspect: 2560.0 / 1080)
+    check(abs(wide.x - 0.75) < 0.001 && wide.y == 1, "21:9 window: picture is 75 % of the width, got \(wide)")
+    check(Renderer.compareSplitX(divider: 0, scaleX: wide.x, drawableWidth: 2560) == 320, "left edge of the picture, not of the window")
+    check(Renderer.compareSplitX(divider: 1, scaleX: wide.x, drawableWidth: 2560) == 2240, "right edge of the picture")
+    check(Renderer.compareSplitX(divider: 7, scaleX: wide.x, drawableWidth: 2560) == 2240, "out of range is clamped")
+    // A taller window: bars top and bottom, the width is all picture.
+    let tall = Renderer.fitScale(frameAspect: 16.0 / 9, viewAspect: 4.0 / 3)
+    check(tall.x == 1 && tall.y < 1, "4:3 window: full width, got \(tall)")
+}
+
+section("compare needs Neural running") {
+    freshDefaults()
+    let model = relaunch()
+    check(!model.canCompare, "frame generation off: no compare")
+    model.toggleCompare()
+    check(!model.isComparing, "asking anyway doesn't freeze anything")
+}
+
 section("a launch is never mini") {
     freshDefaults()
     check(!relaunch().isMini, "Tween opens full size")
