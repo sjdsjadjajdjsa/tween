@@ -17,12 +17,11 @@ struct TweenApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 720)
 
-        Settings {
-            SettingsView()
-                .preferredColorScheme(scheme)
-        }
         .commands {
             CommandMenu("Play") {
+                Button("Settings…") { model.settingsShown = true }
+                    .keyboardShortcut(",", modifiers: .command)
+                Divider()
                 Button("Screenshot") { model.takeScreenshot() }
                     .keyboardShortcut("s", modifiers: [.control, .command])
                 Divider()

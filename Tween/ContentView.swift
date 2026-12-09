@@ -75,6 +75,10 @@ struct ContentView: View {
                     diagnosticsCard
                 }
 
+                if model.settingsShown {
+                    settingsCard
+                }
+
                 VStack(spacing: 10) {
                     Spacer()
                     if let toast = model.toast {
@@ -122,7 +126,7 @@ struct ContentView: View {
     /// and hides the pointer after a moment of stillness in the middle of the picture.
     private func pointerMoved(to p: CGPoint, in size: CGSize) {
         guard introDone else { return }
-        if diagnosticsShown { if openEdge != nil { openEdge = nil }; return }
+        if diagnosticsShown || model.settingsShown { if openEdge != nil { openEdge = nil }; return }
         let reach: CGFloat = 64
         var edge: Edge?
         if let current = openEdge, isOnPanel(p, current, size) {
@@ -142,6 +146,21 @@ struct ContentView: View {
         idleTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled && openEdge == nil { NSCursor.setHiddenUntilMouseMoves(true) }
+        }
+    }
+
+    /// Settings, floating over the picture: the same glass as the panels, because the picture is behind it.
+    private var settingsCard: some View {
+        ZStack {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .onTapGesture { model.settingsShown = false }
+                .transition(.opacity)
+            SettingsCard { model.settingsShown = false }
+                .tweenPanel(in: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                            tint: .black.opacity(0.35))
+                .shadow(color: .black.opacity(0.35), radius: 26, y: 10)
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
         }
     }
 
@@ -408,13 +427,9 @@ private struct ControlBar: View {
                     NSApp.keyWindow?.toggleFullScreen(nil)
                 }
                 .keyboardShortcut("f", modifiers: [.command, .control])
-                SettingsLink {
-                    Label("Settings", systemImage: "gearshape")
-                        .padding(.horizontal, 4)
-                }
-                .tweenButtonStyle()
-                .controlSize(.large)
-                .help("Settings (⌘,)")
+                ControlButton("Settings", systemImage: "gearshape") { model.settingsShown = true }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .help("Settings (⌘,)")
             }
         }
     }

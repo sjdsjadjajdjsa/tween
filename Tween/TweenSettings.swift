@@ -52,7 +52,10 @@ enum PanelStyle: String, CaseIterable, Identifiable {
     var title: String { self == .glass ? "Liquid Glass" : "Solid" }
 }
 
-struct SettingsView: View {
+struct SettingsCard: View {
+    /// Dismisses the card (the Done button and the dimmed area behind it).
+    var onClose: () -> Void = {}
+
     @AppStorage(SettingKey.introEnabled) private var introEnabled = true
     @AppStorage(SettingKey.introSounds) private var introSounds = true
     @AppStorage(SettingKey.appearance) private var appearance = Appearance.auto.rawValue
@@ -66,13 +69,14 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack {
                 Label("Settings", systemImage: "gearshape.fill")
-                    .font(.system(.title2, design: .rounded).weight(.semibold))
+                    .font(.system(.title3, design: .rounded).weight(.semibold))
                 Spacer()
                 Text("Tween \(Self.version)")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                Button("Done") { onClose() }.keyboardShortcut(.defaultAction)
             }
 
             section("Loading screen", "sparkles") {
@@ -118,15 +122,12 @@ struct SettingsView: View {
                     }
                     Spacer()
                 }
-                note("Resets the settings on this window. Frame generation, the motion guard and sound are untouched.")
+                note("Resets these settings. Frame generation, the motion guard and sound are untouched.")
             }
         }
         .padding(22)
         .frame(width: 470)
         .fixedSize(horizontal: false, vertical: true)
-        .tweenPanel(in: .rect(cornerRadius: 26))
-        .padding(14)
-        .background(SettingsBackdrop())
     }
 
     private func section<C: View>(_ title: String, _ symbol: String, @ViewBuilder content: () -> C) -> some View {
@@ -205,21 +206,5 @@ extension Date {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
         return f.string(from: Date())
-    }
-}
-
-/// A quiet vertical gradient behind the glass panel. The window itself stays a normal, opaque, draggable
-/// window: clearing its background to fake a transparent window is what made it un-draggable and made the
-/// panel look like a hole in the screen rather than glass.
-private struct SettingsBackdrop: View {
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        LinearGradient(
-            colors: scheme == .dark
-                ? [Color(white: 0.13), Color(white: 0.07)]
-                : [Color(white: 0.98), Color(white: 0.92)],
-            startPoint: .top, endPoint: .bottom
-        )
     }
 }

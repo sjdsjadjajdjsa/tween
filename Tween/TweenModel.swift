@@ -84,6 +84,8 @@ final class TweenModel {
     var toast: String?
     /// Result of the last quality measurement, shown in the diagnostics card.
     var qualityText = ""
+    /// The Settings card, shown over the picture like the other panels.
+    var settingsShown = false
     /// Last measured frame quality in dB, shown beside the delay so quality and cost are read together.
     var qualityDb: Double?
     /// The Mac output device's name, refreshed once a second (it changes when headphones are plugged in).

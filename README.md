@@ -260,7 +260,7 @@ The chart button in the bottom bar opens a live view: the last two minutes of Ma
 
 ### Settings
 
-The Settings window is the same glass as the panels over the picture (a transparent window with a rounded panel inside it, so the desktop shows through), and *Reset to defaults* is at the bottom.
+Settings is a **glass card over the picture** - the same `.glassEffect` treatment as the panels, because the picture is what the glass refracts (⌘, or the gear opens it, `Esc`/click away closes it). *Reset to defaults* sits at the bottom.
 
 <img src=".github/assets/settings.png" alt="The Settings window: glass panel with Loading screen, Appearance and Reset sections, and the version at the top right" width="52%">
 
