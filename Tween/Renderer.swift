@@ -62,7 +62,7 @@ final class Renderer: NSObject {
     /// Motion guard: when the picture slid further than `pixels` between two real frames (a very fast
     /// turn), or still differs by more than `cutError` once lined up (a camera cut, or a slide too fast
     /// to track), the generated frame is thrown away, since thin details like hair can glitch in it.
-    /// The real frame still comes at its usual moment, so smoothness elsewhere and delay stay the same.
+    /// The real frame then goes up as soon as it arrives instead of waiting out the pacing hold.
     /// `pixels` and `cutError` are the camera's own motion; `localShare` is the share of the frame that moves
     /// on its own (a turning head, a swinging limb) - the part a global estimate cannot see.
     /// `holdNext`: also skip the gap after a guarded one (a turn that was too fast is usually still too
@@ -121,8 +121,8 @@ final class Renderer: NSObject {
 
     private var recorderSetting: CompareRecorder?
 
-    /// Record Compare: every frame shown is also handed to the recorder, paired with the original.
-    /// True while a Record Compare clip is being written (diagnostics).
+    /// Record and Record Compare: every frame shown is also handed to the recorder, paired with the original.
+    /// True while either kind of recording is being written (diagnostics).
     var isRecording: Bool { recorder != nil }
 
     func setRecorder(_ recorder: CompareRecorder?) {
@@ -177,8 +177,6 @@ final class Renderer: NSObject {
         layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
     }
 
-    /// Instant: show each frame the moment it's drawn instead of waiting for the screen's next refresh.
-    /// Lowest delay; a thin tear line can show when the picture moves fast.
     private let lookLock = NSLock()
     private var sharpenLevel: Float = 0
     /// Colour look: saturation 1 = neutral, vibrance/contrast/temperature 0 = neutral.
@@ -211,6 +209,8 @@ final class Renderer: NSObject {
         return sharpenLevel
     }
 
+    /// Instant: show each frame the moment it's drawn instead of waiting for the screen's next refresh.
+    /// Lowest delay; a thin tear line can show when the picture moves fast.
     var instant = false {
         didSet { layer.displaySyncEnabled = !instant }
     }
@@ -285,18 +285,15 @@ final class Renderer: NSObject {
         return out
     }
 
-    /// Shows a real frame. With frame generation on, first makes and shows the frame halfway between
-    /// the previous real frame and this one, then shows this one half a game-frame later, so the
-    /// frames come out evenly spaced. Gaps that are too short (unless doubling) or too long (a pause,
-    /// a menu, a dropped signal) are left alone.
     private var draws = 0
-    /// Recent model call times, so the "will this finish before its slot" check uses the real cost rather
-    /// than one stale sample (a single slow call at launch used to block generation for good).
+    /// Recent model call times (render thread only). Their median is published as `modelMs`.
     private var recentMidMs: [Double] = []
-    /// What the last generated gap decided (diagnostics: "ok 2x", "none", "guard").
+    /// What the last generated gap decided (diagnostics: "ok 1/2", "pre1/2", "guard", "instant").
     private(set) var lastNote = ""
-    /// Median of the last model calls only - `mid` above also covers the pacing sleeps, which made the model
-    /// look twice as slow as it is in a bare probe on the same frames (6.9 ms).
+    /// Median of the last model calls only - `mid` in gen.csv also covers the pacing sleeps, which made the
+    /// model look twice as slow as it is in a bare probe on the same frames (6.9 ms). Worked out on the render
+    /// thread and only read elsewhere: sorting the array from the stats timer raced the render thread's appends.
+    private(set) var modelMs = 0.0
     /// How long a generated frame takes to get from "start drawing" to "committed" (drawable wait + encode
     /// + commit). The pacing sleep subtracts this, otherwise the frame is presented that much after its slot.
     private var drawLeadMs: Double = 4
@@ -304,12 +301,6 @@ final class Renderer: NSObject {
     private(set) var lastLocalShare = 0.0
     private(set) var engineMs = 0.0
     private(set) var wakeMs = 0.0
-
-    var modelMs: Double {
-        guard !recentMidMs.isEmpty else { return 0 }
-        let sorted = recentMidMs.sorted()
-        return sorted[sorted.count / 2]
-    }
 
     // MARK: - Quality measurement (PSNR)
 
@@ -472,6 +463,9 @@ final class Renderer: NSObject {
         CVMetalTextureCacheFlush(cache, 0)
     }
 
+    /// Shows a real frame. With frame generation on, first makes and shows the frame(s) between the previous
+    /// real frame and this one, then shows this one at the end of the gap, so the frames come out evenly
+    /// spaced. Gaps that are too short or too long (a pause, a menu, a dropped signal) are left alone.
     private func show(_ frame: Frame) {
         // Nothing on screen means nothing to pace: minimised (or on another Space) the window gets no
         // drawables, and drawing plus the model would cost a third of a core for frames nobody sees.
@@ -510,7 +504,9 @@ final class Renderer: NSObject {
                 let guardSetting = motionGuard
                 var motion: MotionEstimator.Motion?
                 if guardSetting != nil, let before = prev.grid, let after = frame.grid {
+                    let estimateBegan = CACurrentMediaTime()
                     motion = MotionEstimator.estimate(previous: before, current: after)
+                    r.est = (CACurrentMediaTime() - estimateBegan) * 1000
                 }
                 // A turn that was already too fast for a generated frame last gap is still too fast now:
                 // don't make one. The real frame goes up as soon as it arrives (~6 ms instead of ~37).
@@ -548,6 +544,7 @@ final class Renderer: NSObject {
                         engineMs = interpolator.lastEngineMs
                         wakeMs = interpolator.lastWakeMs
                         if recentMidMs.count > 12 { recentMidMs.removeFirst() }
+                        modelMs = recentMidMs.sorted()[recentMidMs.count / 2]
                         // Sleep to the slot *minus* the time the draw itself costs, so the frame is presented
                         // at the slot rather than a few milliseconds after it (that late-by-a-draw pattern is
                         // what makes the spacing wobble).
@@ -567,7 +564,6 @@ final class Renderer: NSObject {
                 r.mid = (midTime - midBegan) * 1000   // whole gap step: model calls plus the sleeps between
                 r.midPool = interpolator.lastPoolMs
                 r.midProc = interpolator.lastProcessMs
-                r.est = (midTime - (midBegan + (r.mid / 1000))) * 1000
                 if let drawn = lastDrawn {
                     r.midND = drawn.drawableWaitMs
                     r.midDraw = drawn.drawableWaitMs + drawn.encodeMs + drawn.commitMs
@@ -758,8 +754,6 @@ final class Renderer: NSObject {
         if let flowTexture {
             encoder.setFragmentTexture(CVMetalTextureGetTexture(flowTexture), index: 2)
             encoder.setFragmentBytes(&warpParams, length: MemoryLayout<SIMD3<Float>>.stride, index: 0)
-            var warpColour = self.colour
-            encoder.setFragmentBytes(&warpColour, length: MemoryLayout<ColourUniforms>.stride, index: 2)
         }
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()

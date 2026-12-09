@@ -7,7 +7,7 @@ import Foundation
 /// so fine detail like grass doesn't flicker), and finds the shift that lines the two up best.
 /// One cell is 24 pixels at 1080p and the search reaches ±336 px sideways, ±168 px up and down;
 /// a slide bigger than that, or a camera cut, shows up as a poor best match (`error`).
-/// About a millisecond of CPU, run while the Neural Engine is busy making the in-between frame.
+/// About half a millisecond of CPU on the render thread, once per gap, before the in-between frame is made.
 enum MotionEstimator {
     static let columns = 80, rows = 45
     static let cell = 24.0          // pixels per cell at 1080p

@@ -294,13 +294,6 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         return active.isValid && active.seconds > 0 ? 1.0 / active.seconds : 0
     }
 
-    /// Puts the chosen format back. Called on the capture queue right after a commit,
-    /// because that is when macOS resets the card.
-    private func restoreChosenFormat() {
-        guard let fallen = fallenRate() else { return }
-        scheduleFormatFix(fallen)
-    }
-
     /// Applying a format takes the device lock, which can block for a few milliseconds: never do that
     /// on the capture thread, where it would delay a frame.
     private func scheduleFormatFix(_ fallen: Double) {

@@ -92,7 +92,8 @@ final class TweenModel {
         didSet { applyVolume(); Self.defaults.set(muted, forKey: Keys.muted) }
     }
 
-    /// Frame generation: "off" or "neural". Neural loads its model in the background (~1.6 s, during the intro).
+    /// Frame generation: "off", "neural" (default) or "lookahead" (experimental). Neural loads its model in the
+    /// background (~1.6 s, during the intro).
     var frameGenMethod = "off" {
         didSet { Self.defaults.set(frameGenMethod, forKey: Keys.frameGenMethod); applyFrameGen() }
     }
@@ -219,9 +220,9 @@ final class TweenModel {
         applyFrameGen()  // didSet doesn't run inside init
     }
 
-    /// Limits per strength: how far the picture may slide between two real frames (1080p pixels), and
-    /// how different it may still be once lined up (a cut, or a slide too fast to track). First guesses,
-    /// to be tuned from Diagnostics/motion.txt.
+    /// Limits per strength: how far the picture may slide between two real frames (1080p pixels), how
+    /// different it may still be once lined up (a cut, or a slide too fast to track), and how much of it may
+    /// move on its own. Tuned from Diagnostics/motion.txt; never change them without a real-play A/B vs Off.
     private func applyMotionGuard() {
         switch motionGuardLevel {
         // The localShare limits are provisional: they are tuned from a play session's own numbers
@@ -513,8 +514,6 @@ final class TweenModel {
         }
     }
 
-    /// Menu commands: next method, next guard level. Both show a toast, because a shortcut with no
-    /// feedback is a shortcut you press twice.
     func checkForUpdates() {
         guard !updateBusy else { return }
         updateBusy = true
@@ -549,6 +548,8 @@ final class TweenModel {
         }
     }
 
+    /// Menu commands: next method, next guard level. Both show a toast, because a shortcut with no
+    /// feedback is a shortcut you press twice.
     func cycleMethod() {
         switch frameGenMethod {
         case "off": frameGenMethod = "neural"

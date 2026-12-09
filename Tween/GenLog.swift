@@ -4,8 +4,8 @@ import QuartzCore
 /// Where the time goes on each generated gap, in milliseconds.
 ///
 /// The render thread only appends a row (a few dozen words, no formatting, no I/O), so tracing costs the
-/// picture nothing. Every 2 s the stats timer writes the last ~20 s of rows to `Diagnostics/gen.csv` and
-/// puts the averages in the `live.log` line, which is how the pacing gets checked and tuned.
+/// picture nothing. Every 2 s the stats timer puts the averages in the `live.log` line, and every 10 s it
+/// rewrites `Diagnostics/gen.csv` with the last ~2 min of rows, which is how the pacing gets checked and tuned.
 final class GenLog {
     /// Averages of the gaps since the last `flush()`, for the diagnostics panel. Read on the main thread.
     struct Averages {
@@ -26,11 +26,12 @@ final class GenLog {
     }
 
     /// All times in ms. `queue` = arrival → the render thread starting on the frame (mailbox + wake),
-    /// `mid` = the Neural call, `est` = waiting for the motion guard beyond that, `slp` = the pacing sleep,
+    /// `mid` = the whole generation step (model calls plus pacing sleeps), `est` = the motion guard's estimate,
+    /// `slp` = the pacing sleep before the real frame,
     /// `nd` = blocked in nextDrawable, `pres` = commit → on screen, `tot` = arrival → on screen.
     struct Row {
         var time = CACurrentMediaTime()
-        var note = ""            // "ok", "guard" (motion guard skipped it), "none" (Neural made nothing)
+        var note = ""            // "ok 1/2", "guard"/"instant" (motion guard), "pre1/2"/"nil1/2" (no frame), Lookahead "warp"/"miss"/"idle"
         var gap = Double.nan
         var queue = Double.nan
         var mid = Double.nan
@@ -78,17 +79,11 @@ final class GenLog {
         recent.append(contentsOf: rows)
         if recent.count > 4000 { recent.removeFirst(recent.count - 4000) }   // ~2 min at 30 gaps/s
         // The file is for tuning only: refresh it every 10 s instead of rewriting it on every line.
-        let write = CACurrentMediaTime() - lastFileWrite > 10
-        lastFileWrite = write ? CACurrentMediaTime() : lastFileWrite
-        var text = "time_s,note,gap,queue,mid,est,sleep_asked,sleep,mid_nd,mid_pres,real_nd,real_pres,real_total,busy,mid_draw,mid_encode,mid_commit,real_draw,real_encode,real_commit,mid_pool,mid_proc,idle\n"
-        for r in recent {
-            text += String(format: "%.2f,%@,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
-                           r.time - startTime, r.note, r.gap, r.queue, r.mid, r.est, r.sleepAsked, r.slp,
-                           r.midND, r.midPres?.ms ?? .nan, r.realND, r.realPres?.ms ?? .nan, r.realTotal?.ms ?? .nan,
-                           r.busy, r.midDraw, r.midEncode, r.midCommit, r.realDraw, r.realEncode, r.realCommit,
-                           r.midPool, r.midProc, r.idle)
+        // Building the text is the expensive part (~400 KB of formatting), so it only happens on a write.
+        if CACurrentMediaTime() - lastFileWrite > 10 {
+            lastFileWrite = CACurrentMediaTime()
+            writeFile()
         }
-        if write { try? text.write(to: url, atomically: true, encoding: .utf8) }
 
         func mean(_ pick: (Row) -> Double) -> Double {
             var sum = 0.0, n = 0
@@ -104,5 +99,19 @@ final class GenLog {
                       mean(\.mid), mean(\.midPool), mean(\.midProc), mean(\.queue), mean(\.idle), mean(\.est),
                       mean(\.slp), mean(\.realND), mean { $0.realPres?.ms ?? .nan }, mean(\.busy),
                       mean { $0.realTotal?.ms ?? .nan })
+    }
+
+    /// Rewrites gen.csv with the last ~2 min of rows. Main thread, from `flush()`.
+    private func writeFile() {
+        var text = "time_s,note,gap,queue,mid,est,sleep_asked,sleep,mid_nd,mid_pres,real_nd,real_pres,real_total,busy,mid_draw,mid_encode,mid_commit,real_draw,real_encode,real_commit,mid_pool,mid_proc,idle\n"
+        text.reserveCapacity(recent.count * 110)
+        for r in recent {
+            text += String(format: "%.2f,%@,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
+                           r.time - startTime, r.note, r.gap, r.queue, r.mid, r.est, r.sleepAsked, r.slp,
+                           r.midND, r.midPres?.ms ?? .nan, r.realND, r.realPres?.ms ?? .nan, r.realTotal?.ms ?? .nan,
+                           r.busy, r.midDraw, r.midEncode, r.midCommit, r.realDraw, r.realEncode, r.realCommit,
+                           r.midPool, r.midProc, r.idle)
+        }
+        try? text.write(to: url, atomically: true, encoding: .utf8)
     }
 }

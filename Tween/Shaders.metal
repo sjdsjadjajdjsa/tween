@@ -41,7 +41,7 @@ struct ColourParams {
     float dither;          // deband amount, 0 = off
 };
 
-/// A cheap hash for ordered dither. Banding comes from 8-bit rounding on smooth gradients (skies, fog,
+// A cheap hash for ordered dither. Banding comes from 8-bit rounding on smooth gradients (skies, fog,
 //  fade-outs); one least-significant-bit of noise breaks the steps without touching the picture elsewhere.
 static inline float tween_noise(float2 uv) {
     float n = fract(sin(dot(uv, float2(12.9898, 78.233))) * 43758.5453);
@@ -93,15 +93,15 @@ fragment float4 tween_fragment_nv12(VOut in [[stage_in]],
 }
 
 // Lookahead: the newest frame pushed forward along a motion field, so the picture shows where things
-// are heading instead of waiting for the next real frame. `phase` is how far into the gap to predict,
-// `sign` picks which way the field points. Edges clamp: a soft smear at the border beats a black bar.
+// are heading instead of waiting for the next real frame. `params.x` is how far into the gap to predict,
+// already scaled from Vision's flow units to pixels. Edges clamp: a soft smear at the border beats a black bar.
 fragment float4 tween_fragment_warp(VOut in [[stage_in]],
                                     texture2d<float> luma [[texture(0)]],
                                     texture2d<float> chroma [[texture(1)]],
                                     texture2d<float> motion [[texture(2)]],
-                                    constant float3 &params [[buffer(0)]],     // phase * sign, 1/W, 1/H
+                                    constant float3 &params [[buffer(0)]],     // phase * px per flow unit, 1/W, 1/H
                                     constant float &sharpen [[buffer(1)]],
-                                   constant ColourParams &colour [[buffer(2)]]) {
+                                    constant ColourParams &colour [[buffer(2)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
     float2 vector = motion.sample(nearest, in.uv).rg;
@@ -119,6 +119,7 @@ fragment float4 tween_fragment_warp(VOut in [[stage_in]],
 
 // YUY2 ("yuvs") exactly as the capture card sends it: packed 4:2:2, read with the GPU's own
 // 4:2:2 texture format (it fills in the colour between pixels), then turned into RGB here.
+// Fallback only (NV12 is the path in use), so it has no sharpening or colour grading.
 fragment float4 tween_fragment_yuy2(VOut in [[stage_in]], texture2d<float> frame [[texture(0)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float3 p = frame.sample(s, in.uv).rgb;   // r = Cr, g = Y, b = Cb

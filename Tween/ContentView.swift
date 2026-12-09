@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// The picture fills the window. Panels hide until the pointer comes near an edge:
-/// top = live stats, left = frame generation, right = sound, bottom = quick controls.
+/// top = live stats, left = frame generation, right = sound and picture, bottom = quick controls.
 struct ContentView: View {
     @Bindable var model: TweenModel
     @State private var openEdge: Edge?
@@ -256,7 +256,7 @@ private struct Stat: View {
     }
 }
 
-// MARK: - Left: frame generation (comes alive in the next build)
+// MARK: - Left: frame generation
 
 private struct FrameGenPanel: View {
     @Bindable var model: TweenModel
@@ -353,7 +353,7 @@ private struct FrameGenPanel: View {
     }
 }
 
-// MARK: - Right: sound
+// MARK: - Right: picture and sound
 
 /// Colour controls for the picture. Every value is applied inside the draw that already happens, so nothing
 /// here can add a frame or a millisecond.

@@ -47,8 +47,7 @@ final class AudioOut {
     }
 
     /// One buffer from the card, in step with the video. Called on the capture session's audio queue.
-    func play(_ sample: CMSampleBuffer, muted: Bool = false) {
-        _ = muted
+    func play(_ sample: CMSampleBuffer) {
         guard let pcm = planes(from: sample) else { return }
         ringLock.lock()
         for frame in 0..<pcm.frames {

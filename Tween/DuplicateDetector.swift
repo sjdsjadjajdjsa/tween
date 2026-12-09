@@ -1,8 +1,8 @@
 import CoreVideo
 
 /// Tells new game frames from repeats. A 30 FPS game on a 60 Hz signal sends every picture twice;
-/// counting only the new ones gives the game's real frame rate (and frame generation will use this
-/// to know where the gaps are). Reads a sparse grid of brightness values straight from the capture
+/// counting only the new ones gives the game's real frame rate, and tells frame generation where
+/// the gaps are. Reads a sparse grid of brightness values straight from the capture
 /// buffer, no copy of the frame.
 final class DuplicateDetector {
     private var previous: [UInt8] = []
@@ -47,21 +47,17 @@ final class DuplicateDetector {
         var total = 0
         for i in 0..<sample.count { total += abs(Int(sample[i]) - Int(previous[i])) }
         let diff = Double(total) / Double(sample.count)
-        lastChange = diff
         recordForDiagnostics(diff)
         return diff > threshold
     }
 
-    /// Mean brightness change (0–255 scale) above which a frame counts as new. A repeat from the card
-    /// is near 0; `Diagnostics/dupdiff.txt` shows the real spread so this can be set from data.
     /// Set while the motion guard is on: also make the motion picture of each frame (~0.1 ms).
     var wantsMotion = false
     /// The motion picture of the last frame checked, if `wantsMotion`.
     private(set) var lastMotionGrid: [UInt8]?
 
-    /// How much the last frame checked differed from the one before (same scale as `threshold`).
-    private(set) var lastChange = 0.0
-
+    /// Mean brightness change (0–255 scale) above which a frame counts as new. A repeat from the card
+    /// is near 0; `Diagnostics/dupdiff.txt` shows the real spread so this can be set from data.
     var threshold = 0.05   // repeats from the card are exact copies (0.00 across 1800 frames)
 
     // MARK: - Diagnostics: how different consecutive frames are (Diagnostics/dupdiff.txt)

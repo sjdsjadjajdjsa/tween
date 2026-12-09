@@ -14,7 +14,6 @@ enum Updater {
 
     enum Failure: Error, CustomStringConvertible {
         case network(String)
-        case privateRepository
         case noRelease
         case noDiskImage
         case install(String)
@@ -22,7 +21,6 @@ enum Updater {
         var description: String {
             switch self {
             case .network(let why): return "Couldn't reach GitHub: \(why)"
-            case .privateRepository: return "This repository is private, so the app can't check for updates. Make it public, or download releases by hand."
             case .noRelease: return "No release has been published yet."
             case .noDiskImage: return "The latest release has no disk image attached."
             case .install(let why): return "Couldn't install: \(why)"
@@ -44,7 +42,8 @@ enum Updater {
         URLSession.shared.dataTask(with: request) { data, response, error in
             if let error { return done(.failure(.network(error.localizedDescription))) }
             guard let http = response as? HTTPURLResponse else { return done(.failure(.network("no response"))) }
-            if http.statusCode == 404 { return done(.failure(.privateRepository)) }
+            // The repository is public, so 404 here means there is no published release.
+            if http.statusCode == 404 { return done(.failure(.noRelease)) }
             guard http.statusCode == 200, let data,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 return done(.failure(.network("HTTP \(http.statusCode)")))

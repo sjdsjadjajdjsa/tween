@@ -7,7 +7,8 @@ import QuartzCore
 /// Neural frame generation: Apple's low-latency frame interpolation model (VideoToolbox, macOS 26),
 /// running on the Neural Engine / GPU. Given two real frames it makes the one halfway between them.
 ///
-/// Measured on CJ's Mac mini at 1080p: ~6.5 ms per in-between frame, ~1.6 s to load the model.
+/// Measured on CJ's Mac mini at 1080p: ~7 ms per in-between frame in a bare probe, 12-15 ms during play
+/// (it shares memory bandwidth with the display), and ~1.6 s to load the model.
 /// It takes NV12 (`420v`) only, which is exactly what the capture card sends, so frames go in
 /// without any conversion or copy.
 final class NeuralInterpolator {
@@ -70,7 +71,7 @@ final class NeuralInterpolator {
     private(set) var lastWakeMs = 0.0
 
     /// The frame halfway between `previous` and `current`, or nil if it couldn't be made.
-    /// Blocks the calling thread (the render thread) until it's done, ~6.5 ms.
+    /// Blocks the calling thread (the render thread) until it's done, 12-15 ms during play.
     func midpoint(previous: CVPixelBuffer, previousTime: CFTimeInterval,
                   current: CVPixelBuffer, currentTime: CFTimeInterval,
                   phase: Double = 0.5) -> CVPixelBuffer? {

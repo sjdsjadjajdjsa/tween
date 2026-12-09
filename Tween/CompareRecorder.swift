@@ -35,7 +35,8 @@ final class CompareRecorder {
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
-    private let overlay: MTLTexture
+    /// Divider and labels, Record Compare only (a plain clip has none, so it doesn't pay for the 8 MB).
+    private let overlay: MTLTexture?
     private var cache: CVMetalTextureCache?
     private let work = DispatchQueue(label: "tween.compare", qos: .userInitiated)
     private var start: CFTimeInterval?
@@ -89,8 +90,9 @@ final class CompareRecorder {
         desc.vertexFunction = library.makeFunction(name: "compare_vertex")
         desc.fragmentFunction = library.makeFunction(name: kind == .compare ? "compare_fragment" : "clip_fragment")
         desc.colorAttachments[0].pixelFormat = .bgra8Unorm
-        guard let pipeline = try? device.makeRenderPipelineState(descriptor: desc),
-              let overlay = Self.makeOverlay(device: device) else { return nil }
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor: desc) else { return nil }
+        let overlay = kind == .compare ? Self.makeOverlay(device: device) : nil
+        if kind == .compare && overlay == nil { return nil }
 
         self.writer = writer
         self.input = input
@@ -130,7 +132,7 @@ final class CompareRecorder {
             guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
             encoder.setRenderPipelineState(pipeline)
             for (i, t) in [ly, lc, ry, rc].enumerated() { encoder.setFragmentTexture(CVMetalTextureGetTexture(t), index: i) }
-            encoder.setFragmentTexture(overlay, index: 4)
+            if let overlay { encoder.setFragmentTexture(overlay, index: 4) }
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             encoder.endEncoding()
             commands.commit()
@@ -139,6 +141,9 @@ final class CompareRecorder {
             if adaptor.append(out, withPresentationTime: CMTime(seconds: time, preferredTimescale: 60_000)) {
                 last = time
                 frames += 1
+                // Like the renderer's cache: the card hands out fresh buffers, so without a flush the cache
+                // keeps a texture per frame for the whole recording.
+                if frames % 120 == 0, let cache { CVMetalTextureCacheFlush(cache, 0) }
             }
         }
     }

@@ -40,7 +40,7 @@ struct DiagnosticsPanel: View {
             if model.genAverages.samples > 0 {
                 breakdown(model.genAverages)
             } else {
-                Text("Turn on Neural to see where each generated frame's time goes.")
+                Text("Turn on frame generation to see where each generated frame's time goes.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
@@ -71,11 +71,14 @@ struct DiagnosticsPanel: View {
     /// What is switched on, so the numbers can be read in context.
     private var modeLine: String {
         var parts: [String] = []
-        if model.frameGenMethod == "neural" {
+        switch model.frameGenMethod {
+        case "neural":
             parts.append("Neural, aiming for \(model.frameGenTarget) fps")
             parts.append("guard \(model.motionGuardLevel)")
-        } else {
-            parts.append("Neural off")
+        case "lookahead":
+            parts.append("Lookahead (experimental)")
+        default:
+            parts.append("Frame generation off")
         }
         parts.append(model.instant ? "Instant" : "vsync")
         return parts.joined(separator: " · ")
@@ -134,10 +137,11 @@ struct DiagnosticsPanel: View {
             Text("Where the last two seconds went")
                 .font(.footnote).foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 5) {
-                row(model.frameGenMethod == "lookahead" ? "Motion field" : "Neural frame", a.proc)
+                // Lookahead has no model call to time (its motion field runs beside the real frame).
+                if a.proc.isFinite { row("Neural frame", a.proc) }
                 row("Queue (frame waited)", a.queue)
                 row("Holding for even pacing", a.sleep)
-                if a.est.isFinite && a.est > 0.5 { row("Motion guard wait", a.est) }
+                if a.est.isFinite && a.est > 0.05 { row("Motion guard estimate", a.est) }
                 row("Drawable", a.drawable)
                 row("Commit → screen", a.present)
                 Divider()
