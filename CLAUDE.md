@@ -143,6 +143,14 @@ Thin details (Arthur's hair) glitch in generated frames during fast spins, worst
 
 Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagnostics/usage.log`, sampled with `ps`). No Neural-off baseline yet. CJ wants Tween to cost the Mac next to nothing: find what the 39% is (render-thread sleep/semaphores, per-frame grids, SwiftUI stats timer).
 
+## Record Compare showed half a frame per side (fixed 2026-12-08)
+
+Found while cutting a README image: `compare_fragment` sampled its source with the output's own `uv`, so the left half of every clip was the **left 50% of the original frame** and the right half the **right 50% of the generated one** - the two sides were never the same picture. Fixed by mapping each half's uv onto the whole frame (`fract(uv.x * 2)`), verified offline by rendering the real shader with a ramp on both inputs (before: 0->127 and 127->255; after: both 0->170). **Every clip recorded before commit 8553045 is wrong**; CJ deleted them.
+
+## Memory: warms up, then stops (measured 2026-12-08)
+
+Five separate `footprint` sessions, same shape: +7-12 MB during the first minutes, then flat (349 -> 356 MB with the last samples identical). RSS ~265 MB, footprint ~355 MB (the difference is GPU/IOSurface buffers). `leaks` reports nothing of ours. The texture-cache flush and the "stop drawing while hidden" change both came out of this hunt; the flush did not change the slope, so the growth was warm-up, not a leak. Do not run `heap`/`vmmap` against the live app - they suspend it.
+
 ## Sound: played by Tween, not the preview node (2026-12-08)
 
 CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` was the path: its buffering is invisible and unchangeable, and the audio code had not changed all day (only a format re-apply on record start). Replaced with `AudioOut.swift`: the card's audio arrives through the same `AVCaptureAudioDataOutput` the recorder uses (Float32, planar, 48 kHz, always in the session). Measured device buffers: **13.8 ms** in (card), **11.2 ms** out (TANCHJIM USB DAC).

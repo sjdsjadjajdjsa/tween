@@ -12,4 +12,4 @@ The short version:
 - **Never** add extra delay or heavy CPU/RAM use. Never make numbers look better than they are. No code from Veyra or PushFPS (GPL); Tween is FSL-1.1-ALv2.
 - **Commit** in small named steps, push to `main` when a step works, keep README and CLAUDE.md up to date.
 - **Where things stand (2026-12-08):** Neural at ~35-39 ms full screen (63 → 37 by trimming the pipeline), Lookahead experimental at ~5 ms, two audit passes done and their high/medium findings fixed (`Audit` in CLAUDE.md lists what's left). Audio has shipped; 0.2.0 is installed in `/Applications`.
-- **Next candidates:** 60 FPS games via Lookahead (needs real play to judge the prediction), a deeper CPU pass (39 % of a core with Neural), and packaging/notarization (`get-task-allow` is set, app is not sandboxed).
+- **Next candidates:** 60 FPS games via Lookahead (needs real play to judge the prediction), packaging/notarization (`get-task-allow` is set, app is not sandboxed), and a README before/after image cut from a fresh Record Compare clip (every clip before commit `8553045` is wrong - each side showed half a frame).
