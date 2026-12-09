@@ -117,17 +117,17 @@ final class Renderer: NSObject {
         return frameGenSetting
     }
 
-    private var recorderSetting: CompareRecorder?
+    private var recorderSetting: FrameSink?
 
-    /// Record Compare: every frame shown is also handed to the recorder, paired with the original.
-    /// True while a Record Compare clip is being written (diagnostics).
+    /// Record, Record Compare and Instant Replay: every frame shown is also handed to the sink, paired with the original.
+    /// True while anything is taking frames (diagnostics).
     var isRecording: Bool { recorder != nil }
 
-    func setRecorder(_ recorder: CompareRecorder?) {
+    func setRecorder(_ recorder: FrameSink?) {
         frameGenLock.lock(); recorderSetting = recorder; frameGenLock.unlock()
     }
 
-    private var recorder: CompareRecorder? {
+    private var recorder: FrameSink? {
         frameGenLock.lock(); defer { frameGenLock.unlock() }
         return recorderSetting
     }

@@ -118,6 +118,12 @@ final class TweenModel {
     var recordingKind: CompareRecorder.Kind?
     private var recorder: CompareRecorder?
 
+    /// Instant Replay: keeps the last 30 s of what you see; ⌃⌘C (or Save Replay) saves them.
+    var instantReplay = false {
+        didSet { Self.defaults.set(instantReplay, forKey: "instantReplay"); applyReplay() }
+    }
+    private var replay: ReplayRecorder?
+
     /// Record works whenever there's a picture: with frame gen on it saves the smooth picture you see.
     var canRecordClip: Bool { state == .live }
 
@@ -203,6 +209,7 @@ final class TweenModel {
         case nil: frameGenTarget = "60"
         }
         motionGuardLevel = d.string(forKey: Keys.motionGuard) ?? "gentle"
+        instantReplay = d.bool(forKey: "instantReplay")   // starts once the card is live
         applyMotionGuard()
         renderer?.instant = instant  // didSet doesn't run inside init
         renderer?.setSharpen(Float(sharpen))
@@ -339,7 +346,7 @@ final class TweenModel {
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", frameGenLabel, motionGuardLevel,
-                          fullscreen ? "yes" : "no", renderer?.isRecording == true ? "on" : "off",
+                          fullscreen ? "yes" : "no", recorder != nil ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
                           renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,
                           size.width, size.height, gen.isEmpty ? "" : " " + gen)
@@ -388,8 +395,7 @@ final class TweenModel {
             self.recorder = nil
             recordingSince = nil
             recordingKind = nil
-            renderer?.setRecorder(nil)
-            capture.endAudioTap()
+            updateSinks()
             showToast("Saving…")
             recorder.finish { [weak self] url in
                 self?.showToast(url == nil ? "Nothing was recorded" : "Saved to Movies → Tween")
@@ -408,9 +414,50 @@ final class TweenModel {
         self.recorder = recorder
         recordingKind = kind
         recordingSince = Date()
-        renderer.setRecorder(recorder)
-        // The card's sound goes into the same file; the tap is removed when recording stops.
-        capture.beginAudioTap { [weak recorder] buffer in recorder?.appendAudio(buffer) }
+        updateSinks()
+    }
+
+    /// Instant Replay on (once there's a picture) or off.
+    private func applyReplay() {
+        if instantReplay, replay == nil, state == .live, let renderer {
+            replay = ReplayRecorder(device: renderer.device, withAudio: hasAudio)
+            if replay == nil { showToast("Couldn't start Instant Replay") }
+        } else if !instantReplay, let replay {
+            replay.stop()
+            self.replay = nil
+        }
+        updateSinks()
+    }
+
+    /// Points the renderer and the card's sound at whatever is taking frames: a recording, the replay, or both.
+    private func updateSinks() {
+        var sinks: [FrameSink] = []
+        if let recorder { sinks.append(recorder) }
+        if let replay { sinks.append(replay) }
+        let sink: FrameSink? = sinks.isEmpty ? nil : sinks.count == 1 ? sinks[0] : SinkTee(sinks)
+        renderer?.setRecorder(sink)
+        if let sink {
+            capture.beginAudioTap { buffer in sink.appendAudio(buffer) }
+        } else {
+            capture.endAudioTap()
+        }
+    }
+
+    /// Saves the last 30 seconds (Instant Replay) to Movies/Tween.
+    func saveReplay() {
+        guard let replay else {
+            showToast("Turn on Instant Replay in Settings first")
+            return
+        }
+        replay.save { [weak self] url in
+            guard let self else { return }
+            if url != nil {
+                NSSound(named: "Glass")?.play()
+                self.showToast("Saved the last 30 s to Movies → Tween")
+            } else {
+                self.showToast("Nothing to save yet")
+            }
+        }
     }
 
     func reconnect() {
@@ -430,6 +477,7 @@ final class TweenModel {
             resolution = "\(info.width)×\(info.height)"
             hasAudio = info.hasAudio
             message = ""
+            applyReplay()
             emptySignalTicks = 0
             applyVolume()
         case .failure(let failure):

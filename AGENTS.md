@@ -24,7 +24,7 @@ Read this first. It sums up everything decided so far, so a new session can pick
 1. **PSNR was never measured.** The button exists in the diagnostics card. One press gives the number the README is missing.
 2. **90 beta has never been judged** by CJ in play - keep or drop.
 3. **Interactive compare** (freeze the picture, drag a divider between real and generated) - designed, not built. Pure GPU composite; the flashiest thing left.
-4. **Instant replay** (30 s ring buffer, hotkey saves to `Movies/Tween`) - designed, not built. CJ says a project of his ("Rewind", with a friend) already does this on macOS; it is **not** under his GitHub account, so ask him for the URL.
+4. ~~Instant replay~~ - shipped, see "Instant Replay".
 5. **A perfectly even 60** needs the model to finish ~4 ms before its slot. It costs 12-16 ms while the display is live (contention; 7.9 ms with the window hidden), so ~3 ms of slack remains. The only route is half-size interpolation, and that attempt is documented as broken below.
 
 **Do not rebuild these without reading why they failed:** adaptive/CAS sharpener (weaker, halos unproven), Full/Auto/Fast interpolation quality (card buffers cannot be CPU-locked on the render thread), pacing off the card's own repeat (p95 45 ms), a third drawable (+4.4 ms delay).
@@ -176,7 +176,15 @@ So: do **not** claim Tween is the only macOS option, and do **not** claim they n
 
 ## Record (2026-12-09)
 
-Same recorder as Record Compare (`CompareRecorder`, `Kind.clip`), with `clip_fragment`: the shown picture only (the renderer's "right" input is always what was on screen), full 1080p, no labels, card sound. Works with frame gen off too. Bottom bar **Record** + Play menu **⌃⌘R**; one recording at a time, either button stops it. Tested: 1920x1080, 60.0 fps, AAC audio. Files: `Movies/Tween/Tween Clip <date>.mp4`. In Lookahead the warped frames aren't pixel buffers, so a clip holds the real frames only. **Instant replay is not planned in Tween:** CJ's own Rewind (`tnrjns/Rewind`, FSL, co-owned) already does 30 s replay on macOS; run it next to Tween and check `live.log` that it adds no delay.
+Same recorder as Record Compare (`CompareRecorder`, `Kind.clip`), with `clip_fragment`: the shown picture only (the renderer's "right" input is always what was on screen), full 1080p, no labels, card sound. Works with frame gen off too. Bottom bar **Record** + Play menu **⌃⌘R**; one recording at a time, either button stops it. Tested: 1920x1080, 60.0 fps, AAC audio. Files: `Movies/Tween/Tween Clip <date>.mp4`. In Lookahead the warped frames aren't pixel buffers, so a clip holds the real frames only. Instant Replay is built in (below).
+
+## Instant Replay (2026-12-09)
+
+**CJ gave Rewind (`github.com/tnrjns/Rewind`, pinned on his profile, co-owned with Tanner Jensen, FSL-1.1-ALv2) as code/design to build replay INTO Tween. He does not want to run Rewind next to Tween** - an earlier note here got that wrong.
+
+`ReplayRecorder.swift` ports Rewind's design: continuous encode into a ring of 1-second segments on disk, save = stitch the newest 30 with no re-encode. Native version: `AVAssetWriter` with `outputFileTypeProfile = .mpeg4AppleHLS`, `preferredOutputSegmentInterval` 1 s, segments from the delegate written to `~/Library/Caches/Tween/Replay` (33 kept, ~25 MB), save = init segment + last 30 → `AVAssetExportSession` passthrough → `Movies/Tween/Tween Replay <date>.mp4` + Glass sound + toast. Frames are the shown ones (via `FrameSink`/`SinkTee`, shared with Record/Compare), copied NV12→NV12 with a GPU blit (no colour conversion: the first BGRA version cost +14 % CPU, the blit +8 %). 20 Mbps H.264, 1 s keyframes.
+
+Measured (Neural on, console menu, window in front): delay 4.8 → 4.9-5.1 ms (noise), shown 60, CPU 17 → 25 % of a core, memory +~5-50 MB. Saved file: 30.0 s, 59.9 fps, 1920x1080, AAC. Setting `instantReplay` (default **off**) in the Settings card; Save Replay button appears in the bottom bar when on; Play menu ⌃⌘C. Saves lag the live moment by up to 1 s (the segment still being written). **Measuring trap:** Tween stops drawing when its window is hidden (`win=off`), so relaunching from a script and sampling at once gives shown=0/20 and junk CPU numbers - bring it to front first.
 
 ## Record Compare: the split was right, the "fix" squeezed it (corrected 2026-12-09)
 
@@ -391,7 +399,7 @@ Verified and fine: Info.plist strings, Game Mode keys and category in the built 
 1. **Re-record the comparison** (v1.0's still and clip are squeezed, see "Record Compare" above): one Record Compare in motion, then refresh `.github/assets/compare.png` and the release clip.
 2. **CJ's two calls**: press Measure frame quality once; judge 90 beta in play.
 3. **Interactive compare** - the strongest remaining feature and the only one that shows frame generation honestly in one gesture.
-4. ~~Instant replay~~ - use CJ's Rewind alongside Tween instead (see "Record").
+4. ~~Instant replay~~ - shipped 2026-12-09, see "Instant Replay".
 5. **A real even 60** - half-size interpolation done properly (scale on the capture thread or in Metal), then judge the softness with CJ's eye.
 6. Only then: more picture features (the sharpening line needs an overshoot measurement of the shipped formula first).
 

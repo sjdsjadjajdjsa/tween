@@ -92,6 +92,13 @@ struct SettingsCard: View {
                 note("The liquid animation when Tween opens. The capture card starts underneath it either way.")
             }
 
+            section("Instant Replay", "gobackward.30") {
+                Toggle("Keep the last 30 seconds", isOn: Binding(get: { model.instantReplay },
+                                                                set: { model.instantReplay = $0 }))
+                    .toggleStyle(.switch)
+                note("Press ⌃⌘C or Save Replay to keep them, saved to Movies → Tween with sound. Uses the Mac's video encoder while on; it never touches the picture's path, so no added delay.")
+            }
+
             section("Appearance", "paintpalette.fill") {
                 HStack {
                     Text("Theme")
