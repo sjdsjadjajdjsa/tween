@@ -58,20 +58,63 @@ git clone https://github.com/sjdsjadjajdjsa/tween.git
 open tween/Tween.xcodeproj
 ```
 
-Press **Run** (⌘R). The scheme runs a Release build. The first launch asks for camera access (that is the capture card's picture) and microphone access (its sound).
+In Xcode, pick your own team under *Signing & Capabilities* (any free Apple ID works), then press **Run** (⌘R). The scheme runs a Release build. The first launch asks for camera access (that is the capture card's picture) and microphone access (its sound); with a signed build it only asks once.
+
+From the command line:
+
+```sh
+xcodebuild -project Tween.xcodeproj -scheme Tween -configuration Release -allowProvisioningUpdates build
+open ~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app
+```
+
+If `xcodebuild` says it needs Xcode but the developer directory is the Command Line Tools, either run `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` once, or put `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in front of the command. The first signed build may ask for your Mac password in a Keychain prompt: choose **Always Allow**.
 
 ## Using it
+
+Plug in the capture card, turn on the console, open Tween. A short liquid animation plays while the card starts (it can be turned off in Settings), then the picture fills the window. Only one app can use the card at a time, so quit any other capture app first.
 
 Move the pointer to an edge of the window:
 
 | Edge | Panel |
 |---|---|
-| Top | Live stats |
-| Left | Frame generation (Neural, Smooth to, Motion guard) · Instant |
-| Right | Sound |
+| Top | Live stats: Signal, Game FPS, Shown FPS (with frame gen), Mac delay |
+| Left | Frame Gen: Method, Smooth to, Motion guard · Instant |
+| Right | Sound: volume and mute |
 | Bottom | Screenshot · Record Compare · Reconnect · Fullscreen (⌃⌘F) · Settings (⌘,) |
 
-In the middle of the picture everything hides, including the pointer.
+In the middle of the picture everything hides, including the pointer. Settings and panel choices are remembered between launches.
+
+### Frame generation
+
+| Control | What it does |
+|---|---|
+| **Method: Off / Neural** | Neural adds a generated frame between every two real ones, using Apple's interpolation model. Off by default. |
+| **Smooth to: 60 fps / Double** | *60 fps* smooths 30 FPS games to 60 and leaves 60 FPS games alone. *Double* doubles anything: 30 → 60, 60 → 120. |
+| **Motion guard: Off / Gentle / Strong** | In very fast camera turns, thin details like hair can glitch in a generated frame. The guard measures camera speed and skips the generated frame there. *Gentle* catches only really fast spins, *Strong* fast turns too. No extra delay. |
+| **Instant** | Shows each frame the moment it's ready instead of waiting for the screen's refresh. Lowest delay; a thin tear line can appear in fast motion. |
+
+### Record Compare
+
+With Neural on, **Record Compare** in the bottom bar records a split-screen video: the original picture on the left, Neural on the right, at the same moment in the game. Press it again to stop. Videos are saved to **Movies → Tween** as 1080p 60 FPS (watch them at 60 FPS to see the difference). Screenshots go to **Pictures → Tween**.
+
+### Settings (⌘,)
+
+- **Play the intro**, **Intro sounds**
+- **Theme**: Auto (follows your Mac), Light or Dark
+- **Panels**: Liquid Glass or Solid
+
+None of these touch the picture, so none of them add delay.
+
+## Diagnostics
+
+Tween writes plain-text logs to `~/Projects/Tween/Diagnostics/` (git-ignored) so a play session can be read back afterwards:
+
+| File | What's in it |
+|---|---|
+| `live.log` | One line every 2 s: signal, game, shown and generated FPS, guard skips, Mac delay, and which settings were on. Also startup time and Neural model load time. |
+| `formats.txt` | Every format the capture card offers and the one Tween picked |
+| `dupdiff.txt` | How different consecutive frames are (how repeats are told from new frames) |
+| `motion.txt` | How fast the camera moved between real frames, and how many the motion guard caught |
 
 ## Project layout
 
@@ -96,6 +139,10 @@ Tween/
 ## Acknowledgements
 
 Inspired by [Veyra](https://github.com/Likely7/Veyra-NRVideo) and [PushFPS](https://github.com/DosukaSOL/PushFPS), which brought capture-card frame generation to console players. Tween is a separate, from-scratch Mac app and shares no code with them.
+
+## Contributing notes
+
+Project history, measurements and decisions live in [`CLAUDE.md`](CLAUDE.md) (AI coding tools: read it first, see also [`AGENTS.md`](AGENTS.md)). Every change is built, run with a real capture card, and checked in `Diagnostics/` before it ships.
 
 ## License
 
