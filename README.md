@@ -23,31 +23,11 @@
 </p>
 <p align="center"><sub>The launch animation · Frame generation in one panel · The honest delay meter, live</sub></p>
 
-## Different by construction
-
-[Veyra](https://github.com/Likely7/Veyra-NRVideo) and [PushFPS](https://github.com/DosukaSOL/PushFPS) did the hard part first: they proved console players want this, on Windows. Tween is not a port of either, not a fork of either, and not built the way they are — every line of it was written for this project.
-
-| | **Tween** | The Windows projects |
-|---|---|---|
-| Written for | macOS, in Swift, against Apple's own frameworks | Windows; a macOS build is a port |
-| Frame generation | Apple's low-latency interpolation model, shipped with the OS, running on the **Neural Engine** | A neural network the app carries itself (RIFE-style through ONNX Runtime and DirectML), or DLSS on Nvidia hardware |
-| Hardware it needs | any Apple Silicon Mac | an Nvidia RTX card for the DLSS path (PushFPS also has an AMD path of its own) |
-| Frames on the way to the screen | none copied: the card's NV12 becomes a Metal texture, and the generated frame is written back into GPU memory | not something this README can measure |
-| Delay | measured per stage and shown live: **~3.4 ms** off, **~35–39 ms** with Neural, **~5 ms** with Lookahead | not published |
-| A way to check the picture | **Record Compare** writes a split-screen clip — original on the left, generated on the right, same moment | not offered |
-| Faster in fast motion | the **motion guard** drops the generated frame in very fast turns instead of glitching | not offered |
-| Third-party code | none. No package manager, no vendored library: every import is an Apple framework | the model runtime, plus a vendor's upscaler |
-| Network access | none at all. Nothing downloaded, nothing uploaded, no accounts | — |
-
-**Hardware is the difference that decides who can use it at all.** Veyra's headline features need an Nvidia RTX card; PushFPS runs on RTX and, through its own path, on AMD. Either way it is a Windows app, so the setup is a gaming PC with the right graphics card sitting next to the console. Tween needs the Mac you already own: any Apple Silicon machine, the GPU and Neural Engine that came with it, and nothing to install around it. That is the whole reason this project exists.
-
-None of that is a claim about someone else's code; it is what this repo is. The difference you can feel is the last row of the table above: Tween tells you what its delay is, in milliseconds, while you play — and then tries to make that number smaller.
-
 ## Why Tween
 
-Capture-card frame generation took off with Windows apps, and every project we could find is still a Windows app — at best with a port for macOS, motion tracking on the CPU, and numbers that don't say what they measure. Tween is the other way round: written for the Mac, for the whole path from the card to the screen.
+Capture-card frame generation started on Windows, and that is still where it is most developed. Tween is the Mac answer: written for macOS and Apple Silicon, for the whole path from the card to the screen, and built so the delay is a number you can watch instead of a claim you have to trust.
 
-- **As far as we can tell, it's the only one built for macOS.** Swift, Metal and Apple's own model: no port, no compatibility layer, no Windows app in a VM, nothing to install beside it.
+- **Written as a Mac app, not ported to one.** Swift, Metal and Apple's own model: no compatibility layer, no Windows app in a VM, nothing to install beside it. The Windows projects offer macOS as a smaller preview port.
 - **Delays, not adjectives.** 1080p60 arrives at the Mac and is on screen **~3.4 ms** later. **Neural** fills the gaps in a 30 FPS game for **~35–39 ms** — the model's real cost, measured every frame. **Lookahead** predicts instead and lands at **~5 ms**.
 - **It gets better with the hardware.** The generated frame comes from Apple's low-latency interpolation model on the Neural Engine, not from a CPU fallback three generations behind.
 
@@ -56,6 +36,28 @@ Capture-card frame generation took off with Windows apps, and every project we c
 - **Newest frame wins.** Capture and drawing run on separate threads with a one-slot handoff, so delay can't build up over time.
 - **Honest numbers.** *Signal* is what the console sends, *Game* is the real frame rate (repeats are detected from measured data and not counted), *Mac delay* runs from the frame reaching the Mac to it being on screen. The card's own delay is invisible to software, so Tween doesn't pretend to know it.
 - **Game Mode ready.** Declared as a game so macOS can give it priority in fullscreen.
+
+## How it compares
+
+The Windows apps are not toys, and this repo is not going to pretend otherwise. [Veyra](https://github.com/Likely7/Veyra-NRVideo) is a Windows 11 app with super resolution, denoising, HDR and frame generation, NVIDIA and AMD under one DirectML backend. [PushFPS](https://github.com/DosukaSOL/PushFPS) is built on it and adds its own frame generation (RIFE through DirectML, and ANR from Apex Compute), a frame quality test that measures PSNR on your own picture, HUD Lock and Crosshair Hold, and a macOS preview port. A paid Steam app, Lossless Scaling, adds frame generation to any window.
+
+**If you are on Windows, use those** — they are further along than Tween, and they run on the graphics card you already have.
+
+What Tween is instead:
+
+| | **Tween** | The Windows apps |
+|---|---|---|
+| Built for | macOS 26 on Apple Silicon: Swift, Metal and SwiftUI, written as a Mac app | Windows 11 and DirectX 12; macOS exists as a separate, smaller preview port |
+| Frame generation | Apple's low-latency interpolation model, shipped with the OS, running on the **Neural Engine** | their own models on the GPU — RIFE via DirectML, ANR, VFG, or a vendor's upscaler |
+| The picture path | NV12 from the card becomes a Metal texture; nothing is copied | not something this README can measure |
+| Delay | measured per stage, published, and shown live: **~3.4 ms** off, **~35–39 ms** with Neural, **~5 ms** with Lookahead | not published in the form this repo measures |
+| Checking the result yourself | **Record Compare**: a split-screen clip of the original and the generated frame, same moment | a frame quality test with PSNR on your own PC |
+| Very fast camera turns | the **motion guard** drops the generated frame instead of glitching | HUD Lock and Crosshair Hold keep those elements out of generation |
+| Setup | one app: no installer wizard, no GPU packages, no model downloads | setup EXE or portable ZIP, plus a GPU package to choose |
+| Third-party code, network | none, and none | their model runtimes and vendor components |
+| **What they have that Tween does not (yet)** | — | super resolution, denoising, HDR, a video playback mode, streaming sources instead of a capture card, 120–240 Hz targets |
+
+None of this is a claim about someone else's internals; it is what their READMEs say and what this repo is. Tween's aim is not to have the most switches. It is to be the Mac app: native, zero-copy, and honest about its delay — and then to get that delay down.
 
 ## Features
 
@@ -137,7 +139,7 @@ Frame generation has to wait for the next real frame before it can make the one 
 | Frame to the screen | ~4 |
 | **Total, frame reaches the Mac → on screen** | **~35–39** |
 
-Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~5 ms** (median 4.6, p90 6.6 in a test ride): the real frame is never held back, and the predicted frame only fills the moment between real ones. The ~35–39 ms is the floor for interpolation: the model has to wait for the next frame, and the real frame has to wait for the model. **Lookahead** is the only way lower, because it predicts instead of interpolating — which is also why it smears the HUD and fast-moving characters. The stats always show the real cost of whatever is on.
+Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~5 ms** (median 4.6, p90 6.6 in a test ride): the real frame is never held back, and the predicted frame only fills the moment between real ones. The ~35–39 ms is the floor for interpolation: the model has to wait for the next frame, and the real frame has to wait for the model. **Lookahead** is the only way lower in Tween, because it predicts instead of interpolating — which is also why it smears the HUD and fast-moving characters. The stats always show the real cost of whatever is on.
 
 <img src=".github/assets/delay.svg" alt="Mac delay by method: Off 3.4 ms, Lookahead 5 ms, Neural 35.7 ms, made of a 14 ms model, 16.7 ms holding a frame and 5 ms to the screen" width="100%">
 
@@ -156,7 +158,7 @@ A console game that renders at 30 FPS sends the Mac 60 pictures a second, but on
 The two differ in a way you can see:
 
 - **Interpolation** knows what happens on *both* sides of the frame it makes, so the picture stays true — even thin detail like hair. The price is time: the real frame has to wait while the model works, so ~37 ms instead of ~5.
-- **Extrapolation** can only look backwards. It is fast, but a guess can smear at the edges, on the HUD, and on fast-moving characters. It is also the only way to fill a 60 FPS game's 8 ms gap, since Neural needs ~16 ms.
+- **Extrapolation** can only look backwards. It is fast, but a guess can smear at the edges, on the HUD, and on fast-moving characters. It is also the only one of the two that can fill a 60 FPS game's 8 ms gap, since Neural needs ~16 ms.
 
 **Smooth to** decides how much is generated: *60 fps* fills 30 FPS games and leaves 60 FPS games alone; *Double* fills every gap (30 → 60, 60 → 120). **Motion guard** throws the generated frame away in very fast camera turns, where any interpolation glitches, and shows the real frame at once.
 
