@@ -8,9 +8,17 @@ cd "$(dirname "$0")/.." || exit 1
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
+# The signing team is yours, not the project's: it lives in scripts/local.env (git-ignored) if set.
+team_args=()
+local_env="$(cd "$(dirname "$0")" && pwd)/local.env"
+if [[ -f $local_env ]]; then
+    source "$local_env"
+    [[ -n ${DEVELOPMENT_TEAM:-} ]] && team_args=("DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM")
+fi
+
 echo "Building…"
 if ! build=$(xcodebuild -project Tween.xcodeproj -scheme Tween -configuration Release \
-        -allowProvisioningUpdates build 2>&1); then
+        -allowProvisioningUpdates "${team_args[@]}" build 2>&1); then
     print -r -- "$build" | grep -E "error:|BUILD FAILED" | head -30
     exit 1
 fi

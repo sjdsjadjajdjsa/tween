@@ -170,7 +170,8 @@ Pressing **Record Compare** dropped the card from 60 to 20 Hz at that instant (p
 **Theme check (2026-12-08):** Solid panels + Light theme were launched and screenshotted: white card, separator stroke, readable dark text; the glass-only tint is correctly ignored in Solid. The two preferences were written and deleted again afterwards, so CJ's settings are untouched.
 
 **Diagnostics panel:** the chart button in the bottom bar (or a click on the stats pill) opens a Liquid Glass card over the picture: the last two minutes of Mac delay as a filled line with the average, and with Neural on, where the last two seconds went. `tweenPanel(in:tint:)` takes an optional tint, used to darken this big card so text stays readable over bright picture. Read-only — nothing in it is on the picture's path.
-- `Diagnostics/` is git-ignored.
+- `Diagnostics/` is git-ignored. The app writes there while the source tree is next to it; on any machine without it, the same files go to `~/Library/Logs/Tween` (`DiagnosticsFolder.swift`), so nothing writes to a path that doesn't exist.
+- **Nothing personal in the repo:** the signing team lives in `scripts/local.env` (git-ignored) and `build-run.sh` passes it to `xcodebuild`; the project file carries no `DEVELOPMENT_TEAM`. Note that the *built app's signature* contains CJ's Apple ID email, so a binary from a Personal Team should never be published.
 
 ## Audit (2026-12-08, two passes)
 
@@ -187,7 +188,7 @@ Verified and fine: Info.plist strings, Game Mode keys and category in the built 
 ## Known issues / to check
 
 - **Game FPS may miss slow cinematic pans**: the DuplicateDetector threshold is 0.05 (mean |ΔY| on a 96×54 grid), set from `dupdiff.txt`; still worth watching for slow pans.
-- **Signing: fixed (2026-12-08).** Automatic signing with CJ's Personal Team `JP67K4Q5G4`; camera/mic popups no longer return on relaunch. CJ clicked **Allow** (not Always Allow) on the Keychain popups for `codesign`, so builds may ask for the Mac login password again; tell CJ to click **Always Allow** next time.
+- **Signing: fixed (2026-12-08).** Automatic signing with CJ's Personal Team. The Team ID is deliberately **not** in the project: it lives in `scripts/local.env` (git-ignored) and `build-run.sh` passes it to `xcodebuild`. If Xcode writes it back into `project.pbxproj`, revert that line before committing. Camera/mic popups no longer return on relaunch. CJ clicked **Allow** (not Always Allow) on the Keychain popups for `codesign`, so builds may ask for the Mac login password again; tell CJ to click **Always Allow** next time.
 - **`xcode-select` points at Command Line Tools**, so plain `xcodebuild` fails. Prefix builds with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` until CJ runs `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
 - The built app lives in DerivedData (`~/Library/Developer/Xcode/DerivedData/Tween-*/Build/Products/Release/Tween.app`); CJ can't easily find it to reopen. Open it for CJ with `open`, or offer an Applications copy / Dock shortcut.
 

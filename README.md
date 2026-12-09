@@ -138,13 +138,19 @@ git clone https://github.com/sjdsjadjajdjsa/tween.git
 open tween/Tween.xcodeproj
 ```
 
-In Xcode, pick your own team under *Signing & Capabilities* (any free Apple ID works), then press **Run** (⌘R). The scheme runs a Release build. The first launch asks for camera access (that is the capture card's picture) and microphone access (its sound); with a signed build it only asks once.
+In Xcode, pick your own team under *Signing & Capabilities* (any free Apple ID works), then press **Run** (⌘R). The project deliberately carries no team ID, so Xcode asks once — if it writes your team into `project.pbxproj`, leave that line out of your commits. The scheme runs a Release build. The first launch asks for camera access (that is the capture card's picture) and microphone access (its sound); with a signed build it only asks once.
 
 From the command line, one command builds and restarts it:
 
 ```sh
 ./scripts/build-run.sh          # build Release, then quit and reopen Tween
 ./scripts/build-run.sh --no-run # build only
+```
+
+If you want your signing team kept out of the project entirely, put it in the git-ignored `scripts/local.env` — the script passes it to `xcodebuild`:
+
+```sh
+echo 'DEVELOPMENT_TEAM=YOURTEAMID' > scripts/local.env
 ```
 
 The script sets `DEVELOPER_DIR` itself and finds the app in DerivedData. If `xcodebuild` complains that Xcode is missing while the developer directory points at the Command Line Tools, run `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` once. The first signed build may ask for your Mac password in a Keychain prompt: choose **Always Allow**.
@@ -224,14 +230,15 @@ Tween/
 ├─ CompareRecorder.swift    Record Compare video (with Compare.metal)
 ├─ IntroView.swift          Launch animation (with Intro.metal)
 ├─ IntroSound.swift         Launch sounds, made in code
-└─ DiagnosticsPanel.swift   Live delay graph and breakdown
+├─ DiagnosticsPanel.swift   Live delay graph and breakdown
+└─ DiagnosticsFolder.swift  Where the logs go
 ```
 
 `scripts/build-run.sh` builds a Release copy and restarts Tween.
 
 ## Built on
 
-Tween is written against Apple's own frameworks, not on top of someone else's engine:
+Tween is written against Apple's own frameworks — no third-party packages — and makes no network requests: the picture, the sound and the logs stay on the Mac.
 
 | Framework | What Tween uses it for |
 |---|---|
@@ -244,13 +251,13 @@ Tween is written against Apple's own frameworks, not on top of someone else's en
 
 ## Acknowledgements
 
-Inspired by [Veyra](https://github.com/Likely7/Veyra-NRVideo) and [PushFPS](https://github.com/DosukaSOL/PushFPS) — the Windows projects that made capture-card frame generation popular with console players (PushFPS says itself that it's based on Veyra). Neither was the first to try: [TackleCast](https://github.com/SaltedByte/TackleCast) and [FrameGen](https://github.com/georgepru/FrameGen) came months earlier. What Veyra proved is that it was worth doing properly.
+Inspired by [Veyra](https://github.com/Likely7/Veyra-NRVideo) and [PushFPS](https://github.com/DosukaSOL/PushFPS) — the Windows projects that made capture-card frame generation popular with console players, and the reason a Mac version seemed worth making (PushFPS says itself that it's based on Veyra). Motion interpolation itself is far older than any of them; what Veyra proved is that a console player would actually want it.
 
 Tween is a separate, from-scratch Mac app, written in Swift against Apple's frameworks. It shares no code with any of them.
 
 ## Contributing notes
 
-Project history, measurements and decisions live in [`CLAUDE.md`](CLAUDE.md) (AI coding tools: read it first, see also [`AGENTS.md`](AGENTS.md)). Every change is built, run with a real capture card, and checked in `Diagnostics/` before it ships.
+Project history, measurements and decisions live in [`CLAUDE.md`](CLAUDE.md) (AI coding tools: read it first, see also [`AGENTS.md`](AGENTS.md)). Every change is built, run with a real capture card, and checked in the logs before it ships.
 
 ## License
 
