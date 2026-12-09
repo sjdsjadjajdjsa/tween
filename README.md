@@ -66,7 +66,7 @@ None of this is a claim about someone else's internals; it is what their READMEs
 | Capture card picture and sound, 1080p60, NV12; the sound is played by Tween itself, not a black-box preview node | ✅ |
 | **Mac delay** ~10 ms, or **~3.4 ms** fullscreen with **Instant** | ✅ |
 | **Neural** frame generation: Apple's low-latency interpolation model on the **Neural Engine**, ~16 ms per generated frame ([how it works](#frame-generation)) | ✅ |
-| Even frame pacing: 30 → 60 with Neural; **Lookahead** can double a 60 FPS game to 120 (see the note below) | ✅ |
+| **Target rate**: aim for 60 (default) or 90 (beta), best effort inside each gap; the pill shows the rate actually reached | ✅ |
 | **Record Compare**: split-screen video, original vs Neural, 1080p60, with the card's sound | ✅ |
 | Liquid launch animation with sound, Metal shaders, no files | ✅ |
 | Settings: intro, theme (Auto / Light / Dark), Liquid Glass or Solid panels | ✅ |
@@ -104,7 +104,7 @@ What's being considered, and how honest each one can be about what it will show:
 
 | | |
 |---|---|
-| **60 FPS games to 120** — Lookahead filling the 8 ms half-gap | Next, and it needs a real ride to judge |
+| **More than 90 fps** — needs the model's cost inside the app (8–17 ms) brought near the 6.9 ms a bare probe measures | The highest-value engineering task left |
 | **ML upscale** — probed on this Mac: Apple's `VTLowLatencySuperResolutionScaler` accepts sources up to **1280×1280** and scaled 1280×720 to 1920×1080 in **1.4 ms**; it refuses 1920×1080 outright | Not the route for a 1080p capture, as measured. Bigger output would need MetalFX's spatial scaler — and on a 1080p display neither is visible |
 | **Lookahead on Apple's optical flow** — `VTOpticalFlowConfiguration` instead of Vision | Worth trying: Apple's flow may smear less on thin detail than the Vision request does |
 | **A second interpolator to compare** — MetalFX's frame interpolator, against VideoToolbox's | Exploring. Only ships if it wins on the same content |
@@ -143,7 +143,7 @@ Without Neural the same measurement is **~3.4 ms**. With **Lookahead** it is **~
 
 <img src=".github/assets/delay.svg" alt="Mac delay by method: Off 3.4 ms, Lookahead 5 ms, Neural 35.7 ms, made of a 14 ms model, 16.7 ms holding a frame and 5 ms to the screen" width="100%">
 
-**Double** on a 60 FPS game would need a generated frame inside an 8 ms half-gap; the model takes ~16 ms, so Neural doesn't attempt it. Lookahead can fill those gaps, with the same prediction caveats.
+**A target above 60** needs more than one generated frame per gap: two at 90, three at 120. The model takes 8–17 ms per frame, so two fit a 33 ms gap on a calm scene (measured: 75 fps reached, 41 ms instead of 37) and three never do. That is why 90 is labelled beta and 120 is not offered at all.
 
 ## Frame generation
 
@@ -218,7 +218,7 @@ Keyboard: **⌃⌘F** fullscreen, **⌘,** settings. Every panel choice, includi
 | Control | What it does |
 |---|---|
 | **Method: Off / Neural / Lookahead** | *Neural* adds a generated frame between every two real ones (smooth; the real frame waits ~37 ms). *Lookahead* shows the real frame the moment it arrives and predicts the rest of the gap from the camera's motion (responsive, ~5 ms; the prediction can smear at the edges). Neural is the default; [the two methods in full](#frame-generation). |
-| **Smooth to: 60 fps / Double** | *60 fps* smooths 30 FPS games to 60 and leaves 60 FPS games alone. *Double* fills every gap: 30 → 60 always, and 60 → 120 where the method can keep up (Lookahead; Neural needs ~16 ms per frame and won't attempt it). |
+| **Target: 60 / 90 beta** | A goal, not a promise. The renderer splits each gap into slots and fills as many as the model can finish in time; 60 is the default and always reached, 90 measured **75 fps** on a calm scene at a cost of **~4 ms** of delay. Integer multiples only, so 90 does nothing on a 60 FPS game. |
 | **Sharpen: 0-100 %** | Edge definition for the picture, brightness only, done in the shader that already draws the frame. Measured on one still: 3.6x the edge energy at 80 %. Costs nothing - no extra pass, no extra frame. |
 | **Motion guard: Off / Gentle / Strong** | In camera turns, thin details like hair can glitch in a generated frame. The guard measures camera speed and, where it fires, drops the generated frame and shows the real one immediately — the most responsive the picture gets, at the game's own frame rate. *Gentle* fires on really fast spins, *Strong* on ordinary turns. It can't add delay. |
 | **Instant** | Shows each frame the moment it's ready instead of waiting for the screen's refresh. Lowest delay; a thin tear line can appear in fast motion. |
