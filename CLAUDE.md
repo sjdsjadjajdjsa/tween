@@ -143,6 +143,15 @@ Thin details (Arthur's hair) glitch in generated frames during fast spins, worst
 
 Tween: **CPU avg 39% of one core (max 46%), memory ~262 MB**, 28 threads (`Diagnostics/usage.log`, sampled with `ps`). No Neural-off baseline yet. CJ wants Tween to cost the Mac next to nothing: find what the 39% is (render-thread sleep/semaphores, per-frame grids, SwiftUI stats timer).
 
+## Sound: played by Tween, not the preview node (2026-12-08)
+
+CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` was the path: its buffering is invisible and unchangeable, and the audio code had not changed all day (only a format re-apply on record start). Replaced with `AudioOut.swift`: the card's audio arrives through the same `AVCaptureAudioDataOutput` the recorder uses (Float32, planar, 48 kHz, always in the session), is copied into an `AVAudioEngine` player node and played at the output device's buffer. Measured device buffers: **13.8 ms** in (card), **11.2 ms** out (TANCHJIM USB DAC). CJ: "seems fine now, way better".
+
+- Planning buffers must be **planar**; an interleaved `AVAudioPCMBuffer` makes `connect`/`start` fail and the engine retried ~2,600 times a minute before that was caught.
+- macOS 27 renamed `play()` -> `playAudio()` and `connect(_:to:format:)` -> `connectNode(...)`; `AudioOut` uses `#available` branches so the macOS 26 target still builds without warnings.
+- Bonus: Record Compare no longer reconfigures the session at all (`beginAudioTap`/`endAudioTap` only set/clear a closure), so the 20 Hz fallback cannot be triggered by recording.
+- `live.log` carries `audio=on/<buffers>`; it should climb ~94/s at 48 kHz with 512-frame buffers.
+
 ## Sharpening (shipped 2026-12-08)
 
 A four-tap unsharp mask on brightness, inside the existing display shaders (`tween_sharpen` in `Shaders.metal`; NV12, warp and RGB paths), driven by `renderer.setSharpen(0...1)` and the `sharpen` setting, 0-100 % slider in the left panel under the frame-gen controls. Default 0 (off). Cost: four texture taps in the same draw call - no extra pass, no frame, no measurable delay. Verified by rendering one still through the real `tween_fragment_rgb` at 0 and 0.8: edge energy (mean |Laplacian| of luma) 1.77 -> 6.36, i.e. 3.6x, same input.

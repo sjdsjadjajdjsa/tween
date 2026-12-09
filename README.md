@@ -41,7 +41,7 @@ Capture-card frame generation took off with Windows apps, and every project we c
 
 | | Status |
 |---|---|
-| Capture card picture and sound, 1080p60, NV12 | ✅ |
+| Capture card picture and sound, 1080p60, NV12; the sound is played by Tween itself, not a black-box preview node | ✅ |
 | **Mac delay** ~10 ms, or **~3.4 ms** fullscreen with **Instant** | ✅ |
 | **Neural** frame generation: Apple's low-latency interpolation model on the **Neural Engine**, ~16 ms per generated frame ([how it works](#frame-generation)) | ✅ |
 | Even frame pacing: 30 → 60 with Neural; **Lookahead** can double a 60 FPS game to 120 (see the note below) | ✅ |
