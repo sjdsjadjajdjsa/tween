@@ -347,7 +347,6 @@ private struct FrameGenPanel: View {
             }
             .toggleStyle(.switch)
         }
-        .frame(width: 300)
     }
 }
 
@@ -467,7 +466,7 @@ private struct PanelCard<Content: View>: View {
 
     /// Panels have a fixed width: when the width came from the content, the card reflowed for a frame
     /// as the pointer brought it in (it looked like it shrank before it settled).
-    static var width: CGFloat { 300 }
+    static var width: CGFloat { 340 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {

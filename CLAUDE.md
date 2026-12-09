@@ -192,6 +192,10 @@ The multi-frame rewrite moved the camera-motion estimate *inside* the generation
 - All panels use one corner radius, 26, `style: .continuous` (the macOS squircle) - earlier there were 24 and 26 and two corner styles.
 - The Sound panel's device line is truncated in the middle with the full name in a tooltip, so a long DAC name can't push the panel's layout.
 
+## Panel width, and a widget that stuck out (2026-12-08)
+
+The Frame Gen card was 300 pt wide and one of its controls did not fit: a small rounded block of the panel's own background leaked past the card's right edge, at the height of the header. It was invisible in code review and obvious in a capture. Widening `PanelCard.width` to **340** gave the layout room and the block disappeared - measure the panel, do not assume the width is enough for the controls inside it.
+
 ## UI additions (2026-12-08, after the target work)
 
 - **Sound panel** names the Mac output device (`AudioRoute.swift`, CoreAudio default-output name, refreshed every second, also logged as `out=` in live.log). Tonight's audio confusion was the sound going to the TUNDA/TANCHJIM USB DAC - now the panel says so.

@@ -195,7 +195,7 @@ macOS will refuse the first launch with *"Apple could not verify Tween"* - this 
 
 That is the whole cost of not paying Apple: one dialog, once per download. After that Tween opens normally, and macOS asks once for **camera** (the capture card) and **microphone** (its audio).
 
-If you would rather not trust a download, build it yourself - it is one command, below.
+If you would rather not trust a download, build it yourself - it is one command, above.
 
 ### Frame Gen panel
 
@@ -231,7 +231,7 @@ The chart button in the bottom bar opens a live view: the last two minutes of Ma
 
 ### Settings
 
-**Updates** live in the card too: *Check for Updates* compares this build with the newest GitHub release and, if there is one, downloads the disk image and installs it in place. That is the only network traffic Tween ever makes, it happens only when you press the button, and it says plainly that it can't work while the repository is private.
+**Updates** live in the card too: *Check for Updates* compares this build with the newest GitHub release and, if there is one, downloads the disk image and installs it in place. That is the only network traffic Tween ever makes, it happens only when you press the button, and it says plainly when it cannot check (for example, while the repository is private).
 
 Settings is a **glass card over the picture** - the same `.glassEffect` treatment as the panels, because the picture is what the glass refracts (⌘, or the gear opens it, `Esc`/click away closes it). *Reset to defaults* sits at the bottom.
 

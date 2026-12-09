@@ -19,8 +19,6 @@ final class NeuralInterpolator {
     let height: Int
     private(set) var state: State = .warmingUp
 
-    static let trace = Logger(subsystem: "io.github.sjdsjadjajdjsa.tween", category: "timing")
-    static var traceCount = 0
     private let processor = VTFrameProcessor()
     private var pool: CVPixelBufferPool?
     private let lock = NSLock()
@@ -114,10 +112,6 @@ final class NeuralInterpolator {
         lastProcessMs = (returned - processBegan) * 1000
         lastEngineMs = callbackAt > 0 ? (callbackAt - processBegan) * 1000 : lastProcessMs
         lastWakeMs = callbackAt > 0 ? (returned - callbackAt) * 1000 : 0
-        Self.traceCount += 1
-        if Self.traceCount % 60 == 0 {
-            Self.trace.debug("timing pool=\(self.lastPoolMs, privacy: .public) engine=\(self.lastEngineMs, privacy: .public) wake=\(self.lastWakeMs, privacy: .public) total=\(self.lastProcessMs, privacy: .public)")
-        }
         guard waited, ok else { return nil }
         return out
     }
