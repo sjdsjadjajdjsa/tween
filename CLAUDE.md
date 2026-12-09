@@ -179,6 +179,12 @@ CJ reported the sound sitting behind the picture. `AVCaptureAudioPreviewOutput` 
 
 The multi-frame rewrite moved the camera-motion estimate *inside* the generation loop. `lastGapFast` (a fast turn skips a generated frame) is set from that estimate, so once it latched true the loop was skipped, the estimate never ran again, and **frame generation stayed off for the rest of the session** - seen in the log as `gen=0` for 29 of 40 samples after a fast turn. Fixed by measuring every gap, before deciding, and assigning `lastGapFast = tooFast` unconditionally each gap. The estimator is 0.45 ms on the render thread now instead of running in parallel with the model; that is the price of the invariant.
 
+## Packaging and updates (2026-12-08)
+
+- **Icon**: `Tween/Assets.xcassets/AppIcon` - the loading-screen mark (two glass drops joined by a small middle one) drawn at 1024 and cut to every size. `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon` is set in both configurations; the bundle carries `AppIcon.icns` and `CFBundleIconName`.
+- **DMG**: `scripts/package.sh` builds into `build/package`, signs ad-hoc, and lays out a drag-to-Applications image with the mark and the "Open Anyway" line drawn on the background (`.github/assets/dmg/`). **Trap:** the Finder AppleScript only takes effect on a volume Finder can browse - attaching with `-nobrowse` silently ships the default layout. Mount has to be at a fixed `/Volumes/Tween` for `tell disk "Tween"` to resolve.
+- **Updater** (`Updater.swift`): no third-party framework, no background checks. One request to the GitHub releases API when you press Check, then download + mount + replace in place + reopen. Version compare is numeric (0.10 > 0.9). **The repository is private**, so an unauthenticated check gets a 404 and the panel says exactly that; the install path is only exercisable once the repo (or its releases) are public.
+
 ## Glass polish, and a window trick that had to be undone (2026-12-08)
 
 - **Do not fake a transparent window.** Making the Settings window `isOpaque = false` with a clear background did not produce Liquid Glass - it produced a see-through panel with nothing refracting, and it broke dragging and placement. Reverted: Settings is an ordinary titled, draggable window with one `.tweenPanel` inside it over a soft vertical gradient (`SettingsBackdrop`). That is where Liquid Glass belongs; a window with no background layer behind it has nothing to blur.

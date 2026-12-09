@@ -156,7 +156,7 @@ struct ContentView: View {
                 .ignoresSafeArea()
                 .onTapGesture { model.settingsShown = false }
                 .transition(.opacity)
-            SettingsCard { model.settingsShown = false }
+            SettingsCard(onClose: { model.settingsShown = false }, model: model)
                 .tweenPanel(in: RoundedRectangle(cornerRadius: 26, style: .continuous),
                             tint: .black.opacity(0.35))
                 .shadow(color: .black.opacity(0.35), radius: 26, y: 10)

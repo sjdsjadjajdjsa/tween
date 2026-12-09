@@ -86,6 +86,10 @@ final class TweenModel {
     var qualityText = ""
     /// The Settings card, shown over the picture like the other panels.
     var settingsShown = false
+    /// Update checking: one HTTPS request when asked, never in the background.
+    var updateStatus = ""
+    var updateBusy = false
+    var updateAvailable: Updater.Release?
     /// Last measured frame quality in dB, shown beside the delay so quality and cost are read together.
     var qualityDb: Double?
     /// The Mac output device's name, refreshed once a second (it changes when headphones are plugged in).
@@ -412,6 +416,40 @@ final class TweenModel {
 
     /// Menu commands: next method, next guard level. Both show a toast, because a shortcut with no
     /// feedback is a shortcut you press twice.
+    func checkForUpdates() {
+        guard !updateBusy else { return }
+        updateBusy = true
+        updateStatus = "Checking…"
+        Updater.check { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.updateBusy = false
+                switch result {
+                case .success(let release):
+                    self.updateAvailable = release
+                    self.updateStatus = release.map { "Version \($0.version) is available." }
+                        ?? "You're on the newest version (\(Updater.currentVersion))."
+                case .failure(let failure):
+                    self.updateAvailable = nil
+                    self.updateStatus = failure.description
+                }
+            }
+        }
+    }
+
+    func installUpdate() {
+        guard let release = updateAvailable, !updateBusy else { return }
+        updateBusy = true
+        Updater.install(release) { [weak self] message in
+            DispatchQueue.main.async { self?.updateStatus = message }
+        } done: { [weak self] result in
+            DispatchQueue.main.async {
+                self?.updateBusy = false
+                if case .failure(let failure) = result { self?.updateStatus = failure.description }
+            }
+        }
+    }
+
     func cycleMethod() {
         switch frameGenMethod {
         case "off": frameGenMethod = "neural"

@@ -55,6 +55,7 @@ enum PanelStyle: String, CaseIterable, Identifiable {
 struct SettingsCard: View {
     /// Dismisses the card (the Done button and the dimmed area behind it).
     var onClose: () -> Void = {}
+    var model: TweenModel
 
     @AppStorage(SettingKey.introEnabled) private var introEnabled = true
     @AppStorage(SettingKey.introSounds) private var introSounds = true
@@ -73,9 +74,6 @@ struct SettingsCard: View {
                 Label("Settings", systemImage: "gearshape.fill")
                     .font(.system(.title3, design: .rounded).weight(.semibold))
                 Spacer()
-                Text("Tween \(Self.version)")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
                 Button("Done") { onClose() }.keyboardShortcut(.defaultAction)
             }
 
@@ -110,6 +108,23 @@ struct SettingsCard: View {
                     .frame(width: 210)
                 }
                 note("Auto follows your Mac's light or dark mode. These only change the panels: the picture and its delay stay the same.")
+            }
+
+            section("Updates", "arrow.triangle.2.circlepath") {
+                HStack {
+                    Text("Version \(Self.version)")
+                    Spacer(minLength: 16)
+                    Button(model.updateBusy ? "Working…" : "Check for Updates") { model.checkForUpdates() }
+                        .disabled(model.updateBusy)
+                }
+                if model.updateAvailable != nil {
+                    HStack {
+                        Button("Download and install") { model.installUpdate() }
+                            .disabled(model.updateBusy)
+                        Spacer()
+                    }
+                }
+                if !model.updateStatus.isEmpty { note(model.updateStatus) }
             }
 
             // No "Reset" header above a "Reset to defaults" button: two labels for one control read as two
