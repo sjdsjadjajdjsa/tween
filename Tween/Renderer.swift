@@ -644,7 +644,11 @@ final class Renderer: NSObject {
                     motion.map { $0.pixels > g.pixels || $0.error > g.cutError || $0.localShare > g.localShare }
                 } ?? false
                 if let m = motion { lastLocalShare = m.localShare }
-                if let m = motion { motionLog.record(m, guarded: tooFast) }
+                if let m = motion, let g = guardSetting {
+                    // Which limit fired, so a session's motion.txt says what the skips were for.
+                    let why = m.pixels > g.pixels ? "slide" : m.error > g.cutError ? "leftover" : m.localShare > g.localShare ? "local" : nil
+                    motionLog.record(m, guarded: tooFast, why: why)
+                }
                 let skipMid = guardSetting?.holdNext == true && lastGapFast
                 lastGapFast = tooFast
                 // How many slots this gap has for the chosen target: the real frame plus the generated ones.

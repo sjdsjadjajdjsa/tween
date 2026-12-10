@@ -960,5 +960,44 @@ section("the Still guard steadies what stayed put and leaves what moves to the m
     }
 }
 
+
+section("the motion guard leaves swaying leaves alone and still sees real local motion") {
+    // Grids straight from synthetic brightness pictures, as DuplicateDetector makes them.
+    func grid(_ value: (Int, Int) -> UInt8) -> [UInt8] {
+        var pixels = [UInt8](repeating: 0, count: 1920 * 1080)
+        for y in 0..<1080 { for x in 0..<1920 { pixels[y * 1920 + x] = value(x, y) } }
+        return pixels.withUnsafeBufferPointer {
+            MotionEstimator.grid(base: $0.baseAddress!, bytesPerRow: 1920, width: 1920, height: 1080, stride: 1, offset: 0)
+        }
+    }
+    func leaves(_ x: Int, _ y: Int) -> UInt8 {
+        // Leaf-sized blobs (5-9 px) of light and shadow: the texture that aliases in the 80x45 grid.
+        var h = UInt32(truncatingIfNeeded: (x / 7) &* 73856093 ^ (y / 5) &* 19349663)
+        h = (h ^ (h >> 13)) &* 0x5bd1e995
+        return UInt8(30 + Int((h ^ (h >> 15)) % 190))
+    }
+    func smooth(_ x: Int, _ y: Int) -> UInt8 {
+        // A calm background with some broad structure (walls, road): 48 px patches, so the slide stays clear.
+        var h = UInt32(truncatingIfNeeded: (x / 48) &* 73856093 ^ (y / 48) &* 19349663)
+        h = (h ^ (h >> 13)) &* 0x5bd1e995
+        return UInt8(60 + Int((h ^ (h >> 15)) % 70))
+    }
+    for shift in [6, 10, 17] {
+        let a = grid { leaves($0, $1) }, b = grid { leaves($0 - shift, $1) }
+        let m = MotionEstimator.estimate(previous: a, current: b)!
+        print(String(format: "      foliage, camera %d px: local %.1f%% (was %.1f%%), leftover %.1f, slide %.0f px",
+                     shift, m.localShare * 100, m.localShareRaw * 100, m.error, m.pixels))
+        check(m.localShare < 0.05, "foliage with the camera moving \(shift) px isn't counted as things moving on their own (\(String(format: "%.1f", m.localShare * 100))%)")
+    }
+    // A big thing (an arm, a car close by: 240x360 px) moving 72 px across a calm background, camera still.
+    let block = { (x: Int, y: Int, at: Int) -> UInt8 in (x >= at && x < at + 240 && y >= 360 && y < 720) ? 230 : smooth(x, y) }
+    let a = grid { block($0, $1, 600) }, b = grid { block($0, $1, 672) }
+    let m = MotionEstimator.estimate(previous: a, current: b)!
+    print(String(format: "      a big thing moving 72 px: local %.1f%% (was %.1f%%)", m.localShare * 100, m.localShareRaw * 100))
+    check(m.localShare > 0.8 * m.localShareRaw && m.localShare > 0.01, "a big thing moving over a calm background still counts")
+    let still = MotionEstimator.estimate(previous: a, current: a)!
+    check(still.localShare == 0, "nothing moving: nothing counted")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)

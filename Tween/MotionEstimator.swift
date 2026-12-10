@@ -20,6 +20,8 @@ enum MotionEstimator {
         /// swinging limb moves a few cells hard while the camera barely moves, so the global numbers stay calm
         /// and this is the only thing that notices - it is what catches the character glitches.
         var localShare: Double
+        /// The old count (every cell over 20 after the shift), kept for the log so the two can be compared.
+        var localShareRaw: Double = 0
     }
 
     /// The motion picture of a frame (brightness only). `stride`/`offset` say where brightness sits in each pixel.
@@ -124,17 +126,37 @@ enum MotionEstimator {
 
         // Second pass at the winning shift: how many cells still disagree strongly. Cheap - the grid is
         // 80x45 - and it is the only measure that sees local motion.
-        var bad = 0, counted = 0
+        // A cell is only a few sample points of its 24 px square, so in leaves and grass any slide that isn't a
+        // whole number of cells lands those points on different leaves and gaps: the value jumps although
+        // nothing moved on its own. That made the guard skip frames all through foliage (CJ, 2026-12-09:
+        // 39 of 58 choppy moments in an hour). So a changed cell only counts when its new value is something
+        // its old neighbourhood didn't have (outside the 3x3 range: a thing moved in), or the change spans
+        // most of that range (a thing moved out of a calm area). Swaying leaves stay inside their own range.
+        var bad = 0, rawBad = 0, counted = 0
         previous.withUnsafeBufferPointer { p in
             current.withUnsafeBufferPointer { c in
                 let xs = max(0, bestX), xe = min(columns, columns + bestX)
                 let ys = max(0, bestY), ye = min(rows, rows + bestY)
                 var y = ys
                 while y < ye {
-                    let rowC = y * columns, rowP = (y - bestY) * columns - bestX
+                    let rowC = y * columns
                     var x = xs
                     while x < xe {
-                        if abs(Int(c[rowC + x]) - Int(p[rowP + x])) > 20 { bad &+= 1 }
+                        let px = x - bestX, py = y - bestY
+                        let now = Int(c[rowC + x]), before = Int(p[py * columns + px])
+                        let d = abs(now - before)
+                        if d > 20 {
+                            rawBad &+= 1
+                            var lo = 255, hi = 0
+                            for ny in max(0, py - 1)...min(rows - 1, py + 1) {
+                                for nx in max(0, px - 1)...min(columns - 1, px + 1) {
+                                    let v = Int(p[ny * columns + nx])
+                                    lo = min(lo, v); hi = max(hi, v)
+                                }
+                            }
+                            let outside = max(lo - now, now - hi, 0)
+                            if outside > 10 || Double(d) > 0.8 * Double(hi - lo) { bad &+= 1 }
+                        }
                         counted &+= 1
                         x &+= 1
                     }
@@ -145,7 +167,8 @@ enum MotionEstimator {
         let localShare = counted == 0 ? 0 : Double(bad) / Double(counted)
         return Motion(pixels: pixels,
                       error: best - 0.02 * Double(abs(bestX) + abs(bestY)),
-                      localShare: localShare)
+                      localShare: localShare,
+                      localShareRaw: counted == 0 ? 0 : Double(rawBad) / Double(counted))
     }
 }
 
@@ -159,9 +182,13 @@ final class MotionLog {
     private var pixelCounts = [Int](repeating: 0, count: 10)
     private var errorCounts = [Int](repeating: 0, count: 10)
     private var seen = 0, guarded = 0
+    private var reasons: [String: Int] = [:]
+    private var rawLocalCounts = [Int](repeating: 0, count: 10)
     private let ioQueue = DispatchQueue(label: "tween.motionlog", qos: .utility)
 
-    func record(_ m: MotionEstimator.Motion, guarded wasGuarded: Bool) {
+    func record(_ m: MotionEstimator.Motion, guarded wasGuarded: Bool, why: String? = nil) {
+        if let why { reasons[why, default: 0] += 1 }
+        if let i = localBins.indices.dropLast().last(where: { localBins[$0] <= m.localShareRaw * 100 }) { rawLocalCounts[i] += 1 }
         if let i = pixelBins.indices.dropLast().last(where: { pixelBins[$0] <= m.pixels }) { pixelCounts[i] += 1 }
         if let i = errorBins.indices.dropLast().last(where: { errorBins[$0] <= m.error }) { errorCounts[i] += 1 }
         if let i = localBins.indices.dropLast().last(where: { localBins[$0] <= m.localShare * 100 }) { localCounts[i] += 1 }
@@ -170,7 +197,8 @@ final class MotionLog {
         guard seen % 300 == 0 else { return }   // every ~10 s at 30 fps
         // Format and write off the real-time render thread so disk I/O can never cause a frame hitch.
         let total = seen, skipped = guarded
-        let pixels = pixelCounts, errors = errorCounts, locals = localCounts
+        let pixels = pixelCounts, errors = errorCounts, locals = localCounts, rawLocals = rawLocalCounts
+        let why = reasons.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
         let pBins = pixelBins, eBins = errorBins, lBins = localBins
         let url = DiagnosticsFolder.url.appendingPathComponent("motion.txt")
         ioQueue.async {
@@ -183,10 +211,12 @@ final class MotionLog {
                 }
                 return t
             }
-            let text = "Camera motion between real frames (\(total) gaps, \(skipped) guarded)\n\n"
+            let text = "Camera motion between real frames (\(total) gaps, \(skipped) guarded"
+                + (why.isEmpty ? "" : ": \(why)") + ")\n\n"
                 + table("Slide (pixels at 1080p)", pBins, pixels) + "\n"
                 + table("Leftover difference once lined up (0–255)", eBins, errors) + "\n"
-                + table("Moving on its own (% of the frame)", lBins, locals)
+                + table("Moving on its own (% of the frame)", lBins, locals) + "\n"
+                + table("Before the foliage fix, for comparison (% of the frame)", lBins, rawLocals)
             try? text.write(to: url, atomically: true, encoding: .utf8)
         }
     }
