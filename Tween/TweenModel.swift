@@ -322,16 +322,20 @@ final class TweenModel {
             // After SwiftUI has put back the remembered frame, not before it.
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.window === window else { return }
-                MiniWindow.prepareFullWindow(window)
-                // Quit while mini: open mini again, straight into the corner (no shrinking animation).
-                if Self.defaults.bool(forKey: Keys.reopenMini), !self.isMini, Features.isOn(Features.mini) {
-                    self.isMini = true
-                    self.applyFrameGen()
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.isMini, let window = self.window else { return }
-                        self.mini.enter(window, animate: false)
-                    }
+                // Every launch opens as a normal window (CJ, 2026-12-10): never fullscreen, never mini, even after
+                // quitting or crashing in either. macOS state restoration is off for the window (TweenApp), and
+                // anything that still came back is undone here.
+                Self.defaults.removeObject(forKey: Keys.reopenMini)   // the old "reopen mini" note
+                if window.styleMask.contains(.fullScreen) {
+                    // Leaving fullscreen puts back the frame from before it, which is a normal window.
+                    window.toggleFullScreen(nil)
+                    return
                 }
+                if let visible = (window.screen ?? NSScreen.main)?.visibleFrame,
+                   let normal = MiniWindow.launchFrame(window.frame, in: visible) {
+                    window.setFrame(normal, display: true)
+                }
+                MiniWindow.prepareFullWindow(window)
             }
         }
     }
@@ -508,12 +512,9 @@ final class TweenModel {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                // Quit while mini: put the window back first, so the size macOS remembers is the full one,
-                // and note it so the next launch opens mini again.
-                if let self {
-                    Self.defaults.set(self.isMini, forKey: Keys.reopenMini)
-                    if self.isMini, let window = self.window { self.isMini = false; self.mini.exit(window, animate: false) }
-                }
+                // Quit while mini: put the window back first, so the size macOS remembers is the full one.
+                // (The next launch opens normally either way.)
+                if let self, self.isMini, let window = self.window { self.isMini = false; self.mini.exit(window, animate: false) }
                 guard let self, let recorder = self.recorder else { return }
                 self.recorder = nil
                 self.renderer?.setRecorder(nil)

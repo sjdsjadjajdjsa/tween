@@ -71,6 +71,19 @@ final class MiniWindow {
         return CGRect(x: x, y: y, width: w, height: h)
     }
 
+    /// The window's size at launch, if the remembered one isn't a normal window: smaller than 900 pt wide
+    /// (left over from the mini window after a crash) or bigger than the screen (left over from fullscreen).
+    /// The default, 1600x900 fitted to the screen and centred. Nil when the remembered frame is fine.
+    static func launchFrame(_ frame: CGRect, in visible: CGRect) -> CGRect? {
+        let tooSmall = frame.width < 900
+        let tooBig = frame.width > visible.width + 1 || frame.height > visible.height + 1
+        guard tooSmall || tooBig else { return nil }
+        var w = min(1600, visible.width - 40)
+        var h = (w * aspect.height / aspect.width).rounded()
+        if h > visible.height - 40 { h = visible.height - 40; w = (h * aspect.width / aspect.height).rounded() }
+        return CGRect(x: (visible.midX - w / 2).rounded(), y: (visible.midY - h / 2).rounded(), width: w, height: h)
+    }
+
     /// Run once when the window first appears: the full window always resizes in 16:9 from now on, and
     /// a size remembered from before (or one the user dragged off 16:9 in an older version) is corrected.
     static func prepareFullWindow(_ window: NSWindow) {

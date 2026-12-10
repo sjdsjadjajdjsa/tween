@@ -335,7 +335,7 @@ CJ's heavy GTA 6 scenes (Series S) dip to 25-27 FPS. A dropped game frame makes 
 ## Window: always 16:9, one only, reopens mini (2026-12-09)
 
 - **No black bars:** `MiniWindow.prepareFullWindow` runs once the window is known (`TweenModel.window` didSet, one run-loop turn later, so SwiftUI's restored frame is in). It sets `contentAspectRatio` 16:9, so every resize stays 16:9, and corrects a remembered frame with `fullFrame`, which keeps the width and top edge, fits the screen and stays 16:9. Mini already restored the saved aspect. Checked on launch: 1229×691.
-- **Reopens mini:** at quit, `reopenMini` = whether it was mini. The window is still put back to full size first, so macOS remembers the full frame. On launch, if set (and the Mini switch is on), it goes straight into the corner with no animation (`enter(_:animate: false)`).
+- **Always opens normally (CJ, 2026-12-10; replaced "reopens mini"):** every launch is a normal window, never fullscreen or mini, even after a quit or crash in either. `Window` has `.restorationBehavior(.disabled)`. On first window: the old `reopenMini` key is removed, a window that still came back fullscreen leaves it, and `MiniWindow.launchFrame` resets a remembered frame under 900 pt wide (mini left over from a crash) or bigger than the screen to 1600x900 fitted and centred. At quit, mini is still put back to full size first so macOS remembers the full frame.
 - **One window:** the scene is `Window("Tween", id: "main")`, not `WindowGroup`, so there is no File → New Window and no ⌘N. One capture card feeds one picture.
 - Tests: `fullFrame` (wrong aspect fixed, top edge kept, too tall shrunk onto the screen, a right frame untouched).
 

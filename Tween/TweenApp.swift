@@ -22,6 +22,9 @@ struct TweenApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1600, height: 900)
+        // Opens as a normal window every time: macOS doesn't bring back fullscreen (or anything else) from the
+        // last session, including one that crashed.
+        .restorationBehavior(.disabled)
 
         .commands {
             CommandMenu("Play") {

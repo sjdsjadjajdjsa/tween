@@ -1093,5 +1093,20 @@ section("panels open only where they appear, and stay open anywhere over them") 
     check(!EdgeHover.opens(.leading, at: CGPoint(x: 8, y: 20), window: w, panel: frameGen), "left top corner: nothing")
 }
 
+section("every launch opens as a normal window") {
+    let screen = CGRect(x: 0, y: 0, width: 1920, height: 1055)
+    check(MiniWindow.launchFrame(CGRect(x: 103, y: 76, width: 1651, height: 929), in: screen) == nil,
+          "a normal remembered window is kept as it was")
+    let fromMini = MiniWindow.launchFrame(CGRect(x: 1400, y: 40, width: 480, height: 270), in: screen)
+    check(fromMini?.width == 1600 && fromMini?.height == 900, "a mini-sized frame (crash while mini) becomes 1600x900")
+    check(fromMini.map { abs($0.midX - screen.midX) < 1 && abs($0.midY - screen.midY) < 1 } == true, "centred")
+    let fromFull = MiniWindow.launchFrame(CGRect(x: 0, y: 0, width: 1920, height: 1080), in: screen)
+    check(fromFull.map { screen.contains($0) } == true, "a fullscreen-sized frame becomes a normal window on the screen")
+    let laptop = CGRect(x: 0, y: 0, width: 1440, height: 875)
+    let small = MiniWindow.launchFrame(CGRect(x: 0, y: 0, width: 400, height: 225), in: laptop)
+    check(small.map { laptop.contains($0) && abs($0.width / $0.height - 16.0 / 9) < 0.01 } == true,
+          "on a smaller screen it still fits, at 16:9")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)
