@@ -53,6 +53,7 @@ final class GenLog {
     private let startTime = CACurrentMediaTime()
     private var lastFlush = 0.0
     private var lastFileWrite = 0.0
+    private let ioQueue = DispatchQueue(label: "tween.genlog", qos: .utility)
     private let url: URL = {
         let dir = DiagnosticsFolder.url
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -101,17 +102,23 @@ final class GenLog {
                       mean { $0.realTotal?.ms ?? .nan })
     }
 
-    /// Rewrites gen.csv with the last ~2 min of rows. Main thread, from `flush()`.
+    /// Rewrites gen.csv with the last ~2 min of rows on a background utility queue so the main thread
+    /// never formats ~400 KB of CSV or waits on disk.
     private func writeFile() {
-        var text = "time_s,note,gap,queue,mid,est,sleep_asked,sleep,mid_nd,mid_pres,real_nd,real_pres,real_total,busy,mid_draw,mid_encode,mid_commit,real_draw,real_encode,real_commit,mid_pool,mid_proc,idle\n"
-        text.reserveCapacity(recent.count * 110)
-        for r in recent {
-            text += String(format: "%.2f,%@,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
-                           r.time - startTime, r.note, r.gap, r.queue, r.mid, r.est, r.sleepAsked, r.slp,
-                           r.midND, r.midPres?.ms ?? .nan, r.realND, r.realPres?.ms ?? .nan, r.realTotal?.ms ?? .nan,
-                           r.busy, r.midDraw, r.midEncode, r.midCommit, r.realDraw, r.realEncode, r.realCommit,
-                           r.midPool, r.midProc, r.idle)
+        let rows = recent
+        let start = startTime
+        let dest = url
+        ioQueue.async {
+            var text = "time_s,note,gap,queue,mid,est,sleep_asked,sleep,mid_nd,mid_pres,real_nd,real_pres,real_total,busy,mid_draw,mid_encode,mid_commit,real_draw,real_encode,real_commit,mid_pool,mid_proc,idle\n"
+            text.reserveCapacity(rows.count * 110)
+            for r in rows {
+                text += String(format: "%.2f,%@,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
+                               r.time - start, r.note, r.gap, r.queue, r.mid, r.est, r.sleepAsked, r.slp,
+                               r.midND, r.midPres?.ms ?? .nan, r.realND, r.realPres?.ms ?? .nan, r.realTotal?.ms ?? .nan,
+                               r.busy, r.midDraw, r.midEncode, r.midCommit, r.realDraw, r.realEncode, r.realCommit,
+                               r.midPool, r.midProc, r.idle)
+            }
+            try? text.write(to: dest, atomically: true, encoding: .utf8)
         }
-        try? text.write(to: url, atomically: true, encoding: .utf8)
     }
 }

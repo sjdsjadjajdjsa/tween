@@ -159,6 +159,7 @@ final class MotionLog {
     private var pixelCounts = [Int](repeating: 0, count: 10)
     private var errorCounts = [Int](repeating: 0, count: 10)
     private var seen = 0, guarded = 0
+    private let ioQueue = DispatchQueue(label: "tween.motionlog", qos: .utility)
 
     func record(_ m: MotionEstimator.Motion, guarded wasGuarded: Bool) {
         if let i = pixelBins.indices.dropLast().last(where: { pixelBins[$0] <= m.pixels }) { pixelCounts[i] += 1 }
@@ -167,20 +168,26 @@ final class MotionLog {
         seen += 1
         if wasGuarded { guarded += 1 }
         guard seen % 300 == 0 else { return }   // every ~10 s at 30 fps
-        func table(_ name: String, _ bins: [Double], _ counts: [Int]) -> String {
-            var t = "\(name)\n"
-            for i in counts.indices {
-                let hi = bins[i + 1] > 1e8 ? "up" : String(format: "%.0f", bins[i + 1])
-                t += String(format: "%6.0f – %-5@ %6d  %@\n", bins[i], hi, counts[i],
-                            String(repeating: "#", count: min(60, counts[i] * 200 / max(1, seen))))
+        // Format and write off the real-time render thread so disk I/O can never cause a frame hitch.
+        let total = seen, skipped = guarded
+        let pixels = pixelCounts, errors = errorCounts, locals = localCounts
+        let pBins = pixelBins, eBins = errorBins, lBins = localBins
+        let url = DiagnosticsFolder.url.appendingPathComponent("motion.txt")
+        ioQueue.async {
+            func table(_ name: String, _ bins: [Double], _ counts: [Int]) -> String {
+                var t = "\(name)\n"
+                for i in counts.indices {
+                    let hi = bins[i + 1] > 1e8 ? "up" : String(format: "%.0f", bins[i + 1])
+                    t += String(format: "%6.0f – %-5@ %6d  %@\n", bins[i], hi, counts[i],
+                                String(repeating: "#", count: min(60, counts[i] * 200 / max(1, total))))
+                }
+                return t
             }
-            return t
+            let text = "Camera motion between real frames (\(total) gaps, \(skipped) guarded)\n\n"
+                + table("Slide (pixels at 1080p)", pBins, pixels) + "\n"
+                + table("Leftover difference once lined up (0–255)", eBins, errors) + "\n"
+                + table("Moving on its own (% of the frame)", lBins, locals)
+            try? text.write(to: url, atomically: true, encoding: .utf8)
         }
-        let text = "Camera motion between real frames (\(seen) gaps, \(guarded) guarded)\n\n"
-            + table("Slide (pixels at 1080p)", pixelBins, pixelCounts) + "\n"
-            + table("Leftover difference once lined up (0–255)", errorBins, errorCounts) + "\n"
-            + table("Moving on its own (% of the frame)", localBins, localCounts)
-        let dir = DiagnosticsFolder.url
-        try? text.write(to: dir.appendingPathComponent("motion.txt"), atomically: true, encoding: .utf8)
     }
 }
