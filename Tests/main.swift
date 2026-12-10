@@ -688,6 +688,29 @@ section("Lookahead: half-size flow finishes fast and wakes via semaphore") {
     }
 }
 
+section("Auto Neural size: drops to Fast when busy, cools down without ping-pong") {
+    var watch = AutoSizeWatch()
+    for _ in 0..<100 { check(!watch.update(auto: true, macBusy: false, generating: true), "stays Full when calm") }
+    check(watch.update(auto: true, macBusy: true, generating: true), "switches to Fast as soon as Mac is busy")
+    for _ in 0..<(AutoSizeWatch.baseCooldownTicks - 1) {
+        check(watch.update(auto: true, macBusy: false, generating: true), "holds Fast during cooldown")
+    }
+    check(!watch.update(auto: true, macBusy: false, generating: true), "returns to Full after 60 s cooldown")
+    // Busy again within 15 s backs off to 120 s cooldown.
+    check(watch.update(auto: true, macBusy: true, generating: true), "switches back to Fast if still busy")
+    for _ in 0..<(AutoSizeWatch.baseCooldownTicks * 2 - 1) {
+        check(watch.update(auto: true, macBusy: false, generating: true), "holds Fast for 2x cooldown after quick repeat")
+    }
+    check(!watch.update(auto: true, macBusy: false, generating: true), "returns to Full after 2x cooldown")
+    // Turning Auto off resets immediately.
+    _ = watch.update(auto: true, macBusy: true, generating: true)
+    check(!watch.update(auto: false, macBusy: true, generating: true), "Auto off resets to Full")
+
+    freshDefaults()
+    let model = relaunch(); model.neuralSize = "auto"
+    check(relaunch().neuralSize == "auto", "Auto survives a relaunch")
+}
+
 section("a launch is never mini") {
     freshDefaults()
     check(!relaunch().isMini, "Tween opens full size")

@@ -159,17 +159,26 @@ final class TweenModel {
     var frameGenTarget = "60" {
         didSet { Self.defaults.set(frameGenTarget, forKey: Keys.frameGenTarget); applyFrameGen() }
     }
-    /// Neural's working size: "full" (1080p, the model at 12-16 ms in play) or "fast" (720p copies scaled on the GPU,
-    /// ~5 ms, generated frames a little softer). Fast is the headroom for a busy Mac.
+    /// Neural's working size: "full" (1080p, the model at 12-16 ms in play), "auto" (Full normally, drops to
+    /// Fast automatically when the Mac is busy), or "fast" (720p copies scaled on the GPU, ~5 ms).
     var neuralSize = "full" {
         didSet {
             guard neuralSize != oldValue else { return }
             Self.defaults.set(neuralSize, forKey: Keys.neuralSize)
+            autoSizeWatch.reset()
+            autoFastActive = false
             // A different size is a different model session: load the new one (tens of ms when cached).
             interpolator?.stop()
             interpolator = nil
             applyFrameGen()
         }
+    }
+    /// True when `neuralSize == "auto"` has temporarily stepped down to Fast (720p) because the Mac is busy.
+    private(set) var autoFastActive = false
+    @ObservationIgnored private var autoSizeWatch = AutoSizeWatch()
+    /// The size Neural is actually running at right now ("full" or "fast").
+    var activeNeuralSize: String {
+        neuralSize == "fast" || (neuralSize == "auto" && autoFastActive) ? "fast" : "full"
     }
     static func neuralDimensions(_ size: String) -> (width: Int, height: Int) {
         size == "fast" ? (1280, 720) : (1920, 1080)
@@ -323,7 +332,7 @@ final class TweenModel {
     private var frameGenLabel: String {
         if isMini { return "off" }   // paused: the picture is the card's own frames
         switch frameGenMethod {
-        case "neural": return "neural-\(frameGenTarget)" + (neuralSize == "fast" ? "-fast" : "")
+        case "neural": return "neural-\(frameGenTarget)" + (activeNeuralSize == "fast" ? "-fast" : "")
         case "lookahead": return "lookahead"
         default: return "off"
         }
@@ -368,7 +377,7 @@ final class TweenModel {
         lipSyncOffsetMs = min(max(d.double(forKey: Keys.lipSyncOffset), -40), 40)
         // Before the method, so Neural loads at the remembered size the first time.
         let storedSize = d.string(forKey: Keys.neuralSize)
-        neuralSize = storedSize == "fast" ? "fast" : "full"
+        neuralSize = (storedSize == "fast" || storedSize == "auto") ? storedSize! : "full"
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
         // Older builds stored "sixty" / "double"; carry those forward instead of resetting the choice.
         switch d.string(forKey: Keys.frameGenTarget) {
@@ -481,7 +490,7 @@ final class TweenModel {
             return
         }
         frameGenStatus = "Warming up…"
-        let dims = Self.neuralDimensions(neuralSize)
+        let dims = Self.neuralDimensions(activeNeuralSize)
         let starting = NeuralInterpolator(width: dims.width, height: dims.height)
         interpolator = starting
         let began = CACurrentMediaTime()
@@ -543,8 +552,17 @@ final class TweenModel {
             self.latencyMs = s.latencyMs
             self.generatedFPS = s.generatedFPS
             self.applyLipSync()
-            let busy = self.busyWatch.update(modelMs: renderer.modelMs, generating: s.generatedFPS >= 5 && !self.isMini)
+            let generating = s.generatedFPS >= 5 && !self.isMini
+            let busy = self.busyWatch.update(modelMs: renderer.modelMs, generating: generating)
             if busy != self.macBusy { self.macBusy = busy }
+            let wantFast = self.autoSizeWatch.update(auto: self.neuralSize == "auto" && self.frameGenMethod == "neural",
+                                                     macBusy: busy, generating: generating)
+            if wantFast != self.autoFastActive {
+                self.autoFastActive = wantFast
+                self.interpolator?.stop()
+                self.interpolator = nil
+                self.applyFrameGen()
+            }
             self.logTick += 1
             if self.logTick % 4 == 0 { self.outputDevice = AudioRoute.outputName() }
             if self.logTick % 8 == 0 { self.appendLog(s) }
@@ -945,6 +963,47 @@ extension UserDefaults {
     /// For KVO: the key path matches the defaults key, so a change from `defaults write` is seen live.
     @objc dynamic var realtimePacing: Bool { bool(forKey: "realtimePacing") }
     @objc dynamic var adaptivePacing: Bool { bool(forKey: "adaptivePacing") }
+}
+
+/// Steps Neural down from Full (1080p) to Fast (720p) when `MacBusyWatch` says the Mac is busy,
+/// and holds Fast for a cooldown (60 s, backing off to 120/180 s if Full is still busy) so it never ping-pongs.
+/// Fed four times a second.
+struct AutoSizeWatch {
+    static let baseCooldownTicks = 240   // 60 s at 4 Hz
+    static let quickBusyTicks = 60       // 15 s: busy again this quickly doubles the cooldown
+    private(set) var usingFast = false
+    private var cooldownTicks = 0
+    private var fullSinceTicks = 0
+    private var backoff = 1
+
+    mutating func reset() {
+        usingFast = false
+        cooldownTicks = 0
+        fullSinceTicks = 0
+        backoff = 1
+    }
+
+    mutating func update(auto: Bool, macBusy: Bool, generating: Bool) -> Bool {
+        guard auto else { reset(); return false }
+        guard generating else { return usingFast }
+        if !usingFast {
+            fullSinceTicks += 1
+            if fullSinceTicks >= Self.baseCooldownTicks { backoff = 1 }
+            if macBusy {
+                usingFast = true
+                if fullSinceTicks < Self.quickBusyTicks { backoff = min(3, backoff + 1) }
+                cooldownTicks = Self.baseCooldownTicks * backoff
+                fullSinceTicks = 0
+            }
+        } else {
+            cooldownTicks -= 1
+            if cooldownTicks <= 0 {
+                usingFast = false
+                fullSinceTicks = 0
+            }
+        }
+        return usingFast
+    }
 }
 
 /// Decides when Neural's model is slow enough that the Mac is busy: 16 ms or more (normal play is ~9-13, a busy
