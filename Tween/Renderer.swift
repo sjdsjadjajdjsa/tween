@@ -33,6 +33,13 @@ final class Renderer: NSObject {
     private var latest: CVPixelBuffer?
     private var renderThread: Thread?
     private var firstPresentSent = false
+    /// Reused per-frame descriptor (render thread only) to avoid heap churn at 60+ fps.
+    private let renderPass: MTLRenderPassDescriptor = {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        return pass
+    }()
 
     /// Called once, on any thread, when the very first frame is on screen.
     var onFirstPresent: (() -> Void)?
@@ -1138,19 +1145,20 @@ final class Renderer: NSObject {
 
         let pixelFormat = CVPixelBufferGetPixelFormatType(buffer)
         var pipeline: MTLRenderPipelineState
-        var textures: [CVMetalTexture] = []
+        let tex0: CVMetalTexture
+        var tex1: CVMetalTexture?
         var flowTexture: CVMetalTexture?
         switch pixelFormat {
         case kCVPixelFormatType_422YpCbCr8_yuvs:
             guard let t = texture(buffer, plane: 0, format: .gbgr422) else { return nil }
-            textures = [t]; pipeline = yuy2Pipeline
+            tex0 = t; pipeline = yuy2Pipeline
         case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
             guard let y = texture(buffer, plane: 0, format: .r8Unorm),
                   let c = texture(buffer, plane: 1, format: .rg8Unorm) else { return nil }
-            textures = [y, c]; pipeline = nv12Pipeline
+            tex0 = y; tex1 = c; pipeline = nv12Pipeline
         default:
             guard let t = texture(buffer, plane: 0, format: .bgra8Unorm) else { return nil }
-            textures = [t]; pipeline = rgbPipeline
+            tex0 = t; pipeline = rgbPipeline
         }
 
         // Lookahead: push the picture forward along the motion field, if there is one and the frame is NV12.
@@ -1168,29 +1176,27 @@ final class Renderer: NSObject {
         guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return nil }
         var timing = DrawTiming(drawableWaitMs: (CACurrentMediaTime() - began) * 1000)
 
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = drawable.texture
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-
         let width = CVPixelBufferGetWidth(buffer)
         let height = CVPixelBufferGetHeight(buffer)
         let frameAspect = Float(width) / Float(height)
         let viewAspect = Float(size.width / size.height)
         var scale = Self.fitScale(frameAspect: frameAspect, viewAspect: viewAspect)
 
+        // When the 16:9 picture covers the entire drawable (the normal case), skip the tile clear.
+        let fillsDrawable = scale.x >= 0.999 && scale.y >= 0.999
+        renderPass.colorAttachments[0].texture = drawable.texture
+        renderPass.colorAttachments[0].loadAction = fillsDrawable ? .dontCare : .clear
+
         let encodeBegan = CACurrentMediaTime()
-        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: renderPass) else { return nil }
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
         var sharpenAmount = sharpen
         encoder.setFragmentBytes(&sharpenAmount, length: MemoryLayout<Float>.stride, index: 1)
         var colour = self.colour
         encoder.setFragmentBytes(&colour, length: MemoryLayout<ColourUniforms>.stride, index: 2)
-        for (i, t) in textures.enumerated() {
-            encoder.setFragmentTexture(CVMetalTextureGetTexture(t), index: i)
-        }
+        encoder.setFragmentTexture(CVMetalTextureGetTexture(tex0), index: 0)
+        if let tex1 { encoder.setFragmentTexture(CVMetalTextureGetTexture(tex1), index: 1) }
         if let flowTexture {
             encoder.setFragmentTexture(CVMetalTextureGetTexture(flowTexture), index: 2)
             encoder.setFragmentBytes(&warpParams, length: MemoryLayout<SIMD3<Float>>.stride, index: 0)
@@ -1215,7 +1221,7 @@ final class Renderer: NSObject {
         }
         commands.present(drawable)
         // Capture (and motion field) memory stays valid until the GPU is done with it.
-        commands.addCompletedHandler { _ in _ = textures; _ = flowTexture; _ = motion }
+        commands.addCompletedHandler { _ in _ = (tex0, tex1, flowTexture, motion) }
         commands.commit()
         timing.commitMs = (CACurrentMediaTime() - committed) * 1000
         return timing

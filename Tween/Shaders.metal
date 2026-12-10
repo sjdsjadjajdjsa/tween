@@ -77,21 +77,58 @@ static inline float3 tween_grade(float3 rgb, float2 pixel, constant ColourParams
     return saturate(rgb);
 }
 
-fragment float4 tween_fragment_nv12(VOut in [[stage_in]],
-                                    texture2d<float> luma [[texture(0)]],
-                                    texture2d<float> chroma [[texture(1)]],
-                                    constant float &sharpen [[buffer(1)]],
-                                    constant ColourParams &colour [[buffer(2)]]) {
+static inline half tween_sharpen_half(texture2d<half> luma, sampler s, float2 uv, half amount) {
+    half y = luma.sample(s, uv).r;
+    if (amount <= 0.001h) { return y; }
+    float2 texel = 1.0 / float2(luma.get_width(), luma.get_height());
+    half around = luma.sample(s, uv + float2(0.0, -texel.y)).r
+                + luma.sample(s, uv + float2(0.0,  texel.y)).r
+                + luma.sample(s, uv + float2(-texel.x, 0.0)).r
+                + luma.sample(s, uv + float2( texel.x, 0.0)).r;
+    return saturate(y + amount * (4.0h * y - around));
+}
+
+static inline half3 tween_grade_half(half3 rgb, float2 pixel, constant ColourParams &c) {
+    if (c.temperature != 0.0) {
+        half t = half(c.temperature);
+        rgb.r *= 1.0h + 0.15h * t;
+        rgb.b *= 1.0h - 0.15h * t;
+    }
+    if (c.contrast != 0.0) {
+        rgb = saturate((rgb - 0.5h) * (1.0h + half(c.contrast)) + 0.5h);
+    }
+    half saturation = half(c.saturation);
+    if (c.vibrance != 0.0) {
+        half highest = max(max(rgb.r, rgb.g), rgb.b);
+        half lowest = min(min(rgb.r, rgb.g), rgb.b);
+        half existing = highest <= 0.0001h ? 0.0h : (highest - lowest) / highest;
+        saturation += half(c.vibrance) * (1.0h - existing);
+    }
+    if (saturation != 1.0h) {
+        half luma = dot(rgb, half3(0.2126h, 0.7152h, 0.0722h));
+        rgb = mix(half3(luma), rgb, saturation);
+    }
+    if (c.dither > 0.0) {
+        rgb = saturate(rgb + half(tween_noise(pixel) * (c.dither / 255.0)));
+    }
+    return saturate(rgb);
+}
+
+fragment half4 tween_fragment_nv12(VOut in [[stage_in]],
+                                   texture2d<half> luma [[texture(0)]],
+                                   texture2d<half> chroma [[texture(1)]],
+                                   constant float &sharpen [[buffer(1)]],
+                                   constant ColourParams &colour [[buffer(2)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
-    float y = tween_sharpen(luma, s, in.uv, sharpen);
-    float2 cbcr = chroma.sample(s, in.uv).rg;
-    y = (y - 16.0 / 255.0) * (255.0 / 219.0);
-    cbcr = (cbcr - 128.0 / 255.0) * (255.0 / 224.0);
-    float3 rgb = float3(y + 1.5748 * cbcr.y,
-                        y - 0.1873 * cbcr.x - 0.4681 * cbcr.y,
-                        y + 1.8556 * cbcr.x);
-    rgb = tween_grade(rgb, in.position.xy, colour);
-    return float4(saturate(rgb), 1);
+    half y = tween_sharpen_half(luma, s, in.uv, half(sharpen));
+    half2 cbcr = chroma.sample(s, in.uv).rg;
+    y = (y - half(16.0 / 255.0)) * half(255.0 / 219.0);
+    cbcr = (cbcr - half(128.0 / 255.0)) * half(255.0 / 224.0);
+    half3 rgb = half3(y + 1.5748h * cbcr.y,
+                      y - 0.1873h * cbcr.x - 0.4681h * cbcr.y,
+                      y + 1.8556h * cbcr.x);
+    rgb = tween_grade_half(rgb, in.position.xy, colour);
+    return half4(saturate(rgb), 1.0h);
 }
 
 // Lookahead: the newest frame pushed forward along a motion field, so the picture shows where things
