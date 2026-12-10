@@ -299,9 +299,11 @@ struct PanelLine<Control: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
+            // Spacing 0 and a 12 pt spacer: the stack's own spacing on both sides of the spacer cost 16 pt,
+            // enough to push Method (name 47 + buttons 235 in a 302 pt group) onto two lines.
+            HStack(spacing: 0) {
                 Text(title).lineLimit(1).fixedSize()
-                Spacer(minLength: 8)
+                Spacer(minLength: 12)
                 control
             }
             VStack(alignment: .leading, spacing: 6) {
