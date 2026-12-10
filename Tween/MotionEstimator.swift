@@ -150,7 +150,7 @@ enum MotionEstimator {
 }
 
 /// Diagnostics/motion.txt: how fast the camera moved between real frames, and how many the guard caught,
-/// so the Gentle and Strong limits can be set from real play. Render thread only.
+/// so the Low, Medium and High limits can be set from real play. Render thread only.
 final class MotionLog {
     private let pixelBins: [Double] = [0, 24, 48, 72, 96, 144, 192, 240, 288, 336, 1e9]
     private let errorBins: [Double] = [0, 2, 4, 6, 8, 10, 12, 15, 20, 30, 1e9]

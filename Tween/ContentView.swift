@@ -83,7 +83,7 @@ struct ContentView: View {
                     HStack {
                         Spacer()
                         if openEdge == .trailing {
-                            EdgeColumn {
+                            EdgeColumn(sideBySide: true) {
                                 SoundPanel(model: model)
                                 PicturePanel(model: model)
                             }
@@ -357,7 +357,7 @@ private struct Stat: View {
 
 // MARK: - Left: frame generation
 
-private struct FrameGenPanel: View {
+struct FrameGenPanel: View {
     @Bindable var model: TweenModel
 
     private var on: Bool { model.frameGenMethod != "off" }
@@ -390,12 +390,9 @@ private struct FrameGenPanel: View {
                         PanelNote(model.frameGenTarget == "90"
                                   ? "Beta, best effort: about 75 fps on a calm scene, and about 4 ms more delay. Does nothing on a 60 fps game."
                                   : "Smooths 30 fps games to 60; 60 fps games are left alone. Adds about one game frame of delay.")
-                        if model.frameGenMethod == "neural" && model.neuralSize == "fast" {
-                            PanelNote("Fast: smooth frames are made at 720p, so they're a little softer. Real frames stay 1080p.")
-                        } else if model.frameGenMethod == "neural" && model.neuralSize == "auto" {
-                            PanelNote(model.autoFastActive
-                                      ? "Auto: using Fast (720p) while your Mac is busy."
-                                      : "Auto: using Full (1080p); switches to Fast if your Mac gets busy.")
+                        // Only when Auto has stepped down: the rest is in the Size tooltip.
+                        if model.frameGenMethod == "neural" && model.neuralSize == "auto" && model.autoFastActive {
+                            PanelNote("Auto: using Fast (720p) for now, to keep up.")
                         }
                     } else {
                         PanelNote("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.")
@@ -406,14 +403,13 @@ private struct FrameGenPanel: View {
             PanelGroup {
                 PanelLine("Motion guard") {
                     PanelSegments(selection: $model.motionGuardLevel,
-                                  options: [("Off", "off"), ("Gentle", "gentle"), ("Strong", "strong")])
+                                  options: [("Off", "off"), ("Low", "low"), ("Med", "medium"), ("High", "high")])
                         .disabled(model.frameGenMethod != "neural")
-                        .help("In very fast camera turns, thin details like hair can glitch in the new frame. The guard skips it there. Gentle: only really fast spins. Strong: fast turns too. No extra delay either way.")
+                        .help("In very fast camera turns, thin details like hair can glitch in the new frame. The guard skips the new frame there. Low: only really fast spins. Medium: fast turns. High: more turns, and the frame after too, so it feels choppier. No extra delay at any level.")
                 }
-                PanelNote("Skips the new frame in the fastest turns, where thin detail can glitch.")
                 PanelSeparator()
                 PanelToggle("Smooth frame drops",
-                            note: "For games that dip below 30: fills a dropped frame's longer gap instead of leaving a hole.",
+                            help: "For games that dip below 30: fills a dropped frame's longer gap instead of leaving a hole.",
                             isOn: $model.fillDrops)
                     .disabled(model.frameGenMethod != "neural" || model.frameGenTarget != "60")
             }
@@ -422,10 +418,10 @@ private struct FrameGenPanel: View {
                 PanelSlider("Sharpen", value: $model.sharpen, in: 0...1) {
                     Text(model.sharpen < 0.005 ? "Off" : "\(Int((model.sharpen * 100).rounded()))%")
                 }
-                PanelNote("Edge definition, in the shader that already draws the picture. No delay.")
+                .help("Edge definition, in the shader that already draws the picture. No delay.")
                 PanelSeparator()
                 PanelToggle("Instant",
-                            note: "Shows each frame the moment it's ready. Lowest delay; a thin tear line can appear in fast motion.",
+                            help: "Shows each frame the moment it's ready. Lowest delay; a thin tear line can appear in fast motion.",
                             isOn: $model.instant)
             }
         }
@@ -439,7 +435,7 @@ private struct FrameGenPanel: View {
 
 /// Colour controls for the picture. Every value is applied inside the draw that already happens, so nothing
 /// here can add a frame or a millisecond.
-private struct PicturePanel: View {
+struct PicturePanel: View {
     @Bindable var model: TweenModel
 
     private var offTarget: Bool {
@@ -461,8 +457,8 @@ private struct PicturePanel: View {
                     .labelsHidden()
                     .controlSize(.small)
                     .frame(width: PanelMetrics.controlWidth)
+                    .help("Colour, sharpening and deband in one click. Moving a slider below switches to Custom.")
                 }
-                PanelNote("Colour, sharpening and deband in one click. Moving a slider below switches to Custom.")
             }
 
             PanelGroup {
@@ -473,7 +469,6 @@ private struct PicturePanel: View {
                 PanelSlider("Contrast", value: $model.contrast, in: -1...1) { Text(signed(model.contrast)) }
                 PanelSlider("Warmth", value: $model.temperature, in: -1...1) { Text(signed(model.temperature)) }
                 HStack(alignment: .firstTextBaseline) {
-                    PanelNote("Runs in the shader that already draws the picture: no delay.")
                     Spacer(minLength: 8)
                     Button("Reset") {
                         model.saturation = 1
@@ -484,12 +479,12 @@ private struct PicturePanel: View {
                     .tweenButtonStyle()
                     .controlSize(.small)
                     .disabled(offTarget)
-                    .help("Back to neutral colour.")
+                    .help("Back to neutral colour. All of these run in the shader that already draws the picture: no delay.")
                 }
             }
 
             PanelGroup {
-                PanelToggle("Deband", note: "Breaks up the steps in skies and fog with noise too fine to see.", isOn: $model.deband)
+                PanelToggle("Deband", help: "Breaks up the steps in skies and fog with noise too fine to see.", isOn: $model.deband)
                 if model.deband {
                     strengthPicker(selection: $model.debandStrength)
                         .help("How much noise breaks up the bands: half a bit, one bit (the original), or one and a half.")
@@ -505,7 +500,7 @@ private struct PicturePanel: View {
     }
 }
 
-private struct SoundPanel: View {
+struct SoundPanel: View {
     @Bindable var model: TweenModel
 
     private var lipSyncReadout: String {
@@ -532,12 +527,12 @@ private struct SoundPanel: View {
                             .labelsHidden()
                             .controlSize(.small)
                             .disabled(model.muted)
+                            .help("Above 100 % the sound is boosted; loud peaks are rounded off instead of crackling.")
                         Text("\(Int((model.volume * 100).rounded()))%")
                             .monospacedDigit()
                             .frame(width: 42, alignment: .trailing)
                             .foregroundStyle(model.volume > 1.005 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                     }
-                    PanelNote("Above 100 % the sound is boosted; loud peaks are rounded off instead of crackling.")
                     PanelSeparator()
                     VStack(alignment: .leading, spacing: 2) {
                         PanelNote("From \(model.deviceName)")
@@ -574,7 +569,7 @@ private struct SoundPanel: View {
                 }
 
                 PanelGroup {
-                    PanelToggle("Night mode", note: "Explosions come down, voices come up.", isOn: $model.nightMode)
+                    PanelToggle("Night mode", help: "Explosions come down, voices come up.", isOn: $model.nightMode)
                     if model.nightMode {
                         strengthPicker(selection: $model.nightStrength)
                             .help("Low: a light touch. Medium: explosions ~12 dB down, voices 8 up. High: the most even.")
@@ -997,13 +992,25 @@ private struct ControlButtonLook: ViewModifier {
 /// Panels centred top to bottom (an edge's panels, Settings, Diagnostics). If the window is too short for them
 /// they scroll, instead of growing the layout past the window, which pushed the picture down (a black band at
 /// the top) and cut the panels off: Sound + Picture, Settings and Diagnostics are all taller than a 720 pt window.
+/// `sideBySide`: two panels that don't fit one above the other sit next to each other before it falls back to
+/// scrolling (Sound + Picture on a window under ~800 pt tall).
 private struct EdgeColumn<Content: View>: View {
+    var sideBySide = false
     @ViewBuilder let content: Content
+
+    init(sideBySide: Bool = false, @ViewBuilder content: () -> Content) {
+        self.sideBySide = sideBySide
+        self.content = content()
+    }
 
     var body: some View {
         ViewThatFits(in: .vertical) {
             VStack(spacing: 14) { content }
                 .padding(.vertical, 14)
+            if sideBySide {
+                HStack(alignment: .center, spacing: 14) { content }
+                    .padding(.vertical, 14)
+            }
             ScrollView(.vertical) {
                 VStack(spacing: 14) { content }
                     .padding(.vertical, 14)
@@ -1014,7 +1021,7 @@ private struct EdgeColumn<Content: View>: View {
     }
 }
 
-private struct PanelCard<Content: View>: View {
+struct PanelCard<Content: View>: View {
     let title: String
     let systemImage: String
     @ViewBuilder let content: Content

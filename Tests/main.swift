@@ -76,7 +76,7 @@ section("every remembered setting round-trips") {
     model.muted = true
     model.instant = false
     model.frameGenTarget = "90"
-    model.motionGuardLevel = "strong"
+    model.motionGuardLevel = "high"
     model.lipSync = false
     model.nightMode = true
     model.volume = 1.6
@@ -87,7 +87,7 @@ section("every remembered setting round-trips") {
     check(again.muted, "muted")
     check(!again.instant, "instant")
     check(again.frameGenTarget == "90", "target")
-    check(again.motionGuardLevel == "strong", "motion guard")
+    check(again.motionGuardLevel == "high", "motion guard")
 }
 
 section("fresh install defaults") {
@@ -97,7 +97,7 @@ section("fresh install defaults") {
     let d = UserDefaults.standard
     check(d.string(forKey: "frameGenMethod") == "neural", "Neural on by default")
     check(d.bool(forKey: "instant"), "Instant on by default")
-    check(d.string(forKey: "motionGuardLevel") == "gentle", "Gentle guard by default")
+    check(d.string(forKey: "motionGuardLevel") == "low", "Low guard by default")
     check(d.string(forKey: "lookPreset") == "neutral", "Neutral look by default")
     check(d.bool(forKey: "lipSync"), "lip sync on by default")
     check(!d.bool(forKey: "nightMode"), "night mode off by default")
@@ -619,11 +619,17 @@ section("Fast Neural: the GPU scaler keeps the picture, down to 720p and back") 
     check(scaler.lastMs < 20, "scaling is quick (\(String(format: "%.2f", scaler.lastMs)) ms)")
 
     freshDefaults()
-    check(relaunch().neuralSize == "full", "Full by default")
+    check(relaunch().neuralSize == "auto", "Auto by default")
     let model = relaunch(); model.neuralSize = "fast"
     check(relaunch().neuralSize == "fast", "Fast survives a relaunch")
     UserDefaults.standard.set("tiny", forKey: "neuralSize")
-    check(relaunch().neuralSize == "full", "an unknown size reads Full")
+    check(relaunch().neuralSize == "auto", "an unknown size reads Auto")
+    UserDefaults.standard.set("full", forKey: "neuralSize")
+    check(relaunch().neuralSize == "full", "a chosen Full is kept")
+    check(TweenModel.guardLevel("gentle") == "low" && TweenModel.guardLevel("strong") == "high"
+          && TweenModel.guardLevel("medium") == "medium" && TweenModel.guardLevel("off") == "off"
+          && TweenModel.guardLevel(nil) == "low" && TweenModel.guardLevel("odd") == "low",
+          "old guard names read as Low / High, unknown as Low")
     check(TweenModel.neuralDimensions("fast") == (1280, 720) && TweenModel.neuralDimensions("full") == (1920, 1080),
           "Fast is 720p (Apple's model refuses 960x540), Full is 1080p")
 }

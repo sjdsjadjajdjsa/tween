@@ -161,7 +161,7 @@ final class TweenModel {
     }
     /// Neural's working size: "full" (1080p, the model at 12-16 ms in play), "auto" (Full normally, drops to
     /// Fast automatically when the Mac is busy), or "fast" (720p copies scaled on the GPU, ~5 ms).
-    var neuralSize = "full" {
+    var neuralSize = "auto" {
         didSet {
             guard neuralSize != oldValue else { return }
             Self.defaults.set(neuralSize, forKey: Keys.neuralSize)
@@ -180,13 +180,22 @@ final class TweenModel {
     var activeNeuralSize: String {
         neuralSize == "fast" || (neuralSize == "auto" && autoFastActive) ? "fast" : "full"
     }
+    /// A stored guard level, read in today's names: Gentle became Low and Strong became High (2026-12-09).
+    static func guardLevel(_ stored: String?) -> String {
+        switch stored {
+        case "off": return "off"
+        case "medium": return "medium"
+        case "high", "strong": return "high"
+        default: return "low"
+        }
+    }
     static func neuralDimensions(_ size: String) -> (width: Int, height: Int) {
         size == "fast" ? (1280, 720) : (1920, 1080)
     }
-    /// Motion guard strength: "off", "gentle" (default: only really fast spins) or "strong" (fast turns too).
+    /// Motion guard strength: "off", "low" (default: only really fast spins), "medium" or "high" (fast turns too).
     /// Skips the generated frame when the camera moves too fast for it, where thin details like hair glitch.
-    /// Adds no delay at any strength.
-    var motionGuardLevel = "gentle" {
+    /// Adds no delay at any strength, but every skip is a 30 fps moment, so higher is choppier.
+    var motionGuardLevel = "low" {
         didSet { Self.defaults.set(motionGuardLevel, forKey: Keys.motionGuard); applyMotionGuard() }
     }
 
@@ -377,7 +386,7 @@ final class TweenModel {
         lipSyncOffsetMs = min(max(d.double(forKey: Keys.lipSyncOffset), -40), 40)
         // Before the method, so Neural loads at the remembered size the first time.
         let storedSize = d.string(forKey: Keys.neuralSize)
-        neuralSize = (storedSize == "fast" || storedSize == "auto") ? storedSize! : "full"
+        neuralSize = (storedSize == "fast" || storedSize == "full") ? storedSize! : "auto"
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
         // Older builds stored "sixty" / "double"; carry those forward instead of resetting the choice.
         switch d.string(forKey: Keys.frameGenTarget) {
@@ -386,7 +395,7 @@ final class TweenModel {
         case let stored?: frameGenTarget = stored
         case nil: frameGenTarget = "60"
         }
-        motionGuardLevel = d.string(forKey: Keys.motionGuard) ?? "gentle"
+        motionGuardLevel = Self.guardLevel(d.string(forKey: Keys.motionGuard))
         fillDrops = d.object(forKey: Keys.fillDrops) as? Bool ?? true
         realtimePacing = d.object(forKey: Keys.realtimePacing) as? Bool ?? true
         realtimeWatch = d.observe(\.realtimePacing, options: [.new]) { [weak self] defaults, _ in
@@ -444,9 +453,11 @@ final class TweenModel {
         // (motion.txt), because how much of the frame a character occupies depends on the game and the camera.
         // Set from a real RDR2/GTA session (2026-12-09, 2,400 gaps): the old Gentle (140 px / 15 / 8 %)
         // skipped 27 % of frames and turned normal play into a 60↔40 fps stutter. A skip IS a stutter, so
-        // Gentle only catches the extreme (target ~1-2 % of gaps), and Strong a few per cent more.
-        case "strong": renderer?.setMotionGuard(.init(pixels: 144, cutError: 20, localShare: 0.20, holdNext: true))
-        case "gentle": renderer?.setMotionGuard(.init(pixels: 192, cutError: 30, localShare: 0.30, holdNext: false))
+        // Low (was Gentle) only catches the extreme (target ~1-2 % of gaps), and High (was Strong) a few per cent
+        // more. Medium sits halfway, without High's skip-the-next-gap too, which is what makes High feel choppy.
+        case "high": renderer?.setMotionGuard(.init(pixels: 144, cutError: 20, localShare: 0.20, holdNext: true))
+        case "medium": renderer?.setMotionGuard(.init(pixels: 168, cutError: 25, localShare: 0.25, holdNext: false))
+        case "low": renderer?.setMotionGuard(.init(pixels: 192, cutError: 30, localShare: 0.30, holdNext: false))
         default: renderer?.setMotionGuard(nil)
         }
     }
@@ -934,8 +945,9 @@ final class TweenModel {
 
     func cycleGuard() {
         switch motionGuardLevel {
-        case "off": motionGuardLevel = "gentle"
-        case "gentle": motionGuardLevel = "strong"
+        case "off": motionGuardLevel = "low"
+        case "low": motionGuardLevel = "medium"
+        case "medium": motionGuardLevel = "high"
         default: motionGuardLevel = "off"
         }
         showToast("Motion guard: \(motionGuardLevel.capitalized)")

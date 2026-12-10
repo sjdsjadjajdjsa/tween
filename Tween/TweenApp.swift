@@ -21,7 +21,7 @@ struct TweenApp: App {
                 .onChange(of: appearance) { current.apply() }
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1280, height: 720)
+        .defaultSize(width: 1600, height: 900)
 
         .commands {
             CommandMenu("Play") {

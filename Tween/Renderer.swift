@@ -74,7 +74,7 @@ final class Renderer: NSObject {
     /// `pixels` and `cutError` are the camera's own motion; `localShare` is the share of the frame that moves
     /// on its own (a turning head, a swinging limb) - the part a global estimate cannot see.
     /// `holdNext`: also skip the gap after a guarded one (a turn that was too fast is usually still too
-    /// fast). It doubles the cost of every trigger, so only Strong uses it.
+    /// fast). It doubles the cost of every trigger, so only High uses it.
     struct MotionGuard { var pixels: Double; var cutError: Double; var localShare: Double; var holdNext: Bool }
 
     /// Matches `ColourParams` in Shaders.metal, field for field.

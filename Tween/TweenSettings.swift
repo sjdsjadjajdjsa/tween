@@ -25,7 +25,7 @@ enum SettingKey {
             introSounds: true,
             appearance: Appearance.auto.rawValue,
             panelStyle: PanelStyle.glass.rawValue,
-            // The setup CJ landed on after real play: Neural, smooth to 60, gentle guard.
+            // The setup CJ landed on after real play: Neural, smooth to 60, low guard.
             "frameGenMethod": "neural",
             "frameGenTarget": "60",
             "saturation": 1.0,
@@ -34,7 +34,7 @@ enum SettingKey {
             "temperature": 0.0,
             "deband": false,
             "lookPreset": "neutral",
-            "motionGuardLevel": "gentle",
+            "motionGuardLevel": "low",
             "instant": true,
             "sharpen": 0.0,
             "volume": 1.0,
@@ -45,7 +45,7 @@ enum SettingKey {
             "debandStrength": "medium",
             "lipSyncOffsetMs": 0.0,
             "fillDrops": true,
-            "neuralSize": "full",
+            "neuralSize": "auto",
         ])
     }
 }
@@ -324,14 +324,18 @@ struct PanelSeparator: View {
 }
 
 /// A switch with its name and, under the name, what it does. The switch sits on the right edge.
+/// The edge panels pass `help` instead of `note`: the explanation goes in a hover tooltip, so the panels fit
+/// a normal window without scrolling.
 struct PanelToggle: View {
     let title: String
-    let note: String
+    let note: String?
+    let help: String?
     @Binding var isOn: Bool
 
-    init(_ title: String, note: String, isOn: Binding<Bool>) {
+    init(_ title: String, note: String? = nil, help: String? = nil, isOn: Binding<Bool>) {
         self.title = title
         self.note = note
+        self.help = help
         self._isOn = isOn
     }
 
@@ -339,12 +343,13 @@ struct PanelToggle: View {
         Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                PanelNote(note)
+                if let note { PanelNote(note) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(.switch)
         .controlSize(.small)
+        .help(help ?? "")
     }
 }
 

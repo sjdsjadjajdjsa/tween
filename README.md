@@ -36,14 +36,14 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 
 ## Features
 
-**Best settings:** Neural, Target 60, and whichever Size and Motion guard feel best to you. Lookahead and Target 90 are **beta**: they work, but they're choppier.
+**Best settings:** Neural, Target 60, Size *Auto* (the default), and whichever Motion guard feels best to you. Lookahead and Target 90 are **beta**: they work, but they're choppier.
 
 | | |
 |---|---|
 | **Neural frame generation** | Apple's low-latency interpolation model on the **Neural Engine**: a new frame between every two of the console's. Zero copies — the card's NV12 picture goes straight to the GPU. |
 | **Lookahead** *(beta)* | Shows the real frame the moment it arrives and predicts the gap with Vision optical flow + a Metal warp. ~5 ms, at the cost of smearing on HUD and fast-moving characters. |
 | **Target: 60 / 90 beta** | *60* smooths 30 FPS games; *90 beta* fills what fits inside each gap (measured ~75 fps, +4 ms). Best effort by design — the pill shows what you actually got. |
-| **Motion guard** | Generated frames can glitch thin details in the most extreme moments: a whip-fast spin, a camera cut, half the screen moving on its own. The guard measures the camera's slide and the share of the frame moving locally, and skips the generated frame only there. *Gentle* (default) leaves normal play alone — 0.2 % of frames skipped in a real session; *Strong* catches more. No added delay. |
+| **Motion guard** | Generated frames can glitch thin details in the most extreme moments: a whip-fast spin, a camera cut, half the screen moving on its own. The guard measures the camera's slide and the share of the frame moving locally, and skips the generated frame only there. *Low* (default) leaves normal play alone — 0.2 % of frames skipped in a real session; *Medium* catches fast turns; *High* catches more and skips the frame after too, so it feels choppier. No added delay. |
 | **Smooth frame drops** | When the game drops a frame (GTA 6 on a Series S dips below 30), the longer gap gets the frames the model can make in time, usually one in the middle, instead of a hole or late frames. A steady 30 FPS game is untouched. On by default. |
 | **Instant** | Shows each frame the moment it is ready instead of waiting for the display's refresh. Lowest delay; a thin tear line can appear in fast motion. |
 | **Picture + Look presets** | *Neutral · Vivid · Cinematic · Warm* set colour, sharpening and deband (Low, Medium or High) in one click; touch a slider and it becomes *Custom*. Everything runs inside the draw that already happens — no extra pass, no extra frame. |
