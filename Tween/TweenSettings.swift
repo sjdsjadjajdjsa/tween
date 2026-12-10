@@ -180,8 +180,8 @@ struct SettingsCard: View {
                             .help("The bottom bar shows Screenshot, Record, Compare and Mini, with the rest under More. Off puts every button in one row.")
                     }
                     GridRow {
-                        feature("Mac busy hint", $busyHintOn)
-                            .help("The stats pill says \"Mac busy\" when other apps slow Neural's model down enough that smooth frames arrive late.")
+                        feature("Performance status", $busyHintOn)
+                            .help("The stats pill shows how Neural is keeping up: green Smooth, yellow Mac busy (near its time limit), red Overloaded (smooth frames being missed).")
                         feature("Real-time pacing", $realtimeOn)
                             .help("Tween's drawing thread runs at real-time priority, so each smooth frame is shown on time instead of ~2 ms late.")
                     }

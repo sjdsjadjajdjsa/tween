@@ -21,6 +21,11 @@ final class TweenModel {
     /// Neural's model is running slow because the Mac is busy elsewhere, so generated frames start missing
     /// their slot. The stats pill says so; nothing changes on its own.
     var macBusy = false
+    /// The pill's always-on status while Neural runs: green Smooth, yellow Mac busy (the model is near its time
+    /// limit), red Overloaded (smooth frames are actually being missed). `.none` when there's nothing to judge.
+    enum Performance: String { case none, smooth, busy, overloaded }
+    var performance = Performance.none
+    @ObservationIgnored private var overloadWatch = OverloadWatch()
     @ObservationIgnored private var busyWatch = MacBusyWatch()
 
     /// True once the first frame from the card is on screen (the loading screen waits for this).
@@ -170,26 +175,32 @@ final class TweenModel {
     var frameGenTarget = "60" {
         didSet { Self.defaults.set(frameGenTarget, forKey: Keys.frameGenTarget); applyFrameGen() }
     }
-    /// Neural's working size: "full" (1080p, the model at 12-16 ms in play), "auto" (Full normally, drops to
-    /// Fast automatically when the Mac is busy), or "fast" (720p copies scaled on the GPU, ~5 ms).
+    /// Neural's working size: "full" (1080p, the model at 12-16 ms in play), "balanced" (1536x864, ~12 ms: the
+    /// only size Apple's model takes between 720p and 1080p), "fast" (720p, ~5 ms), or "auto" (Full normally,
+    /// Balanced while the Mac is busy). Smaller sizes are GPU-scaled copies; the picture is drawn at full size.
     var neuralSize = "auto" {
         didSet {
             guard neuralSize != oldValue else { return }
             Self.defaults.set(neuralSize, forKey: Keys.neuralSize)
             autoSizeWatch.reset()
-            autoFastActive = false
+            autoStepActive = false
             // A different size is a different model session: load the new one (tens of ms when cached).
             interpolator?.stop()
             interpolator = nil
             applyFrameGen()
         }
     }
-    /// True when `neuralSize == "auto"` has temporarily stepped down to Fast (720p) because the Mac is busy.
-    private(set) var autoFastActive = false
+    /// True when `neuralSize == "auto"` has temporarily stepped down to Balanced because the Mac is busy.
+    private(set) var autoStepActive = false
     @ObservationIgnored private var autoSizeWatch = AutoSizeWatch()
-    /// The size Neural is actually running at right now ("full" or "fast").
+    /// The size Neural is actually running at right now ("full", "balanced" or "fast").
     var activeNeuralSize: String {
-        neuralSize == "fast" || (neuralSize == "auto" && autoFastActive) ? "fast" : "full"
+        switch neuralSize {
+        case "fast": return "fast"
+        case "balanced": return "balanced"
+        case "auto" where autoStepActive: return "balanced"
+        default: return "full"
+        }
     }
     /// A stored guard level, read in today's names: Gentle became Low and Strong became High (2026-12-09).
     static func guardLevel(_ stored: String?) -> String {
@@ -200,8 +211,14 @@ final class TweenModel {
         default: return "low"
         }
     }
+    /// Apple's model takes only these three: everything tried in between (1344x756 to 1472x828, 1664x936,
+    /// 1792x1008) fails every call. Probe with Tween running, 2026-12-09: 15 / 12 / 5.5 ms.
     static func neuralDimensions(_ size: String) -> (width: Int, height: Int) {
-        size == "fast" ? (1280, 720) : (1920, 1080)
+        switch size {
+        case "fast": return (1280, 720)
+        case "balanced": return (1536, 864)
+        default: return (1920, 1080)
+        }
     }
     /// Motion guard strength: "off", "low" (default: only really fast spins), "medium" or "high" (fast turns too).
     /// Skips the generated frame when the camera moves too fast for it, where thin details like hair glitch.
@@ -363,7 +380,7 @@ final class TweenModel {
     private var frameGenLabel: String {
         if isMini { return "off" }   // paused: the picture is the card's own frames
         switch frameGenMethod {
-        case "neural": return "neural-\(frameGenTarget)" + (activeNeuralSize == "fast" ? "-fast" : "")
+        case "neural": return "neural-\(frameGenTarget)" + (activeNeuralSize == "full" ? "" : "-" + activeNeuralSize)
         case "lookahead": return "lookahead"
         default: return "off"
         }
@@ -413,7 +430,7 @@ final class TweenModel {
         lipSyncOffsetMs = min(max(d.double(forKey: Keys.lipSyncOffset), -40), 40)
         // Before the method, so Neural loads at the remembered size the first time.
         let storedSize = d.string(forKey: Keys.neuralSize)
-        neuralSize = (storedSize == "fast" || storedSize == "full") ? storedSize! : "auto"
+        neuralSize = ["fast", "balanced", "full"].contains(storedSize ?? "") ? storedSize! : "auto"
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
         // Older builds stored "sixty" / "double"; carry those forward instead of resetting the choice.
         switch d.string(forKey: Keys.frameGenTarget) {
@@ -595,10 +612,15 @@ final class TweenModel {
             let generating = s.generatedFPS >= 5 && !self.isMini
             let busy = self.busyWatch.update(modelMs: renderer.modelMs, generating: generating)
             if busy != self.macBusy { self.macBusy = busy }
+            let tally = renderer.takeGenerationTally()
+            let overloaded = self.overloadWatch.update(asked: tally.asked, late: tally.late)
+            let judging = self.state == .live && self.frameGenMethod == "neural" && !self.isMini && self.interpolator?.isReady == true
+            let performance: Performance = !judging ? .none : overloaded ? .overloaded : busy ? .busy : .smooth
+            if performance != self.performance { self.performance = performance }
             let wantFast = self.autoSizeWatch.update(auto: self.neuralSize == "auto" && self.frameGenMethod == "neural",
                                                      macBusy: busy, generating: generating)
-            if wantFast != self.autoFastActive {
-                self.autoFastActive = wantFast
+            if wantFast != self.autoStepActive {
+                self.autoStepActive = wantFast
                 self.interpolator?.stop()
                 self.interpolator = nil
                 self.applyFrameGen()
@@ -616,12 +638,12 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ still=%@ drops=%@ rt=%@ ap=%@ busy=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f scale=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ still=%@ drops=%@ rt=%@ ap=%@ busy=%@ perf=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f scale=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", frameGenLabel, motionGuardLevel,
                           stillGuardLevel == "off" ? "off" : String(format: "%@:%.0f%%/%.2fms", stillGuardLevel, (renderer?.stillShare ?? 0) * 100, renderer?.stillMs ?? 0),
-                          fillDrops ? "on" : "off", realtimePacing ? "on" : "off", adaptivePacing ? "on" : "off", macBusy ? "yes" : "no",
+                          fillDrops ? "on" : "off", realtimePacing ? "on" : "off", adaptivePacing ? "on" : "off", macBusy ? "yes" : "no", performance.rawValue,
                           fullscreen ? "yes" : "no", isMini ? "yes" : "no", isComparing ? "on" : "off", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
                           renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, renderer?.scaleMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,
@@ -1010,7 +1032,7 @@ extension UserDefaults {
     @objc dynamic var adaptivePacing: Bool { bool(forKey: "adaptivePacing") }
 }
 
-/// Steps Neural down from Full (1080p) to Fast (720p) when `MacBusyWatch` says the Mac is busy,
+/// Steps Neural down from Full (1080p) to Balanced (1536x864) when `MacBusyWatch` says the Mac is busy,
 /// and holds Fast for a cooldown (60 s, backing off to 120/180 s if Full is still busy) so it never ping-pongs.
 /// Fed four times a second.
 struct AutoSizeWatch {
@@ -1048,6 +1070,28 @@ struct AutoSizeWatch {
             }
         }
         return usingFast
+    }
+}
+
+/// Decides when smooth frames are actually being missed: over the last 3 s, at least 10 % of the gaps that asked
+/// for a frame came out short because the model ran out of time (and at least 20 gaps, so a menu or a pause
+/// can't decide it). Clears under 4 %, so it never flickers. Guard skips and the game's own drops don't count.
+/// Fed four times a second.
+struct OverloadWatch {
+    static let window = 12, minimumAsked = 20
+    static let setShare = 0.10, clearShare = 0.04
+    private(set) var overloaded = false
+    private var recent: [(asked: Int, late: Int)] = []
+
+    mutating func update(asked: Int, late: Int) -> Bool {
+        recent.append((asked, late))
+        if recent.count > Self.window { recent.removeFirst() }
+        let a = recent.reduce(0) { $0 + $1.asked }, l = recent.reduce(0) { $0 + $1.late }
+        guard a >= Self.minimumAsked else { overloaded = false; return false }
+        let share = Double(l) / Double(a)
+        if overloaded { if share < Self.clearShare { overloaded = false } }
+        else if share >= Self.setShare { overloaded = true }
+        return overloaded
     }
 }
 

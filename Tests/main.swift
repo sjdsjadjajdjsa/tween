@@ -751,6 +751,29 @@ section("Fast Neural: the GPU scaler keeps the picture, down to 720p and back") 
           "old guard names read as Low / High, unknown as Low")
     check(TweenModel.neuralDimensions("fast") == (1280, 720) && TweenModel.neuralDimensions("full") == (1920, 1080),
           "Fast is 720p (Apple's model refuses 960x540), Full is 1080p")
+    check(TweenModel.neuralDimensions("balanced") == (1536, 864), "Balanced is 1536x864, exactly 16:9")
+    UserDefaults.standard.set("balanced", forKey: "neuralSize")
+    let balanced = relaunch()
+    check(balanced.neuralSize == "balanced" && balanced.activeNeuralSize == "balanced", "a chosen Balanced is kept and used")
+    balanced.neuralSize = "auto"
+    check(balanced.activeNeuralSize == "full", "Auto runs Full while the Mac keeps up")
+}
+
+section("the performance status turns red only when smooth frames are really being missed") {
+    var watch = OverloadWatch()
+    for _ in 0..<12 { _ = watch.update(asked: 8, late: 0) }
+    check(!watch.overloaded, "every frame in time: not overloaded")
+    for _ in 0..<12 { _ = watch.update(asked: 8, late: 1) }
+    check(watch.overloaded, "one in eight late for 3 s: overloaded")
+    for _ in 0..<12 { _ = watch.update(asked: 8, late: 0) }
+    check(!watch.overloaded, "back in time: clears")
+    var quiet = OverloadWatch()
+    for _ in 0..<12 { _ = quiet.update(asked: 1, late: 1) }
+    check(!quiet.overloaded, "a handful of gaps (a menu, a pause) can't decide it")
+    var edge = OverloadWatch()
+    for _ in 0..<12 { _ = edge.update(asked: 8, late: 1) }
+    for _ in 0..<12 { _ = edge.update(asked: 100, late: 6) }
+    check(edge.overloaded, "6 % late keeps it red once it is (no flicker at the line)")
 }
 
 section("adaptive pacing: smooths jitter, cuts delay when fast, keeps 16.7 ms spacing") {
@@ -813,7 +836,7 @@ section("Lookahead: half-size flow wakes via semaphore and handles back-to-back 
     }
 }
 
-section("Auto Neural size: drops to Fast when busy, cools down without ping-pong") {
+section("Auto Neural size: steps down to Balanced when busy, cools down without ping-pong") {
     var watch = AutoSizeWatch()
     for _ in 0..<100 { check(!watch.update(auto: true, macBusy: false, generating: true), "stays Full when calm") }
     check(watch.update(auto: true, macBusy: true, generating: true), "switches to Fast as soon as Mac is busy")

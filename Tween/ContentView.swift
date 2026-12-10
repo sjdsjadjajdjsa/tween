@@ -318,11 +318,12 @@ private struct StatsPill: View {
                 }
                 Stat(label: "Mac delay", value: model.latencyMs > 0 ? String(format: "%.1f ms", model.latencyMs) : "—")
                     .help("From the frame reaching your Mac to it being on screen. The capture card's own delay can't be seen by software.")
-                if model.macBusy && busyHintOn {
+                if busyHintOn, let status = performanceStatus {
                     // Plain text in the pill (only up while the pointer is at the top): nothing new over the picture.
-                    Label("Mac busy", systemImage: "gauge.with.dots.needle.67percent")
-                        .foregroundStyle(.orange)
-                        .help("Neural's model is close to its time limit (a heavy scene, the first minutes after launch, or other apps), so some smooth frames may arrive late. Nothing is wrong. Frame Gen → Size → Auto or Fast fixes it.")
+                    Label(status.text, systemImage: status.icon)
+                        .foregroundStyle(status.colour)
+                        .contentTransition(.opacity)
+                        .help(status.help)
                 }
                 if !model.hasAudio {
                     Label("No sound", systemImage: "speaker.slash").foregroundStyle(.secondary)
@@ -336,6 +337,21 @@ private struct StatsPill: View {
         .contentShape(.capsule)
         .onTapGesture { onOpen() }
         .help("Signal: what the console sends. Game: new pictures per second. Mac delay: from the Mac receiving a frame to it being on screen. Click for the delay graph.")
+    }
+
+    private var performanceStatus: (text: String, icon: String, colour: Color, help: String)? {
+        switch model.performance {
+        case .none: return nil
+        case .smooth:
+            return ("Smooth", "checkmark.circle", .green,
+                    "Neural is keeping up: every smooth frame is made in time.")
+        case .busy:
+            return ("Mac busy", "gauge.with.dots.needle.67percent", .yellow,
+                    "Neural's model is close to its time limit (a heavy scene, or other apps), so now and then a smooth frame can arrive late. Frame Gen → Size → Balanced gives it room.")
+        case .overloaded:
+            return ("Overloaded", "exclamationmark.triangle.fill", .red,
+                    "Smooth frames are being missed right now (one in ten or more), so it feels choppier. Frame Gen → Size → Balanced or Fast, or close heavy apps.")
+        }
     }
 
     private var dotColor: Color {
@@ -379,7 +395,7 @@ struct FrameGenPanel: View {
                 ? "Beta, best effort: about 75 fps on a calm scene, and about 4 ms more delay. Does nothing on a 60 fps game."
                 : "Smooths 30 fps games to 60; 60 fps games are left alone. Adds about one game frame of delay."
             // Only when Auto has stepped down: the rest is in the Size tooltip.
-            if model.neuralSize == "auto" && model.autoFastActive { text += " Auto is using Fast (720p) for now, to keep up." }
+            if model.neuralSize == "auto" && model.autoStepActive { text += " Auto is using Balanced for now, to keep up." }
             return (text, nil)
         }
     }
@@ -396,9 +412,10 @@ struct FrameGenPanel: View {
                         .disabled(!on)
                 }
                 PanelLine("Size") {
-                    PanelSegments(selection: $model.neuralSize, options: [("Full", "full"), ("Auto", "auto"), ("Fast", "fast")])
+                    PanelSegments(selection: $model.neuralSize,
+                                  options: [("Full", "full"), ("Bal", "balanced"), ("Fast", "fast"), ("Auto", "auto")])
                         .disabled(model.frameGenMethod != "neural")
-                        .help("Full: Neural works on the whole 1080p picture. Auto: Full normally, drops to Fast if your Mac gets busy. Fast: 720p copy, ~3× quicker with lower delay. Real frames stay 1080p either way.")
+                        .help("The size Neural makes its new frames at. Full: 1080p, sharpest, near the model's time limit (~15 ms of 16.7). Balanced: 1536×864, about 3 ms quicker, nearly as sharp. Fast: 720p, ~3× quicker, softer. Auto: Full, switching to Balanced while your Mac is busy. Real frames stay 1080p either way.")
                 }
                 // What the method and target do, right under them: one line of text that cross-fades when it
                 // changes (two notes swapping would both take space for a moment and make the panel jump).

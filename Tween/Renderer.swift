@@ -81,6 +81,18 @@ final class Renderer: NSObject {
     /// No look at all: the original side of Compare and Record Compare.
     static let untouched = ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0)
     private var motionGuardSetting: MotionGuard?
+    /// Gaps that asked for generated frames, and those where the model ran out of time (render thread adds,
+    /// the stats timer takes): what the performance status turns red on.
+    private let generationTally = NSLock()
+    private var generationAsked = 0
+    private var generationLate = 0
+    func takeGenerationTally() -> (asked: Int, late: Int) {
+        generationTally.lock(); defer { generationTally.unlock() }
+        let out = (generationAsked, generationLate)
+        generationAsked = 0; generationLate = 0
+        return out
+    }
+
     /// Still guard (nil = off): what stayed put between the real frames is copied into the generated ones.
     private let stillGuard: StillGuard?
     private var stillGuardSetting: StillGuard.Params?
@@ -742,6 +754,12 @@ final class Renderer: NSObject {
                     r.note = "\(reason)/\(slots)"
                 }
                 lastNote = r.note
+                // Performance status: of the gaps that asked for frames (not skipped by the guard), how many
+                // came out short because the model ran out of time.
+                if wanted > 0, !tooFast, !skipMid {
+                    let late = made < wanted && (reason.hasPrefix("pre") || reason.hasPrefix("nil"))
+                    generationTally.lock(); generationAsked += 1; if late { generationLate += 1 }; generationTally.unlock()
+                }
                 // Even pacing: the real frame closes the gap. If the thread is already behind, give up to
                 // 4 ms of that spacing back so a queue cannot build.
                 // A stable 60 means every half-gap slot shows *something*. When the model could not make a
