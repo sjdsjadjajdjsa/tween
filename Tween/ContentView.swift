@@ -84,9 +84,9 @@ struct ContentView: View {
                         Spacer()
                         if openEdge == .trailing {
                             // Side by side only on a window too short for both with everything switched on
-                            // (~840 pt), decided by the window and not by what's open, so turning on Night mode
-                            // never makes the layout jump.
-                            EdgeColumn(sideBySide: geo.size.height < 860) {
+                            // (~960 pt since Sound look, Dialogue and Colour pop, 2026-12-10), decided by the window
+                            // and not by what's open, so turning on Night mode never makes the layout jump.
+                            EdgeColumn(sideBySide: geo.size.height < 980) {
                                 SoundPanel(model: model)
                                 PicturePanel(model: model)
                             }
