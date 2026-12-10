@@ -83,7 +83,10 @@ struct ContentView: View {
                     HStack {
                         Spacer()
                         if openEdge == .trailing {
-                            EdgeColumn(sideBySide: true) {
+                            // Side by side only on a window too short for both with everything switched on
+                            // (~840 pt), decided by the window and not by what's open, so turning on Night mode
+                            // never makes the layout jump.
+                            EdgeColumn(sideBySide: geo.size.height < 860) {
                                 SoundPanel(model: model)
                                 PicturePanel(model: model)
                             }
@@ -362,6 +365,25 @@ struct FrameGenPanel: View {
 
     private var on: Bool { model.frameGenMethod != "off" }
 
+    private var note: (text: String, icon: String?) {
+        if !model.frameGenStatus.isEmpty {
+            return (model.frameGenStatus, model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")
+        }
+        switch model.frameGenMethod {
+        case "lookahead":
+            return ("Beta: ~5 ms instead of ~37, by predicting the next picture. The HUD and fast characters can smear; Neural is cleaner.", nil)
+        case "off":
+            return ("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.", nil)
+        default:
+            var text = model.frameGenTarget == "90"
+                ? "Beta, best effort: about 75 fps on a calm scene, and about 4 ms more delay. Does nothing on a 60 fps game."
+                : "Smooths 30 fps games to 60; 60 fps games are left alone. Adds about one game frame of delay."
+            // Only when Auto has stepped down: the rest is in the Size tooltip.
+            if model.neuralSize == "auto" && model.autoFastActive { text += " Auto is using Fast (720p) for now, to keep up." }
+            return (text, nil)
+        }
+    }
+
     var body: some View {
         PanelCard(title: "Frame Gen", systemImage: "sparkles") {
             PanelGroup {
@@ -378,26 +400,16 @@ struct FrameGenPanel: View {
                         .disabled(model.frameGenMethod != "neural")
                         .help("Full: Neural works on the whole 1080p picture. Auto: Full normally, drops to Fast if your Mac gets busy. Fast: 720p copy, ~3× quicker with lower delay. Real frames stay 1080p either way.")
                 }
-                // What the method and target do, right under them.
-                Group {
-                    if !model.frameGenStatus.isEmpty {
-                        Label(model.frameGenStatus, systemImage: model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else if model.frameGenMethod == "lookahead" {
-                        PanelNote("Beta: ~5 ms instead of ~37, by predicting the next picture. The HUD and fast characters can smear; Neural is cleaner.")
-                    } else if on {
-                        PanelNote(model.frameGenTarget == "90"
-                                  ? "Beta, best effort: about 75 fps on a calm scene, and about 4 ms more delay. Does nothing on a 60 fps game."
-                                  : "Smooths 30 fps games to 60; 60 fps games are left alone. Adds about one game frame of delay.")
-                        // Only when Auto has stepped down: the rest is in the Size tooltip.
-                        if model.frameGenMethod == "neural" && model.neuralSize == "auto" && model.autoFastActive {
-                            PanelNote("Auto: using Fast (720p) for now, to keep up.")
-                        }
-                    } else {
-                        PanelNote("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.")
-                    }
+                // What the method and target do, right under them: one line of text that cross-fades when it
+                // changes (two notes swapping would both take space for a moment and make the panel jump).
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    if let icon = note.icon { Image(systemName: icon).transition(.opacity) }
+                    Text(note.text).contentTransition(.opacity)
                 }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             PanelGroup {
@@ -425,9 +437,8 @@ struct FrameGenPanel: View {
                             isOn: $model.instant)
             }
         }
-        // Switching method or target changes how much explaining there is; grow into it instead of jumping.
-        .animation(.smooth(duration: 0.28), value: model.frameGenMethod)
-        .animation(.smooth(duration: 0.28), value: model.frameGenTarget)
+        // Switching method, target or status changes how much explaining there is; grow into it instead of jumping.
+        .animation(.smooth(duration: 0.28), value: note.text)
     }
 }
 
@@ -491,7 +502,8 @@ struct PicturePanel: View {
                 }
             }
         }
-        .animation(.smooth(duration: 0.2), value: model.deband)
+        // Rows that appear (Deband's strength) fade in while the panel grows, at the same pace everywhere.
+        .animation(.smooth(duration: 0.28), value: model.deband)
     }
 
     private func signed(_ value: Double) -> String {
@@ -581,8 +593,10 @@ struct SoundPanel: View {
                 }
             }
         }
-        .animation(.smooth(duration: 0.2), value: model.lipSync)
-        .animation(.smooth(duration: 0.2), value: model.nightMode)
+        .animation(.smooth(duration: 0.28), value: model.lipSync)
+        .animation(.smooth(duration: 0.28), value: model.nightMode)
+        .animation(.smooth(duration: 0.28), value: model.hasAudio)
+        .animation(.smooth(duration: 0.28), value: model.outputDevice)
     }
 }
 
@@ -992,8 +1006,8 @@ private struct ControlButtonLook: ViewModifier {
 /// Panels centred top to bottom (an edge's panels, Settings, Diagnostics). If the window is too short for them
 /// they scroll, instead of growing the layout past the window, which pushed the picture down (a black band at
 /// the top) and cut the panels off: Sound + Picture, Settings and Diagnostics are all taller than a 720 pt window.
-/// `sideBySide`: two panels that don't fit one above the other sit next to each other before it falls back to
-/// scrolling (Sound + Picture on a window under ~800 pt tall).
+/// `sideBySide`: the panels sit next to each other instead of one above the other (Sound + Picture on a short
+/// window). A change between the two animates, it doesn't jump.
 private struct EdgeColumn<Content: View>: View {
     var sideBySide = false
     @ViewBuilder let content: Content
@@ -1004,15 +1018,13 @@ private struct EdgeColumn<Content: View>: View {
     }
 
     var body: some View {
+        let layout = sideBySide ? AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+                                : AnyLayout(VStackLayout(spacing: 14))
         ViewThatFits(in: .vertical) {
-            VStack(spacing: 14) { content }
+            layout { content }
                 .padding(.vertical, 14)
-            if sideBySide {
-                HStack(alignment: .center, spacing: 14) { content }
-                    .padding(.vertical, 14)
-            }
             ScrollView(.vertical) {
-                VStack(spacing: 14) { content }
+                layout { content }
                     .padding(.vertical, 14)
             }
             .scrollIndicators(.never)
@@ -1028,7 +1040,8 @@ struct PanelCard<Content: View>: View {
 
     /// Panels have a fixed width: when the width came from the content, the card reflowed for a frame
     /// as the pointer brought it in (it looked like it shrank before it settled).
-    static var width: CGFloat { 340 }
+    /// 360: room for the widest line (Method: Off / Neural / Lookahead) beside its name.
+    static var width: CGFloat { 360 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelMetrics.groupSpacing) {

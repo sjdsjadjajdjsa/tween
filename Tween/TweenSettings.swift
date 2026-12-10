@@ -286,7 +286,8 @@ struct PanelGroup<Content: View>: View {
     }
 }
 
-/// The name on the left, the control on the right.
+/// The name on the left, the control on the right. If the two can't fit side by side (a long name, a wide
+/// control), the name goes above the control instead of the control spilling out of its group.
 struct PanelLine<Control: View>: View {
     let title: String
     @ViewBuilder let control: Control
@@ -297,10 +298,16 @@ struct PanelLine<Control: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(title).lineLimit(1).fixedSize()
-            Spacer(minLength: 8)
-            control
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Text(title).lineLimit(1).fixedSize()
+                Spacer(minLength: 8)
+                control
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).lineLimit(1)
+                control.frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
     }
 }
@@ -393,7 +400,10 @@ struct PanelSegments<Value: Hashable>: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .controlSize(.small)
-        .frame(width: PanelMetrics.controlWidth)
+        // Its own width, never squeezed: on macOS 26 every segment is as wide as the widest label, so
+        // "Lookahead" makes Method ~235 pt. At least the usual width, so the controls still line up.
+        .fixedSize()
+        .frame(minWidth: PanelMetrics.controlWidth, alignment: .trailing)
     }
 }
 
