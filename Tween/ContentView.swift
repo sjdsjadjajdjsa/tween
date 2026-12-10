@@ -6,11 +6,13 @@ import AppKit
 struct ContentView: View {
     @Bindable var model: TweenModel
     @State private var openEdge: Edge?
-    /// How wide the open side panels really are, so the pointer keeps them open anywhere over them. A fixed
-    /// width (340) missed the Sound panel once Sound and Picture went side by side (2026-12-10): moving to
-    /// it closed everything.
-    @State private var leadingWidth: CGFloat = 0
-    @State private var trailingWidth: CGFloat = 0
+    /// The real size of each edge's panel (stats pill, control bar, the side columns), measured whenever it is
+    /// up. The pointer opens a panel only at the part of the edge where that panel appears, and keeps it open
+    /// anywhere over it (2026-12-10, CJ: anywhere along an edge opened it; and a fixed 340 pt keep-open area
+    /// missed the Sound panel once Sound and Picture went side by side). Until first measured: rough sizes.
+    @State private var panelSizes: [Edge: CGSize] = [:]
+    /// Leaving a panel closes it after a moment, so brushing past its edge doesn't make it flicker.
+    @State private var closeTask: Task<Void, Never>?
     @State private var idleTask: Task<Void, Never>?
     @State private var introDone = !UserDefaults.standard.bool(forKey: SettingKey.introEnabled)
     @State private var introSound: IntroSound?
@@ -68,6 +70,7 @@ struct ContentView: View {
                     }
                     if introDone && !model.isMini && (openEdge == .top || model.state != .live) {
                         StatsPill(model: model) { diagnosticsShown = true }
+                            .onGeometryChange(for: CGSize.self) { $0.size } action: { panelSizes[.top] = $0 }
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     Spacer()
@@ -79,7 +82,7 @@ struct ContentView: View {
                     HStack {
                         if openEdge == .leading {
                             EdgeColumn { FrameGenPanel(model: model) }
-                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leadingWidth = $0 }
+                                .onGeometryChange(for: CGSize.self) { $0.size } action: { panelSizes[.leading] = $0 }
                                 .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                         Spacer()
@@ -96,7 +99,7 @@ struct ContentView: View {
                                 SoundPanel(model: model)
                                 PicturePanel(model: model)
                             }
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { trailingWidth = $0 }
+                            .onGeometryChange(for: CGSize.self) { $0.size } action: { panelSizes[.trailing] = $0 }
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
                     }
@@ -136,6 +139,7 @@ struct ContentView: View {
                     // would only add a second one.
                     if openEdge == .bottom && !model.isMini && !model.isComparing && !model.isReadingText {
                         ControlBar(model: model, moreShown: $moreShown) { diagnosticsShown = true }
+                            .onGeometryChange(for: CGSize.self) { $0.size } action: { panelSizes[.bottom] = $0 }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -148,13 +152,15 @@ struct ContentView: View {
                 case .active(let point):
                     pointerMoved(to: point, in: geo.size)
                 case .ended:
+                    closeTask?.cancel()
                     openEdge = nil
                     miniHover = false
                 }
             }
         }
         .ignoresSafeArea()
-        .animation(.spring(duration: 0.35, bounce: 0.15), value: openEdge)
+        // No bounce: the panels glide in and out and settle, rather than overshooting over the picture.
+        .animation(.smooth(duration: 0.32), value: openEdge)
         .animation(.easeInOut(duration: 0.25), value: model.toast)
         .onChange(of: openEdge) { if openEdge != .bottom { moreShown = false } }
         .animation(.easeInOut(duration: 0.25), value: model.shareableClip)
@@ -213,20 +219,23 @@ struct ContentView: View {
         // (it is usually on its way to another app).
         if model.isMini { if !miniHover { miniHover = true }; return }
         if diagnosticsShown || model.settingsShown { if openEdge != nil { openEdge = nil }; return }
-        let reach: CGFloat = 64
         var edge: Edge?
         if let current = openEdge, isOnPanel(p, current, size) {
             edge = current
-        } else if p.y < reach {
-            edge = .top
-        } else if p.y > size.height - reach {
-            edge = .bottom
-        } else if p.x < reach {
-            edge = .leading
-        } else if p.x > size.width - reach {
-            edge = .trailing
+        } else {
+            edge = [Edge.top, .bottom, .leading, .trailing].first { opens($0, at: p, size) }
         }
-        if edge != openEdge { openEdge = edge }
+        if let edge {
+            closeTask?.cancel(); closeTask = nil
+            if edge != openEdge { openEdge = edge }
+        } else if openEdge != nil, closeTask == nil {
+            closeTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled else { return }
+                openEdge = nil
+                closeTask = nil
+            }
+        }
 
         idleTask?.cancel()
         idleTask = Task { @MainActor in
@@ -284,14 +293,51 @@ struct ContentView: View {
         .zIndex(3)
     }
 
-    private func isOnPanel(_ p: CGPoint, _ edge: Edge, _ size: CGSize) -> Bool {
+    /// A panel's size: measured once it has been up, a rough guess before.
+    private func panelSize(_ edge: Edge, _ window: CGSize) -> CGSize {
+        if let measured = panelSizes[edge], measured.width > 0 { return measured }
         switch edge {
-        case .top: return p.y < 96
-        // With More open, its panel (six rows) sits above the bar.
-        case .bottom: return p.y > size.height - (moreShown ? 400 : 110)
-        // The panel's measured width, its 14 pt margin and a little slack, never less than the old fixed reach.
-        case .leading: return p.x < max(360, leadingWidth + 14 + 24)
-        case .trailing: return p.x > size.width - max(340, trailingWidth + 14 + 24)
+        case .top: return CGSize(width: 520, height: 44)
+        case .bottom: return CGSize(width: 640, height: 60)
+        case .leading, .trailing: return CGSize(width: 380, height: min(window.height, 700))
+        }
+    }
+
+    private func opens(_ edge: Edge, at p: CGPoint, _ size: CGSize) -> Bool {
+        EdgeHover.opens(edge, at: p, window: size, panel: panelSize(edge, size))
+    }
+
+    private func isOnPanel(_ p: CGPoint, _ edge: Edge, _ size: CGSize) -> Bool {
+        EdgeHover.keepsOpen(edge, at: p, window: size, panel: panelSize(edge, size))
+    }
+}
+
+/// Where the pointer opens and keeps open each edge's panel. The stats pill and control bar are centred along
+/// the top and bottom, the side panels centred down the left and right, each 14 pt from its edge.
+enum EdgeHover {
+    /// Opens: the strip of the edge right where that panel appears, plus a little.
+    static func opens(_ edge: Edge, at p: CGPoint, window: CGSize, panel: CGSize) -> Bool {
+        let reach: CGFloat = 56
+        switch edge {
+        case .top: return p.y < reach && abs(p.x - window.width / 2) < panel.width / 2 + 30
+        case .bottom: return p.y > window.height - reach && abs(p.x - window.width / 2) < panel.width / 2 + 30
+        case .leading: return p.x < reach && abs(p.y - window.height / 2) < panel.height / 2 + 20
+        case .trailing: return p.x > window.width - reach && abs(p.y - window.height / 2) < panel.height / 2 + 20
+        }
+    }
+
+    /// Stays open: over the panel, its margin to the edge, and some slack around it.
+    static func keepsOpen(_ edge: Edge, at p: CGPoint, window: CGSize, panel: CGSize) -> Bool {
+        let slack: CGFloat = 36
+        switch edge {
+        case .top:
+            return p.y < 14 + panel.height + slack && abs(p.x - window.width / 2) < panel.width / 2 + slack
+        case .bottom:
+            return p.y > window.height - (14 + panel.height + slack) && abs(p.x - window.width / 2) < panel.width / 2 + slack
+        case .leading:
+            return p.x < 14 + panel.width + slack && abs(p.y - window.height / 2) < panel.height / 2 + slack
+        case .trailing:
+            return p.x > window.width - (14 + panel.width + slack) && abs(p.y - window.height / 2) < panel.height / 2 + slack
         }
     }
 }

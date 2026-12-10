@@ -1071,5 +1071,27 @@ section("Sound looks and Dialogue boost shape the sound as described, without cl
     check(cost.ms < 10, "one second of sound takes \(String(format: "%.2f", cost.ms)) ms to process (well under 1 % of a core)")
 }
 
+section("panels open only where they appear, and stay open anywhere over them") {
+    // CJ's window ~1640x900; Sound + Picture side by side ~740 wide, ~300 tall; pill ~520 wide; bar ~640.
+    let w = CGSize(width: 1640, height: 900)
+    let side = CGSize(width: 740, height: 300), pill = CGSize(width: 520, height: 44), bar = CGSize(width: 640, height: 60)
+    check(EdgeHover.opens(.trailing, at: CGPoint(x: 1630, y: 450), window: w, panel: side), "right edge, middle: opens Sound + Picture")
+    check(!EdgeHover.opens(.trailing, at: CGPoint(x: 1630, y: 80), window: w, panel: side), "right edge, near the top: doesn't")
+    check(!EdgeHover.opens(.trailing, at: CGPoint(x: 1630, y: 860), window: w, panel: side), "right edge, near the bottom: doesn't")
+    check(EdgeHover.keepsOpen(.trailing, at: CGPoint(x: 1640 - 14 - 700, y: 420), window: w, panel: side),
+          "the pointer on the Sound panel (far left of the side-by-side pair) keeps it open")
+    check(!EdgeHover.keepsOpen(.trailing, at: CGPoint(x: 600, y: 420), window: w, panel: side), "the middle of the picture closes it")
+    check(EdgeHover.opens(.top, at: CGPoint(x: 820, y: 10), window: w, panel: pill), "top, centre: opens the stats pill")
+    check(!EdgeHover.opens(.top, at: CGPoint(x: 1500, y: 10), window: w, panel: pill), "top, far right: doesn't")
+    check(EdgeHover.opens(.bottom, at: CGPoint(x: 820, y: 890), window: w, panel: bar), "bottom, centre: opens the bar")
+    check(!EdgeHover.opens(.bottom, at: CGPoint(x: 100, y: 890), window: w, panel: bar), "bottom, far left: doesn't")
+    let more = CGSize(width: 640, height: 380)
+    check(EdgeHover.keepsOpen(.bottom, at: CGPoint(x: 1000, y: 900 - 14 - 360), window: w, panel: more),
+          "with More open, its top row keeps the bar open")
+    let frameGen = CGSize(width: 360, height: 640)
+    check(EdgeHover.opens(.leading, at: CGPoint(x: 8, y: 450), window: w, panel: frameGen), "left edge, middle: opens Frame Gen")
+    check(!EdgeHover.opens(.leading, at: CGPoint(x: 8, y: 20), window: w, panel: frameGen), "left top corner: nothing")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)
