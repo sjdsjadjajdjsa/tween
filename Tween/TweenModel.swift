@@ -193,6 +193,18 @@ final class TweenModel {
     }
     @ObservationIgnored private var realtimeWatch: NSKeyValueObservation?
 
+    /// Adaptive pacing: smooths capture gap jitter and shifts generated + real frames earlier when the model has
+    /// headroom, keeping 16.7 ms spacing while cutting delay. Watched so it can be flipped live for A/B tests.
+    var adaptivePacing = true {
+        didSet {
+            renderer?.adaptivePacing = adaptivePacing
+            if Self.defaults.object(forKey: Keys.adaptivePacing) as? Bool != adaptivePacing {
+                Self.defaults.set(adaptivePacing, forKey: Keys.adaptivePacing)
+            }
+        }
+    }
+    @ObservationIgnored private var adaptiveWatch: NSKeyValueObservation?
+
     /// Smooth frame drops: when the game drops a frame, make the frames that fit instead of a hole.
     var fillDrops = true {
         didSet { Self.defaults.set(fillDrops, forKey: Keys.fillDrops); renderer?.fillDrops = fillDrops }
@@ -276,7 +288,7 @@ final class TweenModel {
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
         static let reopenMini = "reopenMini"
-        static let fillDrops = "fillDrops", realtimePacing = "realtimePacing", neuralSize = "neuralSize"
+        static let fillDrops = "fillDrops", realtimePacing = "realtimePacing", adaptivePacing = "adaptivePacing", neuralSize = "neuralSize"
     }
 
     /// A short note that fades out, e.g. after saving a screenshot.
@@ -372,11 +384,17 @@ final class TweenModel {
             let on = defaults.object(forKey: Keys.realtimePacing) as? Bool ?? true
             DispatchQueue.main.async { if self?.realtimePacing != on { self?.realtimePacing = on } }
         }
+        adaptivePacing = d.object(forKey: Keys.adaptivePacing) as? Bool ?? true
+        adaptiveWatch = d.observe(\.adaptivePacing, options: [.new]) { [weak self] defaults, _ in
+            let on = defaults.object(forKey: Keys.adaptivePacing) as? Bool ?? true
+            DispatchQueue.main.async { if self?.adaptivePacing != on { self?.adaptivePacing = on } }
+        }
         applyMotionGuard()
         // Pushed again explicitly: the didSets above ran before these were all loaded.
         renderer?.instant = instant
         renderer?.fillDrops = fillDrops
         renderer?.realtimePacing = realtimePacing
+        renderer?.adaptivePacing = adaptivePacing
         renderer?.setSharpen(Float(sharpen))
         applyColour()
         renderer?.onFirstPresent = { [weak self] in
@@ -540,10 +558,10 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ drops=%@ rt=%@ busy=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f scale=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ drops=%@ rt=%@ ap=%@ busy=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f scale=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
-                          instant ? "on" : "off", frameGenLabel, motionGuardLevel, fillDrops ? "on" : "off", realtimePacing ? "on" : "off", macBusy ? "yes" : "no",
+                          instant ? "on" : "off", frameGenLabel, motionGuardLevel, fillDrops ? "on" : "off", realtimePacing ? "on" : "off", adaptivePacing ? "on" : "off", macBusy ? "yes" : "no",
                           fullscreen ? "yes" : "no", isMini ? "yes" : "no", isComparing ? "on" : "off", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
                           renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, renderer?.scaleMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,
@@ -921,6 +939,7 @@ final class TweenModel {
 extension UserDefaults {
     /// For KVO: the key path matches the defaults key, so a change from `defaults write` is seen live.
     @objc dynamic var realtimePacing: Bool { bool(forKey: "realtimePacing") }
+    @objc dynamic var adaptivePacing: Bool { bool(forKey: "adaptivePacing") }
 }
 
 /// Decides when Neural's model is slow enough that the Mac is busy: 16 ms or more (normal play is ~9-13, a busy

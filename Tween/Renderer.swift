@@ -58,6 +58,7 @@ final class Renderer: NSObject {
     private let frameGenLock = NSLock()
     private var frameGenSetting: (method: FrameGenMethod, target: FrameGenTarget)?
     private var lastReal: Frame?   // render thread only
+    private var pacer = AdaptivePacer()   // render thread only
 
     /// Motion guard: when the picture slid further than `pixels` between two real frames (a very fast
     /// turn), or still differs by more than `cutError` once lined up (a camera cut, or a slide too fast
@@ -532,7 +533,7 @@ final class Renderer: NSObject {
         visibilityLock.lock()
         defer { visibilityLock.unlock() }
         guard visible else { return false }
-        if resyncNeeded { resyncNeeded = false; lastReal = nil }
+        if resyncNeeded { resyncNeeded = false; lastReal = nil; pacer.reset() }
         return true
     }
 
@@ -560,7 +561,7 @@ final class Renderer: NSObject {
         if frame.isNew && isMeasuringQuality { collectForQuality(frame.buffer) }
         // A measurement pauses generation so the frames it looks at are the card's own, undistributed.
         guard let fg = frameGen, frame.isNew, !isMeasuringQuality else {
-            if frameGen == nil { lastReal = nil; lastPair = nil; scaledInputs.removeAll() }   // nothing to compare: hold no buffers
+            if frameGen == nil { lastReal = nil; lastPair = nil; scaledInputs.removeAll(); pacer.reset() }   // nothing to compare: hold no buffers
             draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
             recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
             return
@@ -618,11 +619,14 @@ final class Renderer: NSObject {
                                                  modelCost: max(modelMs, 8) / 1000, drawLead: drawLeadMs / 1000)
                     if fit < wanted { wanted = fit; slots = fit + 1; fitted = true }
                 }
-                let slot = gap / Double(slots)
+                let adaptive = adaptivePacing
+                let pacedGap = adaptive ? pacer.pacedGap(for: gap) : gap
+                let slot = pacedGap / Double(slots)
                 let midBegan = CACurrentMediaTime()
                 var reason = "none"
                 var made = 0
                 var lastDrawn: DrawTiming?
+                var gapLead = 0.0
                 // Fast Neural: the model works on 720p copies made on the GPU; full size passes straight through.
                 let modelPrev = wanted > 0 && !skipMid && !tooFast ? modelInput(prev.buffer, arrival: prev.arrivalTime, for: interpolator) : nil
                 let modelCur = modelPrev == nil ? nil : modelInput(frame.buffer, arrival: frame.arrivalTime, for: interpolator)
@@ -633,20 +637,25 @@ final class Renderer: NSObject {
                         // call against the slot up front used to reject nearly every gap - the render thread
                         // starts each gap a few milliseconds late, because it was drawing the previous real
                         // frame - so this asks the only question that matters: is there still time to show it?
-                        let deadline = frame.arrivalTime + Double(index) * slot
-                        if CACurrentMediaTime() > deadline { reason = "pre\(index)"; break }
+                        let baseDeadline = frame.arrivalTime + Double(index) * slot
+                        if CACurrentMediaTime() > baseDeadline { reason = "pre\(index)"; break }
                         let callBegan = CACurrentMediaTime()
                         guard let mid = interpolator.midpoint(previous: modelPrev, previousTime: prev.arrivalTime,
                                                               current: modelCur, currentTime: frame.arrivalTime,
                                                               phase: Double(index) / Double(slots)) else { reason = "nil\(index)"; break }
-                        recentMidMs.append((CACurrentMediaTime() - callBegan) * 1000)
+                        let now = CACurrentMediaTime()
+                        recentMidMs.append((now - callBegan) * 1000)
                         engineMs = interpolator.lastEngineMs
                         wakeMs = interpolator.lastWakeMs
                         if recentMidMs.count > 12 { recentMidMs.removeFirst() }
                         modelMs = recentMidMs.sorted()[recentMidMs.count / 2]
+                        if adaptive && index == 1 {
+                            gapLead = pacer.recordWork(now - showBegan, slot: slot, slots: slots)
+                        }
                         // Sleep to the slot *minus* the time the draw itself costs, so the frame is presented
                         // at the slot rather than a few milliseconds after it (that late-by-a-draw pattern is
                         // what makes the spacing wobble).
+                        let deadline = baseDeadline - gapLead
                         let wait = deadline - CACurrentMediaTime() - drawLeadMs / 1000
                         if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
                         lastDrawn = draw(mid, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime, generated: true)
@@ -702,7 +711,8 @@ final class Renderer: NSObject {
 
                 if made > 0 {
                     let backlog = max(showBegan - frame.arrivalTime, 0)
-                    let deadline = frame.arrivalTime + gap - min(backlog, 0.004)
+                    let drawTrim = adaptive ? drawLeadMs / 1000 : 0
+                    let deadline = frame.arrivalTime + pacedGap - gapLead - min(backlog, 0.004) - drawTrim
                     let wait = deadline - CACurrentMediaTime()
                     r.sleepAsked = wait * 1000
                     let sleptAt = CACurrentMediaTime()
@@ -782,10 +792,67 @@ final class Renderer: NSObject {
 
     private let fillDropsLock = NSLock()
     private var fillDropsSetting = true
+    private var adaptivePacingSetting = true
     /// Smooth frame drops (Frame Gen panel): fit the generated frames to what the model can make in a long gap.
     var fillDrops: Bool {
         get { fillDropsLock.lock(); defer { fillDropsLock.unlock() }; return fillDropsSetting }
         set { fillDropsLock.lock(); fillDropsSetting = newValue; fillDropsLock.unlock() }
+    }
+    /// Adaptive pacing: smooth USB arrival jitter and shift generated + real frames earlier when the model
+    /// finishes with headroom, keeping 16.7 ms spacing while cutting delay.
+    var adaptivePacing: Bool {
+        get { fillDropsLock.lock(); defer { fillDropsLock.unlock() }; return adaptivePacingSetting }
+        set { fillDropsLock.lock(); adaptivePacingSetting = newValue; fillDropsLock.unlock() }
+    }
+
+    /// Smooths the capture gap and shifts generated + real frame deadlines earlier when the model finishes
+    /// well before the half-gap slot (e.g., Fast Neural at ~5.5 ms vs 16.7 ms). Both frames shift by the same
+    /// `phaseLead`, so spacing stays an even `pacedGap / 2` while delay drops and queue collisions vanish.
+    struct AdaptivePacer {
+        private(set) var smoothedGap = 0.0
+        private(set) var phaseLead = 0.0
+        private var recentWork: [Double] = []
+        /// Extra headroom above the 85th-percentile work time so small model wobbles don't miss the slot.
+        static let headroom = 0.0015
+        /// Most the phase offset can move in one gap (0.5 ms), so transitions are invisible.
+        static let maxStep = 0.0005
+
+        mutating func reset() {
+            smoothedGap = 0
+            phaseLead = 0
+            recentWork.removeAll(keepingCapacity: true)
+        }
+
+        /// Exponentially smoothed gap for steady rates; jumps immediately on a real rate change or dropped frame.
+        mutating func pacedGap(for rawGap: Double) -> Double {
+            if smoothedGap == 0 || abs(rawGap - smoothedGap) > smoothedGap * 0.20 {
+                smoothedGap = rawGap
+            } else {
+                smoothedGap = smoothedGap * 0.85 + rawGap * 0.15
+            }
+            return smoothedGap
+        }
+
+        /// Updates the phase lead from this gap's work time (guard + scale + model, seconds) and returns it.
+        mutating func recordWork(_ workSeconds: Double, slot: Double, slots: Int) -> Double {
+            recentWork.append(workSeconds)
+            if recentWork.count > 16 { recentWork.removeFirst() }
+            let wanted: Double
+            if slots == 2 {
+                let sorted = recentWork.sorted()
+                let p85 = sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.85))]
+                wanted = max(0, min(slot - (p85 + Self.headroom), slot * 0.65))
+            } else {
+                wanted = 0
+            }
+            let delta = wanted - phaseLead
+            if abs(delta) <= Self.maxStep {
+                phaseLead = wanted
+            } else {
+                phaseLead += delta > 0 ? Self.maxStep : -Self.maxStep
+            }
+            return phaseLead
+        }
     }
 
     /// The most evenly spaced frames, up to `wanted`, the model can make in time: frame i of k is due at
@@ -843,6 +910,7 @@ final class Renderer: NSObject {
         loopbackLock.lock(); loopbackTest = nil; loopbackLock.unlock()
         duplicates.wantsMean = false
         lastReal = nil   // pace from the next live frame
+        pacer.reset()
         done(test.result)
         wake.signal()     // show the live picture again straight away
         return true
@@ -936,6 +1004,7 @@ final class Renderer: NSObject {
             if frozenPair != nil {
                 frozenPair = nil
                 lastReal = nil      // pace from the next frame, not one from before the freeze
+                pacer.reset()
                 wake.signal()       // the mailbox may already hold a frame: show it now
             }
             return false

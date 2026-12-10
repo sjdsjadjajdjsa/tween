@@ -20,6 +20,7 @@ enum SettingKey {
             Features.moreButton: true,
             Features.busyHint: true,
             "realtimePacing": true,
+            "adaptivePacing": true,
             introEnabled: true,
             introSounds: true,
             appearance: Appearance.auto.rawValue,
@@ -117,6 +118,7 @@ struct SettingsCard: View {
     @AppStorage(Features.verticalCompare) private var verticalOn = false
     @AppStorage(Features.busyHint) private var busyHintOn = true
     @AppStorage("realtimePacing") private var realtimeOn = true
+    @AppStorage("adaptivePacing") private var adaptiveOn = true
     @AppStorage(Features.loopback) private var loopbackOn = true
     @AppStorage(Features.moreButton) private var moreOn = true
 
@@ -181,6 +183,11 @@ struct SettingsCard: View {
                             .help("The stats pill says \"Mac busy\" when other apps slow Neural's model down enough that smooth frames arrive late.")
                         feature("Real-time pacing", $realtimeOn)
                             .help("Tween's drawing thread runs at real-time priority, so each smooth frame is shown on time instead of ~2 ms late.")
+                    }
+                    GridRow {
+                        feature("Adaptive pacing", $adaptiveOn)
+                            .help("Smooths capture-card jitter and shows frames earlier when Neural finishes with headroom, keeping 60 fps spacing with lower delay.")
+                        Color.clear.frame(height: 1)
                     }
                 }
                 .toggleStyle(.switch)

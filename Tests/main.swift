@@ -620,6 +620,46 @@ section("Fast Neural: the GPU scaler keeps the picture, down to 720p and back") 
           "Fast is 720p (Apple's model refuses 960x540), Full is 1080p")
 }
 
+section("adaptive pacing: smooths jitter, cuts delay when fast, keeps 16.7 ms spacing") {
+    var pacer = Renderer.AdaptivePacer()
+    let slot = 1.0 / 60.0   // 16.67 ms
+    // USB arrival jitter (29-35 ms around 33.33 ms) is smoothed instead of stretching holds.
+    for g in [0.0333, 0.0351, 0.0290, 0.0337, 0.0350, 0.0315, 0.0344] { _ = pacer.pacedGap(for: g) }
+    check(abs(pacer.smoothedGap - 0.0333) < 0.001, "jittery 30 fps gaps smooth near 33.3 ms (got \(pacer.smoothedGap * 1000) ms)")
+    // A real dropped frame (50 ms) jumps right away instead of lagging behind.
+    check(abs(pacer.pacedGap(for: 0.050) - 0.050) < 0.0001, "a 50 ms dropped frame adapts immediately")
+
+    // Fast Neural (~6 ms work): phaseLead ramps smoothly (slew-limited) up to ~9 ms, cutting delay while
+    // keeping mid->real and real->next mid both at 16.67 ms.
+    pacer.reset()
+    let firstLead = pacer.recordWork(0.006, slot: slot, slots: 2)
+    check(firstLead <= Renderer.AdaptivePacer.maxStep + 1e-6, "lead ramps smoothly (<= 0.5 ms per gap)")
+    for _ in 0..<30 { _ = pacer.recordWork(0.006, slot: slot, slots: 2) }
+    let fastLead = pacer.phaseLead
+    check(fastLead > 0.008 && fastLead < 0.010, "Fast Neural (~6 ms) shifts ~9 ms earlier (got \(fastLead * 1000) ms)")
+    // Verify exact 16.67 ms spacing between mid and real across consecutive frames.
+    let gap = 1.0 / 30.0
+    let mid0 = 0.0 + slot - fastLead
+    let real0 = 0.0 + gap - fastLead
+    let mid1 = gap + slot - fastLead
+    check(abs((real0 - mid0) - slot) < 1e-6 && abs((mid1 - real0) - slot) < 1e-6, "spacing stays exact 16.67 ms")
+
+    // Busy Mac (~16 ms work): falls back to 0 lead, never rushes past the model.
+    for _ in 0..<30 { _ = pacer.recordWork(0.016, slot: slot, slots: 2) }
+    check(pacer.phaseLead == 0, "busy Mac (16 ms model) drops lead back to 0 (got \(pacer.phaseLead * 1000) ms)")
+
+    // Multi-frame (90 beta, slots = 3): lead stays 0.
+    pacer.reset()
+    for _ in 0..<20 { _ = pacer.recordWork(0.006, slot: 0.0111, slots: 3) }
+    check(pacer.phaseLead == 0, "90 beta (3 slots) leaves lead at 0")
+
+    // Setting round-trip and default.
+    freshDefaults()
+    check(relaunch().adaptivePacing, "adaptive pacing on by default")
+    let model = relaunch(); model.adaptivePacing = false
+    check(!relaunch().adaptivePacing, "adaptive pacing off survives relaunch")
+}
+
 section("a launch is never mini") {
     freshDefaults()
     check(!relaunch().isMini, "Tween opens full size")

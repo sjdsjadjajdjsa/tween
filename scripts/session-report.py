@@ -67,7 +67,8 @@ def summarise(sessions):
                      "fullscreen" if f.get("fullscreen") == "yes" else "window",
                      "recording" if f.get("rec") == "on" else "-", "instant" if f.get("instant") == "on" else "vsync",
                      "drop fill off" if f.get("drops") == "off" else "-",
-                     "realtime off" if f.get("rt") == "off" else "-")
+                     "realtime off" if f.get("rt") == "off" else "-",
+                     "adaptive off" if f.get("ap") == "off" else "-")
             by_setup.setdefault(setup, []).append(f)
         for setup, rows in by_setup.items():
             if len(rows) < 5:      # under ten seconds says nothing
