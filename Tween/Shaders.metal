@@ -278,6 +278,13 @@ static inline float3 tween_shown(texture2d<float> luma, sampler s, float2 uv, fl
     return tween_grade(saturate(rgb), pixel, colour, lut);
 }
 
+// The same pixel with nothing applied: the original side of Record Compare.
+static inline float3 tween_shown_raw(texture2d<float> luma, sampler s, float2 uv, float2 cbcr) {
+    float y = (luma.sample(s, uv).r - 16.0 / 255.0) * (255.0 / 219.0);
+    float2 c = (cbcr - 128.0 / 255.0) * (255.0 / 224.0);
+    return saturate(float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x));
+}
+
 // Where an output pixel reads from in its 1920x1080 source. Side by side and plain: the same place.
 // Stacked (9:16, 1080x1920): each half is 1080x960, filled by the middle 1215x1080 of the frame
 // (9:8 of a 16:9 picture = 81/128 of its width), so nothing is squeezed.
@@ -317,7 +324,9 @@ kernel void record_kernel(texture2d<float> leftY [[texture(0)]], texture2d<float
             uint2 px = gid * 2 + uint2(i, j);
             float2 uv = (float2(px) + 0.5) / float2(size);
             float2 src = record_source(uv, stacked, left);
-            float3 rgb = left ? tween_shown(leftY, s, src, float2(px), cbcr, params.y, colour, lut)
+            // The original side is the card's picture untouched (no look, sharpening or deband), as in the
+            // live Compare; the right side, and a plain Record, are what Tween shows.
+            float3 rgb = left ? tween_shown_raw(leftY, s, src, cbcr)
                               : tween_shown(rightY, s, src, float2(px), cbcr, params.y, colour, lut);
             if (compare) {
                 float4 o = overlay.sample(s, uv);

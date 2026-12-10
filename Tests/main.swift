@@ -223,7 +223,7 @@ section("the colour presets keep greys grey and mid-grey's brightness, and grade
         return CVMetalTextureGetTexture(t!)!
     }
     /// One flat NV12 colour through the recording kernel with a look: the (Y, Cb, Cr) that comes out.
-    func graded(y: UInt8, cb: UInt8, cr: UInt8, _ look: Renderer.ColourUniforms) -> (Int, Int, Int) {
+    func graded(y: UInt8, cb: UInt8, cr: UInt8, _ look: Renderer.ColourUniforms, mode: Float = 0, atX: Int = 960) -> (Int, Int, Int) {
         let source = nv12Frame { _, _ in y }
         CVPixelBufferLockBaseAddress(source, [])
         let c = CVPixelBufferGetBaseAddressOfPlane(source, 1)!.assumingMemoryBound(to: UInt8.self)
@@ -237,11 +237,13 @@ section("the colour presets keep greys grey and mid-grey's brightness, and grade
         let commands = queue.makeCommandBuffer()!, encoder = commands.makeComputeCommandEncoder()!
         encoder.setComputePipelineState(pipeline)
         let ty = texture(source, 0, .r8Unorm), tc = texture(source, 1, .rg8Unorm)
-        for (i, t) in [ty, tc, ty, tc, ty].enumerated() { encoder.setTexture(t, index: i) }
+        // An empty overlay: Compare draws its divider and labels from it.
+        let clear = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1920, height: 1080, mipmapped: false))!
+        for (i, t) in [ty, tc, ty, tc, clear].enumerated() { encoder.setTexture(t, index: i) }
         encoder.setTexture(texture(output!, 0, .r8Unorm, write: true), index: 5)
         encoder.setTexture(texture(output!, 1, .rg8Unorm, write: true), index: 6)
         encoder.setTexture(lut.texture, index: 7)
-        var params = SIMD2<Float>(0, 0), colour = look
+        var params = SIMD2<Float>(mode, 0), colour = look
         encoder.setBytes(&params, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
         encoder.setBytes(&colour, length: MemoryLayout<Renderer.ColourUniforms>.stride, index: 1)
         encoder.dispatchThreads(MTLSize(width: 960, height: 540, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
@@ -250,7 +252,8 @@ section("the colour presets keep greys grey and mid-grey's brightness, and grade
         let oy = CVPixelBufferGetBaseAddressOfPlane(output!, 0)!.assumingMemoryBound(to: UInt8.self)
         let oc = CVPixelBufferGetBaseAddressOfPlane(output!, 1)!.assumingMemoryBound(to: UInt8.self)
         let yRow = CVPixelBufferGetBytesPerRowOfPlane(output!, 0), cRow = CVPixelBufferGetBytesPerRowOfPlane(output!, 1)
-        let result = (Int(oy[540 * yRow + 960]), Int(oc[270 * cRow + 960]), Int(oc[270 * cRow + 961]))
+        let cx = atX / 2 * 2
+        let result = (Int(oy[540 * yRow + atX]), Int(oc[270 * cRow + cx]), Int(oc[270 * cRow + cx + 1]))
         CVPixelBufferUnlockBaseAddress(output!, .readOnly)
         return result
     }
@@ -280,6 +283,13 @@ section("the colour presets keep greys grey and mid-grey's brightness, and grade
     let angle = abs(atan2(after.1, after.0) - atan2(before.1, before.0)) * 180 / .pi
     check(hypot(after.0, after.1) > hypot(before.0, before.1) * 1.1, "Vivid strengthens a dull colour")
     check(angle < 6, "and keeps its hue (moved \(String(format: "%.1f", angle))°)")
+    // Record Compare (side by side): the original half is untouched by the look, Tween's half has it.
+    let sideBySide = CompareRecorder.Kind.compare.mode
+    let original = graded(y: 126, cb: 128, cr: 128, uniforms("warm"), mode: sideBySide, atX: 480)
+    let tweens = graded(y: 126, cb: 128, cr: 128, uniforms("warm"), mode: sideBySide, atX: 1440)
+    check(abs(original.1 - 128) <= 1 && abs(original.2 - 128) <= 1 && abs(original.0 - 126) <= 1,
+          "Record Compare's original half has no look (Y \(original.0), Cb \(original.1), Cr \(original.2))")
+    check(tweens.1 < 127 && tweens.2 > 129, "and Tween's half has it (Cb \(tweens.1), Cr \(tweens.2))")
 }
 
 section("recording keeps the picture's colour") {

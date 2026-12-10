@@ -85,6 +85,8 @@ final class Renderer: NSObject {
         var temperature: Float
         var dither: Float
     }
+    /// No look at all: the original side of Compare and Record Compare.
+    static let untouched = ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0)
     private var motionGuardSetting: MotionGuard?
     func setMotionGuard(_ setting: MotionGuard?) {
         frameGenLock.lock(); motionGuardSetting = setting; frameGenLock.unlock()
@@ -1058,15 +1060,19 @@ final class Renderer: NSObject {
         let frameAspect = Float(CVPixelBufferGetWidth(pair.real)) / Float(CVPixelBufferGetHeight(pair.real))
         var scale = Self.fitScale(frameAspect: frameAspect, viewAspect: Float(size.width / size.height))
         let split = Self.compareSplitX(divider: divider, scaleX: scale.x, drawableWidth: Int(size.width))
-        var sharpenAmount = sharpen
-        var colour = self.colour
+        // The original (left) is the card's picture exactly as it came in: no colour look, sharpening or deband,
+        // so the difference Tween makes is plain to see. The right side is what Tween shows.
+        let shownSharpen = sharpen, shownColour = self.colour
         encoder.setRenderPipelineState(nv12Pipeline)
         encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-        encoder.setFragmentBytes(&sharpenAmount, length: MemoryLayout<Float>.stride, index: 1)
-        encoder.setFragmentBytes(&colour, length: MemoryLayout<ColourUniforms>.stride, index: 2)
         encoder.setFragmentTexture(lut.texture, index: 3)
         let height = Int(size.height)
         for (y, c, x, w) in [(realY, realC, 0, split), (genY, genC, split, Int(size.width) - split)] where w > 0 {
+            let original = x == 0
+            var sharpenAmount: Float = original ? 0 : shownSharpen
+            var colour = original ? Self.untouched : shownColour
+            encoder.setFragmentBytes(&sharpenAmount, length: MemoryLayout<Float>.stride, index: 1)
+            encoder.setFragmentBytes(&colour, length: MemoryLayout<ColourUniforms>.stride, index: 2)
             encoder.setScissorRect(MTLScissorRect(x: x, y: 0, width: w, height: height))
             encoder.setFragmentTexture(CVMetalTextureGetTexture(y), index: 0)
             encoder.setFragmentTexture(CVMetalTextureGetTexture(c), index: 1)
