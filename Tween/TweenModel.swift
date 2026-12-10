@@ -18,6 +18,10 @@ final class TweenModel {
     var gameFPS: Double = 0
     var shownFPS: Double = 0
     var latencyMs: Double = 0
+    /// Neural's model is running slow because the Mac is busy elsewhere, so generated frames start missing
+    /// their slot. The stats pill says so; nothing changes on its own.
+    var macBusy = false
+    @ObservationIgnored private var busyWatch = MacBusyWatch()
 
     /// True once the first frame from the card is on screen (the loading screen waits for this).
     var firstFrameShown = false
@@ -162,6 +166,18 @@ final class TweenModel {
         didSet { Self.defaults.set(motionGuardLevel, forKey: Keys.motionGuard); applyMotionGuard() }
     }
 
+    /// Real-time pacing (render thread on a time-constraint policy). Read from defaults and watched, so it can be
+    /// flipped while Tween runs: `defaults write io.github.sjdsjadjajdjsa.tween realtimePacing -bool NO`.
+    var realtimePacing = true {
+        didSet {
+            renderer?.realtimePacing = realtimePacing
+            if Self.defaults.object(forKey: Keys.realtimePacing) as? Bool != realtimePacing {
+                Self.defaults.set(realtimePacing, forKey: Keys.realtimePacing)
+            }
+        }
+    }
+    @ObservationIgnored private var realtimeWatch: NSKeyValueObservation?
+
     /// Smooth frame drops: when the game drops a frame, make the frames that fit instead of a hole.
     var fillDrops = true {
         didSet { Self.defaults.set(fillDrops, forKey: Keys.fillDrops); renderer?.fillDrops = fillDrops }
@@ -245,7 +261,7 @@ final class TweenModel {
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
         static let reopenMini = "reopenMini"
-        static let fillDrops = "fillDrops"
+        static let fillDrops = "fillDrops", realtimePacing = "realtimePacing"
     }
 
     /// A short note that fades out, e.g. after saving a screenshot.
@@ -333,10 +349,16 @@ final class TweenModel {
         }
         motionGuardLevel = d.string(forKey: Keys.motionGuard) ?? "gentle"
         fillDrops = d.object(forKey: Keys.fillDrops) as? Bool ?? true
+        realtimePacing = d.object(forKey: Keys.realtimePacing) as? Bool ?? true
+        realtimeWatch = d.observe(\.realtimePacing, options: [.new]) { [weak self] defaults, _ in
+            let on = defaults.object(forKey: Keys.realtimePacing) as? Bool ?? true
+            DispatchQueue.main.async { if self?.realtimePacing != on { self?.realtimePacing = on } }
+        }
         applyMotionGuard()
         // Pushed again explicitly: the didSets above ran before these were all loaded.
         renderer?.instant = instant
         renderer?.fillDrops = fillDrops
+        renderer?.realtimePacing = realtimePacing
         renderer?.setSharpen(Float(sharpen))
         applyColour()
         renderer?.onFirstPresent = { [weak self] in
@@ -484,6 +506,8 @@ final class TweenModel {
             self.latencyMs = s.latencyMs
             self.generatedFPS = s.generatedFPS
             self.applyLipSync()
+            let busy = self.busyWatch.update(modelMs: renderer.modelMs, generating: s.generatedFPS >= 5 && !self.isMini)
+            if busy != self.macBusy { self.macBusy = busy }
             self.logTick += 1
             if self.logTick % 4 == 0 { self.outputDevice = AudioRoute.outputName() }
             if self.logTick % 8 == 0 { self.appendLog(s) }
@@ -497,10 +521,10 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ drops=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ drops=%@ rt=%@ busy=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
-                          instant ? "on" : "off", frameGenLabel, motionGuardLevel, fillDrops ? "on" : "off",
+                          instant ? "on" : "off", frameGenLabel, motionGuardLevel, fillDrops ? "on" : "off", realtimePacing ? "on" : "off", macBusy ? "yes" : "no",
                           fullscreen ? "yes" : "no", isMini ? "yes" : "no", isComparing ? "on" : "off", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
                           renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,
@@ -872,5 +896,32 @@ final class TweenModel {
             try? await Task.sleep(for: .seconds(2.5))
             if self.toast == text { self.toast = nil }
         }
+    }
+}
+
+extension UserDefaults {
+    /// For KVO: the key path matches the defaults key, so a change from `defaults write` is seen live.
+    @objc dynamic var realtimePacing: Bool { bool(forKey: "realtimePacing") }
+}
+
+/// Decides when Neural's model is slow enough that the Mac is busy: 16 ms or more (normal play is ~9-13, a busy
+/// Mac 17-19, the slot 16.7) for 3 s in a row, and clear again under 14 ms for 5 s, so it never flickers.
+/// Fed four times a second.
+struct MacBusyWatch {
+    static let busyMs = 16.0, calmMs = 14.0
+    static let ticksToSet = 12, ticksToClear = 20
+    private(set) var busy = false
+    private var run = 0
+
+    mutating func update(modelMs: Double, generating: Bool) -> Bool {
+        guard generating, modelMs.isFinite, modelMs > 0 else { busy = false; run = 0; return busy }
+        if busy {
+            run = modelMs < Self.calmMs ? run + 1 : 0
+            if run >= Self.ticksToClear { busy = false; run = 0 }
+        } else {
+            run = modelMs >= Self.busyMs ? run + 1 : 0
+            if run >= Self.ticksToSet { busy = true; run = 0 }
+        }
+        return busy
     }
 }

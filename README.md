@@ -57,6 +57,8 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 | **Bottom bar** | Screenshot, Record, Compare and Mini, with everything else (Record Compare, Live Text, Diagnostics, Reconnect, Fullscreen, Settings) one click away under **More**. Only up while your pointer is at the bottom edge. |
 | **Feature switches** | Settings → Features turns each optional feature off on its own. None of them does any work until you use it. |
 | **Mini window** (⌃⌘P) | A small Tween in a corner, always on top, for when you're working in other apps. 16:9, drag it anywhere, resize it, and it remembers where you put it, and whether you quit in mini. Frame generation pauses while it's small (measured ~5 ms delay, 60 fps), and the full window comes back exactly as it was. |
+| **Real-time pacing** | Tween's drawing thread runs at real-time priority, so each smooth frame lands on its slot instead of ~2 ms late (a normal thread's sleep overshoot, measured). Same work, no extra CPU. |
+| **Mac busy hint** | When other apps slow Neural's model down enough that smooth frames start arriving late, the stats pill says **Mac busy**. |
 | **Honest stats** | Signal, real game FPS (repeats are detected, not counted), frames on screen, Mac delay, frame spacing, and the audio queue live in `live.log`. |
 | **Diagnostics card** | The last two minutes of delay as a graph, where each generated frame's time went, and a PSNR quality check on your own picture. |
 | **Hotkeys** | `⌃⌘S` screenshot · `⌃⌘R` record · `⌃⌘C` compare · `⌃⌘T` Live Text · `⌃⌘P` mini window · `⌃⌘M` next method · `⌃⌘G` next guard · `⌃⌘F` fullscreen · `⌘,` settings. All in the **Play** menu too. |

@@ -290,6 +290,7 @@ struct ContentView: View {
 private struct StatsPill: View {
     let model: TweenModel
     var onOpen: () -> Void = {}
+    @AppStorage(Features.busyHint) private var busyHintOn = true
 
     var body: some View {
         HStack(spacing: 14) {
@@ -314,6 +315,12 @@ private struct StatsPill: View {
                 }
                 Stat(label: "Mac delay", value: model.latencyMs > 0 ? String(format: "%.1f ms", model.latencyMs) : "—")
                     .help("From the frame reaching your Mac to it being on screen. The capture card's own delay can't be seen by software.")
+                if model.macBusy && busyHintOn {
+                    // Plain text in the pill (only up while the pointer is at the top): nothing new over the picture.
+                    Label("Mac busy", systemImage: "gauge.with.dots.needle.67percent")
+                        .foregroundStyle(.orange)
+                        .help("Neural's model is slower than usual because the Mac is busy with something else, so some smooth frames arrive late. Closing heavy apps helps.")
+                }
                 if !model.hasAudio {
                     Label("No sound", systemImage: "speaker.slash").foregroundStyle(.secondary)
                 }

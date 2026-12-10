@@ -282,6 +282,16 @@ CJ's heavy GTA 6 scenes (Series S) dip to 25-27 FPS. A dropped game frame makes 
 - **One window:** the scene is `Window("Tween", id: "main")`, not `WindowGroup`, so there is no File → New Window and no ⌘N. One capture card feeds one picture.
 - Tests: `fullFrame` (wrong aspect fixed, top edge kept, too tall shrunk onto the screen, a right frame untouched).
 
+## Real-time pacing and the Mac busy hint (2026-12-09; item 3 of next-plan)
+
+- **Why:** the render thread paces generated frames with `usleep`. An offline probe (600 sleeps toward an 8 ms deadline) showed that an ordinary `.userInteractive` thread wakes **~2 ms late** (p50 1.9, p99 2.0, idle or with every core loaded), while a `THREAD_TIME_CONSTRAINT_POLICY` thread wakes **0.003-0.015 ms** late. So every generated frame was landing ~2 ms after its slot.
+- **What:** `Renderer.setRenderThreadRealtime` (period 1/60 s, computation 5 ms, constraint 1/60 s, preemptible). The render loop applies it after each wake when the setting changes (`applyPacingPolicy`), so it can flip live. Off puts the standard policy back at `.userInteractive`. The kernel demotes a real-time thread that overruns, so a stuck draw can't hog a core. Capture stays on its `.userInteractive` queue, and audio is CoreAudio's own real-time thread.
+- **Switch:** Settings → Features → **Real-time pacing** (`realtimePacing`, default on). `TweenModel` watches the defaults key with KVO, so `defaults write io.github.sjdsjadjajdjsa.tween realtimePacing -bool NO` flips it while Tween runs. That's how the A/B was done. `live.log` has `rt=on/off`, and `session-report.py` splits on it.
+- **Same-launch A/B (5:41 PM, 30 fps game, window):** on 206 s at 37.3 ms delay, present 4.6, spacing p95 **23.9**, 60 shown; off 60 s at 37.5 ms, present 4.3, p95 **25.1**, 59 shown. A small gain with no cost. The rest of the p95 is the model's own 15 ms against the 16.7 ms slot.
+- **Mac busy hint:** `MacBusyWatch` (TweenModel.swift) sets when the model median is ≥16 ms for 3 s while generating, and clears under 14 ms for 5 s, so it never flickers. `macBusy` shows an orange "Mac busy" in the stats pill (only up while the pointer is at the top) and is logged as `busy=`. Switch: Settings → Features → **Mac busy hint** (`featureBusyHint`). Not yet seen firing in real play: it needs a heavy app running alongside.
+- **Not done:** a 40 fps feed (the Xbox dashboard) shows spacing p95 ~46 ms with either setting. That comes from the content (uneven gaps), not from pacing.
+- Tests: the policy switching both ways, sleeps waking on time, the setting round trip, and the busy watch (set, clear, no flicker, stop).
+
 ## Strength controls and UI tidy (2026-12-09; item 2 of next-plan)
 
 - **Night mode strength** (`nightStrength` low/medium/high, `NightStrength.curve` in `AudioOut.swift`): Low -24 dB 2:1 +5, Medium -30 3:1 +8 (the original), High -36 4:1 +12. Picker under the switch while it is on.

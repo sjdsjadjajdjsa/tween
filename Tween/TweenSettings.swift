@@ -18,6 +18,8 @@ enum SettingKey {
             Features.verticalCompare: false,
             Features.loopback: true,
             Features.moreButton: true,
+            Features.busyHint: true,
+            "realtimePacing": true,
             introEnabled: true,
             introSounds: true,
             appearance: Appearance.auto.rawValue,
@@ -60,6 +62,8 @@ enum Features {
     static let loopback = "featureLoopback"
     /// The bottom bar keeps four buttons and tucks the rest behind More; off puts every button in one row.
     static let moreButton = "featureMoreButton"
+    /// "Mac busy" in the stats pill when Neural's model runs slow.
+    static let busyHint = "featureBusyHint"
 
     static func isOn(_ key: String) -> Bool { UserDefaults.standard.bool(forKey: key) }
 }
@@ -110,6 +114,8 @@ struct SettingsCard: View {
     @AppStorage(Features.shortcuts) private var shortcutsOn = true
     @AppStorage(Features.shareAfter) private var shareAfterOn = true
     @AppStorage(Features.verticalCompare) private var verticalOn = false
+    @AppStorage(Features.busyHint) private var busyHintOn = true
+    @AppStorage("realtimePacing") private var realtimeOn = true
     @AppStorage(Features.loopback) private var loopbackOn = true
     @AppStorage(Features.moreButton) private var moreOn = true
 
@@ -168,6 +174,12 @@ struct SettingsCard: View {
                             .help("Record Compare makes a 9:16 video for Shorts and TikTok: the original on top, Neural below.")
                         feature("More button", $moreOn)
                             .help("The bottom bar shows Screenshot, Record, Compare and Mini, with the rest under More. Off puts every button in one row.")
+                    }
+                    GridRow {
+                        feature("Mac busy hint", $busyHintOn)
+                            .help("The stats pill says \"Mac busy\" when other apps slow Neural's model down enough that smooth frames arrive late.")
+                        feature("Real-time pacing", $realtimeOn)
+                            .help("Tween's drawing thread runs at real-time priority, so each smooth frame is shown on time instead of ~2 ms late.")
                     }
                 }
                 .toggleStyle(.switch)

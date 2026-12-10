@@ -9,6 +9,7 @@ Tween's one rule: **nothing ships that adds delay, stutter or a noticeable CPU o
 
 ## Shipped
 
+- **Real-time pacing and the Mac busy hint** (2026-12-09), each with a switch in Settings → Features. Same-launch real play: spacing p95 23.9 ms with real-time pacing on and 25.1 with it off, at 37.3 / 37.5 ms delay and 60 shown.
 - **New look** (2026-12-09): the loading screen's drops are clear water on a deep blue-black sky (smooth joins, no stray glints), and every panel and Settings uses one grouped layout with each note under its control. Panels that are too tall for the window now scroll instead of pushing the picture down. Real play: commit → screen 4.6 ms with the new panels against 4.5 before, delay unchanged.
 - **Strength controls** (2026-12-09): Night mode and Deband at Low / Medium / High (Medium is the original), and a ±40 ms lip sync fine-tune on top of Auto. At Medium and Auto nothing changes. CJ: "look pretty good". The one launch with them showed 41.7 ms against 39.7 the launch before, with identical settings and shader work, so a same-launch on/off A/B is still owed.
 - **Bottom bar More button** (2026-12-09): four everyday buttons plus a **More** panel for the rest; Settings → Features → More button puts them back in one row. Real play: Neural 39.7 ms delay, 60 shown, against 39.3 ms in the launch before.

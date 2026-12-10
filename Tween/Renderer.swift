@@ -266,6 +266,7 @@ final class Renderer: NSObject {
         let thread = Thread { [weak self] in
             while let self {
                 self.wake.wait()
+                self.applyPacingPolicy()
                 // Frozen for Compare: nothing new is drawn, and the frame waiting in the mailbox stays there
                 // (so the card stops waking this thread) until the picture goes live again.
                 if self.serviceCompare() { continue }
@@ -685,6 +686,54 @@ final class Renderer: NSObject {
     }
 
     // MARK: - Frame drops
+
+    /// Real-time pacing: the render thread runs under a time-constraint policy, so its pacing sleeps wake on
+    /// time. Measured offline (`usleep` toward an 8 ms deadline, 600 tries): an ordinary `.userInteractive`
+    /// thread wakes ~2 ms late (p50 1.9, p99 2.0, idle or loaded), a time-constraint one 0.003-0.015 ms late.
+    /// The kernel demotes a real-time thread that overruns its budget, so a stuck draw can't hog a core.
+    var realtimePacing: Bool {
+        get { fillDropsLock.lock(); defer { fillDropsLock.unlock() }; return realtimeWanted }
+        set { fillDropsLock.lock(); realtimeWanted = newValue; fillDropsLock.unlock() }
+    }
+    private var realtimeWanted = true
+    /// Render thread only: the policy the thread has now.
+    private var realtimeApplied = false
+
+    /// Render thread: switch the thread's scheduling when the setting changed.
+    private func applyPacingPolicy() {
+        let want = realtimePacing
+        guard want != realtimeApplied else { return }
+        realtimeApplied = want
+        _ = Self.setRenderThreadRealtime(want)
+    }
+
+    /// One wake per 60 Hz frame, up to 5 ms of CPU in it, done within the frame. Blocking (the model, a drawable)
+    /// does not count against the 5 ms. Off puts the thread back to the standard policy at `.userInteractive`.
+    @discardableResult
+    static func setRenderThreadRealtime(_ on: Bool) -> Bool {
+        let thread = pthread_mach_thread_np(pthread_self())
+        guard on else {
+            var standard = thread_standard_policy_data_t()
+            let ok = withUnsafeMutablePointer(to: &standard) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: 1) {
+                    thread_policy_set(thread, thread_policy_flavor_t(THREAD_STANDARD_POLICY), $0, 0)
+                }
+            } == KERN_SUCCESS
+            pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+            return ok
+        }
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        func ticks(_ ms: Double) -> UInt32 { UInt32(ms * 1e6 * Double(timebase.denom) / Double(timebase.numer)) }
+        var policy = thread_time_constraint_policy_data_t(period: ticks(1000.0 / 60), computation: ticks(5),
+                                                          constraint: ticks(1000.0 / 60), preemptible: 1)
+        let count = mach_msg_type_number_t(MemoryLayout<thread_time_constraint_policy_data_t>.size / MemoryLayout<integer_t>.size)
+        return withUnsafeMutablePointer(to: &policy) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                thread_policy_set(thread, thread_policy_flavor_t(THREAD_TIME_CONSTRAINT_POLICY), $0, count)
+            }
+        } == KERN_SUCCESS
+    }
 
     private let fillDropsLock = NSLock()
     private var fillDropsSetting = true

@@ -425,7 +425,7 @@ section("loopback test: times each flash coming back, ignores noise") {
 
 section("feature switches: all on except vertical clips, and off means off") {
     freshDefaults()
-    for key in [Features.compare, Features.mini, Features.liveText, Features.shortcuts, Features.shareAfter, Features.loopback, Features.moreButton] {
+    for key in [Features.compare, Features.mini, Features.liveText, Features.shortcuts, Features.shareAfter, Features.loopback, Features.moreButton, Features.busyHint] {
         check(Features.isOn(key), "\(key) is on by default")
     }
     check(!Features.isOn(Features.verticalCompare), "vertical Compare clips are off by default (Record Compare stays 16:9)")
@@ -517,6 +517,52 @@ section("strength controls: night mode, deband, lip sync fine-tune") {
     let repaired = relaunch()
     check(repaired.nightStrength == "medium", "an unknown strength reads Medium")
     check(repaired.lipSyncOffsetMs == 40, "an out-of-range fine-tune is clamped to 40")
+}
+
+section("real-time pacing: the render thread's policy switches both ways") {
+    var on = false, off = false, late = 1.0
+    let done = DispatchSemaphore(value: 0)
+    let t = Thread {
+        on = Renderer.setRenderThreadRealtime(true)
+        // A real-time thread wakes from a short sleep almost exactly on time (an ordinary one ~2 ms late).
+        var worst = 0.0
+        for _ in 0..<50 {
+            let start = DispatchTime.now().uptimeNanoseconds
+            usleep(4000)
+            worst = max(worst, Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6 - 4)
+        }
+        late = worst
+        off = Renderer.setRenderThreadRealtime(false)
+        done.signal()
+    }
+    t.qualityOfService = .userInteractive
+    t.start(); done.wait()
+    check(on, "the time-constraint policy is accepted")
+    check(late < 1.0, "and its sleeps wake on time (worst \(String(format: "%.3f", late)) ms late)")
+    check(off, "and the thread can go back to the standard policy")
+    freshDefaults()
+    check(relaunch().realtimePacing, "on by default")
+    let model = relaunch(); model.realtimePacing = false
+    check(!relaunch().realtimePacing, "off survives a relaunch")
+}
+
+section("Mac busy: slow model for 3 s sets it, 5 s calm clears it, no flicker") {
+    var w = MacBusyWatch()
+    for _ in 0..<11 { _ = w.update(modelMs: 18, generating: true) }
+    check(!w.busy, "under 3 s of slow frames is not busy yet")
+    check(w.update(modelMs: 18, generating: true), "3 s of 18 ms is busy")
+    for _ in 0..<10 { _ = w.update(modelMs: 15, generating: true) }
+    check(w.busy, "15 ms (between the limits) keeps it set")
+    for _ in 0..<19 { _ = w.update(modelMs: 11, generating: true) }
+    check(w.busy, "under 5 s of calm keeps it set")
+    check(!w.update(modelMs: 11, generating: true), "5 s of 11 ms clears it")
+    var blip = MacBusyWatch()
+    for i in 0..<40 { _ = blip.update(modelMs: i % 6 == 0 ? 12 : 17, generating: true) }
+    check(!blip.busy, "a slow stretch broken by normal frames never sets it")
+    var stop = MacBusyWatch()
+    for _ in 0..<12 { _ = stop.update(modelMs: 18, generating: true) }
+    check(!stop.update(modelMs: 18, generating: false), "frame gen stopping clears it at once")
+    check(!MacBusyWatch().busy, "starts clear")
 }
 
 section("a launch is never mini") {
