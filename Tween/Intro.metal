@@ -3,7 +3,8 @@ using namespace metal;
 
 // The loading screen: a dark galaxy sky where drops of glossy liquid drift, melt together into the
 // Tween mark (two drops, frame and frame, joined by a small one in between), then melt open into
-// the picture. Same palette as the GitHub banner: violet, ice blue and pink, slowly shimmering.
+// the picture. "Clear water" (CJ's pick, 2026-12-09): colourless drops on a deep blue-black sky,
+// lit by a cool white with a faint warm edge.
 
 struct IntroUniforms {
     float2 size;   // drawable size in pixels
@@ -47,12 +48,6 @@ static float fbm(float2 p) {
     return v;
 }
 
-/// Smooth minimum: where two shapes meet they flow into one instead of just overlapping.
-static float smin(float a, float b, float k) {
-    float h = max(k - abs(a - b), 0.0) / k;
-    return min(a, b) - h * h * k * 0.25;
-}
-
 static float easeInOut(float x) {
     x = saturate(x);
     return x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3.0) / 2;
@@ -60,15 +55,15 @@ static float easeInOut(float x) {
 
 static float easeOut(float x) { x = saturate(x); return 1 - pow(1 - x, 3.0); }
 
-constant float3 violet = float3(0.604, 0.549, 1.000);   // #9a8cff
-constant float3 ice    = float3(0.486, 0.776, 1.000);   // #7cc6ff
-constant float3 pink   = float3(1.000, 0.604, 0.839);   // #ff9ad6
+constant float3 frost  = float3(0.933, 0.953, 0.980);
+constant float3 mist   = float3(0.812, 0.878, 0.961);
+constant float3 warm   = float3(1.000, 0.945, 0.878);
 
-/// Oil-on-water colour: the three banner colours cycling smoothly.
+/// The liquid's faint colour: three near-whites cycling slowly, so the drops never look flat grey.
 static float3 shimmer(float phase) {
     float3 w = 0.5 + 0.5 * cos(phase - float3(0, 2.094, 4.189));
     w = w * w;
-    return (violet * w.x + ice * w.y + pink * w.z) / (w.x + w.y + w.z);
+    return (frost * w.x + mist * w.y + warm * w.z) / (w.x + w.y + w.z);
 }
 
 // MARK: - The liquid
@@ -97,7 +92,10 @@ static float liquid(float2 p, float t, float form, float open, float reach) {
     const float rWander[dropCount] = { 0.090, 0.100, 0.060, 0.050, 0.055, 0.040, 0.045, 0.035 };
     const float rHome[dropCount]   = { 0.088, 0.088, 0.048, 0.040, 0.040, 0.030, 0.030, 0.000 };
 
-    float d = 1e3;
+    // Soft union of every drop: a sum of exponentials is smooth everywhere (no creases where drops
+    // meet or overlap), so the light glides across the joins like it does on real water.
+    const float soft = 0.040;
+    float sum = 0.0;
     for (int i = 0; i < dropCount; i++) {
         float fi = float(i);
         // Slow drift, each drop on its own rhythm.
@@ -113,7 +111,12 @@ static float liquid(float2 p, float t, float form, float open, float reach) {
         float carry = easeOut(open) * reach * 0.8;
         c += normalize(c + float2(1e-4, 0)) * carry * step(0.02, length(c));
         r *= 1 - smoothstep(0.0, 0.22, open);
-        if (r > 0.0005) d = smin(d, length(p - c) - r, 0.09);
+        if (r > 0.0005) {
+            // Round on top, not a cone: near the edge this is exp(-(distance to edge) / soft),
+            // and at the centre it flattens, so even a small drop has no point in the middle.
+            float2 q = p - c;
+            sum += exp(-(dot(q, q) - r * r) / (2.0 * r * soft));
+        }
     }
 
     // Melting open: a ring of liquid grows from the middle of the mark and spreads past the edges.
@@ -121,9 +124,9 @@ static float liquid(float2 p, float t, float form, float open, float reach) {
         float len = ringDistance(p, t, open);
         float R = reach * easeOut(open);
         float w = mix(0.06, 0.010, easeOut(open)) * smoothstep(0.0, 0.06, open) * (1 - smoothstep(0.85, 1.0, open));
-        d = smin(d, abs(len - R) - w, 0.09);
+        sum += exp(-(abs(len - R) - w) / soft);
     }
-    return d;
+    return -soft * log(max(sum, 1e-30));
 }
 
 /// How far the picture shows through: 0 = covered, 1 = fully open.
@@ -138,18 +141,18 @@ static float hole(float2 p, float t, float open, float px, float reach) {
 
 static float cloud(float2 p, float2 c, float2 r) { float2 q = (p - c) / r; return exp(-dot(q, q)); }
 
-static float3 sky(float2 p, float2 uv, float t) {
-    float3 col = mix(float3(0.043, 0.051, 0.110), float3(0.016, 0.020, 0.039), uv.y);   // #0b0d1c → #04050a
+static float3 sky(float2 p, float2 uv, float t, bool stars = true) {
+    float3 col = mix(float3(0.055, 0.078, 0.125), float3(0.016, 0.020, 0.027), uv.y);   // #0e1420 → #040507
 
     // Nebula clouds, drifting slowly.
     float n = fbm(p * 1.8 + float2(t * 0.015, -t * 0.01));
     float n2 = fbm(p * 3.1 - float2(t * 0.01, t * 0.012) + 7.0);
-    col += float3(0.416, 0.298, 1.000) * 0.30 * cloud(p, float2(-0.38 + 0.03 * sin(t * 0.2), 0.12), float2(0.55, 0.28)) * (0.45 + n);
-    col += float3(1.000, 0.373, 0.706) * 0.20 * cloud(p, float2(0.48 - 0.03 * sin(t * 0.18), -0.04), float2(0.5, 0.26)) * (0.4 + n2);
-    col += float3(0.310, 0.765, 1.000) * 0.16 * cloud(p, float2(0.12, 0.26), float2(0.4, 0.18)) * (0.5 + n);
+    col += float3(0.290, 0.435, 0.647) * 0.20 * cloud(p, float2(-0.38 + 0.03 * sin(t * 0.2), 0.12), float2(0.55, 0.28)) * (0.45 + n);
+    col += float3(0.690, 0.478, 0.314) * 0.09 * cloud(p, float2(0.48 - 0.03 * sin(t * 0.18), -0.04), float2(0.5, 0.26)) * (0.4 + n2);
+    col += float3(0.498, 0.651, 0.839) * 0.10 * cloud(p, float2(0.12, 0.26), float2(0.4, 0.18)) * (0.5 + n);
 
     // Stars, two layers; a few twinkle.
-    for (int layer = 0; layer < 2; layer++) {
+    for (int layer = 0; layer < (stars ? 2 : 0); layer++) {
         float scale = layer == 0 ? 22.0 : 48.0;
         float2 g = p * scale;
         float2 cell = floor(g);
@@ -165,6 +168,13 @@ static float3 sky(float2 p, float2 uv, float t) {
     return col;
 }
 
+/// Height of the liquid above the sky: a round profile that rises from the edge and flattens on top.
+static float dome(float d) {
+    const float R = 0.085;
+    float x = saturate(-d / R);
+    return R * sqrt(x * (2.0 - x));
+}
+
 // MARK: - Putting it together
 
 fragment float4 intro_fragment(IntroOut in [[stage_in]], constant IntroUniforms &u [[buffer(0)]]) {
@@ -178,27 +188,34 @@ fragment float4 intro_fragment(IntroOut in [[stage_in]], constant IntroUniforms 
 
     float3 col = sky(p, uv, t);
 
-    // Liquid surface: normal from how the edge distance changes, so it bulges like a drop.
+    // Liquid surface: a smooth dome over the liquid's outline, lit like a drop of water.
     float d = liquid(p, t, u.form, u.open, reach);
-    float e = 1.5 * px;
-    float2 grad = float2(liquid(p + float2(e, 0), t, u.form, u.open, reach) - liquid(p - float2(e, 0), t, u.form, u.open, reach),
-                         liquid(p + float2(0, e), t, u.form, u.open, reach) - liquid(p - float2(0, e), t, u.form, u.open, reach)) / (2 * e);
-    float depth = sqrt(saturate(-d / 0.06));
-    float3 n = normalize(float3(grad * (1 - depth) * 1.4, depth + 0.08));
+    float e = 2.5 * px;
+    float hC = dome(d);
+    float2 grad = float2(dome(liquid(p + float2(e, 0), t, u.form, u.open, reach)) - dome(liquid(p - float2(e, 0), t, u.form, u.open, reach)),
+                         dome(liquid(p + float2(0, e), t, u.form, u.open, reach)) - dome(liquid(p - float2(0, e), t, u.form, u.open, reach))) / (2 * e);
+    float3 n = normalize(float3(-grad, 1.0));
+    float depth = saturate(hC / 0.07);
 
-    float3 L = normalize(float3(-0.45, 0.65, 0.65));
+    float3 L = normalize(float3(-0.5, 0.6, 0.62));
     float3 V = float3(0, 0, 1);
     float3 H = normalize(L + V);
-    float spec = pow(max(dot(n, H), 0.0), 70.0) * 1.1 + pow(max(dot(n, H), 0.0), 10.0) * 0.18;
-    float fresnel = pow(1 - n.z, 3.0);
+    float nh = max(dot(n, H), 0.0);
+    // The sharp highlight sits on the round tops only: in the low joins between drops it would
+    // break into stray glints.
+    float spec = pow(nh, 140.0) * 1.4 * smoothstep(0.45, 0.85, depth) + pow(nh, 18.0) * 0.10;
+    // Soft second light from below-right, the way a window reflects in a bead of water.
+    float rim2 = pow(max(dot(n, normalize(float3(0.55, -0.6, 0.45))), 0.0), 24.0) * 0.35;
+    float fresnel = pow(1 - n.z, 2.5);
 
-    float phase = dot(p, float2(1.4, 0.9)) * 1.6 + t * 0.52 + n.x * 1.2 + n.y * 0.8;   // ~12 s colour cycle
+    float phase = dot(p, float2(1.4, 0.9)) * 1.2 + t * 0.40;   // slow colour drift
     float3 tint = shimmer(phase);
-    float3 behind = sky(p - n.xy * 0.09, uv + float2(n.x, -n.y) * 0.05, t);
-    float3 liquidCol = behind * mix(float3(1.0), tint, 0.6) * 1.35 + tint * 0.07 * depth
-                     + float3(1.0) * spec * 1.15
-                     + shimmer(phase + 2.0) * fresnel * 0.95;
-
+    // Seen through the liquid: the nebula only. Refracted stars broke into glints in the joins.
+    float3 behind = sky(p - n.xy * 0.12, uv + float2(n.x, -n.y) * 0.06, t, false);
+    float3 liquidCol = behind * mix(float3(1.0), tint, 0.18) * 1.25
+                     + tint * 0.10 * depth
+                     + float3(1.0) * (spec + rim2)
+                     + shimmer(phase + 2.0) * fresnel * 0.60;
     // A soft glow where the liquid meets the sky.
     col += shimmer(phase) * exp(-max(d, 0.0) * 22.0) * 0.12;
 
