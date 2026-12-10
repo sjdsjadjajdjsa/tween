@@ -6,6 +6,11 @@ import AppKit
 struct ContentView: View {
     @Bindable var model: TweenModel
     @State private var openEdge: Edge?
+    /// How wide the open side panels really are, so the pointer keeps them open anywhere over them. A fixed
+    /// width (340) missed the Sound panel once Sound and Picture went side by side (2026-12-10): moving to
+    /// it closed everything.
+    @State private var leadingWidth: CGFloat = 0
+    @State private var trailingWidth: CGFloat = 0
     @State private var idleTask: Task<Void, Never>?
     @State private var introDone = !UserDefaults.standard.bool(forKey: SettingKey.introEnabled)
     @State private var introSound: IntroSound?
@@ -74,6 +79,7 @@ struct ContentView: View {
                     HStack {
                         if openEdge == .leading {
                             EdgeColumn { FrameGenPanel(model: model) }
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leadingWidth = $0 }
                                 .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                         Spacer()
@@ -90,6 +96,7 @@ struct ContentView: View {
                                 SoundPanel(model: model)
                                 PicturePanel(model: model)
                             }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { trailingWidth = $0 }
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
                     }
@@ -282,8 +289,9 @@ struct ContentView: View {
         case .top: return p.y < 96
         // With More open, its panel (six rows) sits above the bar.
         case .bottom: return p.y > size.height - (moreShown ? 400 : 110)
-        case .leading: return p.x < 360
-        case .trailing: return p.x > size.width - 340
+        // The panel's measured width, its 14 pt margin and a little slack, never less than the old fixed reach.
+        case .leading: return p.x < max(360, leadingWidth + 14 + 24)
+        case .trailing: return p.x > size.width - max(340, trailingWidth + 14 + 24)
         }
     }
 }
