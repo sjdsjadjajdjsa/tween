@@ -120,7 +120,7 @@ struct SettingsCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label("Settings", systemImage: "gearshape.fill")
                     .font(.system(.title3, design: .rounded).weight(.semibold))
@@ -129,121 +129,100 @@ struct SettingsCard: View {
             }
 
             section("Loading screen", "sparkles") {
-                Toggle("Play the intro", isOn: $introEnabled)
-                    .toggleStyle(.switch)
-                Toggle("Intro sounds", isOn: $introSounds)
-                    .toggleStyle(.switch)
+                PanelToggle("Play the intro",
+                            note: "The liquid animation when Tween opens. The capture card starts underneath it either way.",
+                            isOn: $introEnabled)
+                PanelSeparator()
+                PanelToggle("Intro sounds", note: "A soft chord, chimes and a splash, at Tween's own volume.", isOn: $introSounds)
                     .disabled(!introEnabled)
-                note("The liquid animation when Tween opens. The capture card starts underneath it either way.")
             }
 
             section("Appearance", "paintpalette.fill") {
-                HStack {
-                    Text("Theme")
-                    Spacer(minLength: 16)
-                    Picker("Theme", selection: $appearance) {
-                        ForEach(Appearance.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 210)
+                PanelLine("Theme") {
+                    PanelSegments(selection: $appearance, options: Appearance.allCases.map { ($0.title, $0.rawValue) })
                 }
-                HStack {
-                    Text("Panels")
-                    Spacer(minLength: 16)
-                    Picker("Panels", selection: $panelStyle) {
-                        ForEach(PanelStyle.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 210)
+                PanelNote("Auto follows your Mac's light or dark mode.")
+                PanelSeparator()
+                PanelLine("Panels") {
+                    PanelSegments(selection: $panelStyle, options: PanelStyle.allCases.map { ($0.title, $0.rawValue) })
                 }
-                note("Auto follows your Mac's light or dark mode. These only change the panels: the picture and its delay stay the same.")
+                PanelNote("Only the panels change: the picture and its delay stay the same.")
             }
 
             section("Features", "switch.2") {
                 Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
                     GridRow {
-                        Toggle("Compare (⌃⌘C)", isOn: $compareOn)
-                        Toggle("Mini window (⌃⌘P)", isOn: $miniOn)
+                        feature("Compare (⌃⌘C)", $compareOn)
+                        feature("Mini window (⌃⌘P)", $miniOn)
                     }
                     GridRow {
-                        Toggle("Live Text (⌃⌘T)", isOn: $liveTextOn)
-                        Toggle("Shortcuts app", isOn: $shortcutsOn)
+                        feature("Live Text (⌃⌘T)", $liveTextOn)
+                        feature("Shortcuts app", $shortcutsOn)
                     }
                     GridRow {
-                        Toggle("Share after recording", isOn: $shareAfterOn)
-                        Toggle("Loopback delay test", isOn: $loopbackOn)
+                        feature("Share after recording", $shareAfterOn)
+                        feature("Loopback delay test", $loopbackOn)
                     }
                     GridRow {
-                        Toggle("Vertical Compare clips", isOn: $verticalOn)
+                        feature("Vertical Compare clips", $verticalOn)
                             .help("Record Compare makes a 9:16 video for Shorts and TikTok: the original on top, Neural below.")
-                        Toggle("More button", isOn: $moreOn)
+                        feature("More button", $moreOn)
                             .help("The bottom bar shows Screenshot, Record, Compare and Mini, with the rest under More. Off puts every button in one row.")
                     }
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                note("None of these does anything until you use it. Turning one off hides its button and its hotkey.")
+                PanelNote("None of these does anything until you use it. Turning one off hides its button and its hotkey.")
             }
 
             section("Updates", "arrow.triangle.2.circlepath") {
-                HStack {
-                    Text("Version \(Self.version)")
-                    Spacer(minLength: 16)
-                    Button(model.updateBusy ? "Working…" : "Check for Updates") { model.checkForUpdates() }
-                        .tweenButtonStyle()
-                        .disabled(model.updateBusy)
-                }
-                if model.updateAvailable != nil {
-                    HStack {
+                PanelLine("Version \(Self.version)") {
+                    if model.updateAvailable != nil {
                         Button("Download and install") { model.installUpdate() }
                             .tweenButtonStyle(prominent: true)
+                            .controlSize(.small)
                             .disabled(model.updateBusy)
-                        Spacer()
+                    } else {
+                        Button(model.updateBusy ? "Working…" : "Check for Updates") { model.checkForUpdates() }
+                            .tweenButtonStyle()
+                            .controlSize(.small)
+                            .disabled(model.updateBusy)
                     }
                 }
-                if !model.updateStatus.isEmpty { note(model.updateStatus) }
+                PanelNote(model.updateStatus.isEmpty ? "One check of GitHub when you press it, never in the background." : model.updateStatus)
             }
 
-            // No "Reset" header above a "Reset to defaults" button: two labels for one control read as two
-            // controls. A divider and the footnote say what it does.
-            Divider().opacity(0.35)
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Button("Reset to defaults") {
-                        introEnabled = true
-                        introSounds = true
-                        appearance = Appearance.auto.rawValue
-                        panelStyle = PanelStyle.glass.rawValue
-                    }
-                    .tweenButtonStyle()
-                    Spacer()
+            // One button and its note; no "Reset" header above a "Reset to defaults" button, which read as two controls.
+            PanelGroup {
+                Button("Reset to defaults") {
+                    introEnabled = true
+                    introSounds = true
+                    appearance = Appearance.auto.rawValue
+                    panelStyle = PanelStyle.glass.rawValue
                 }
-                note("Resets these settings. Frame generation, the motion guard and sound are untouched.")
+                .tweenButtonStyle()
+                .controlSize(.small)
+                PanelNote("Resets the settings above. Frame generation, the motion guard and sound are untouched.")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(22)
+        .padding(20)
         .frame(width: 470)
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func section<C: View>(_ title: String, _ symbol: String, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: symbol)
-                .font(.system(.headline, design: .rounded).weight(.semibold))
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    /// A Features switch: the name on the left, the switch at the right edge of its column, so both columns line up.
+    private func feature(_ title: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) { Text(title).frame(maxWidth: .infinity, alignment: .leading) }
+            .frame(width: 194)
     }
 
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+    private func section<C: View>(_ title: String, _ symbol: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: symbol)
+                .font(.system(.headline, design: .rounded).weight(.semibold))
+            PanelGroup { content() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -258,6 +237,139 @@ extension View {
 
     /// Glass buttons, or ordinary bordered ones for the solid look.
     func tweenButtonStyle(prominent: Bool = false) -> some View { modifier(TweenButton(prominent: prominent)) }
+}
+
+// MARK: - Panel layout ("B · Grouped", CJ's pick 2026-12-09)
+//
+// One set of pieces for every panel and Settings, so spacing, type and control sizes match everywhere:
+// related controls sit together in a quiet inset group, the name is on the left and the control or value on
+// the right, and a control's explanation is the short note right under it.
+
+enum PanelMetrics {
+    /// Width of every segmented picker, menu and strength picker on the right of a line.
+    static let controlWidth: CGFloat = 180
+    /// Space between groups, and between a panel's title and its first group.
+    static let groupSpacing: CGFloat = 12
+    /// Space between the lines inside a group.
+    static let lineSpacing: CGFloat = 10
+}
+
+/// A quiet inset block that holds related controls. Works on glass and on the solid look.
+struct PanelGroup<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PanelMetrics.lineSpacing) { content }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.primary.opacity(0.06), in: .rect(cornerRadius: 14, style: .continuous))
+    }
+}
+
+/// The name on the left, the control on the right.
+struct PanelLine<Control: View>: View {
+    let title: String
+    @ViewBuilder let control: Control
+
+    init(_ title: String, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.control = control()
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).lineLimit(1).fixedSize()
+            Spacer(minLength: 8)
+            control
+        }
+    }
+}
+
+/// What the control above does, in one or two short lines.
+struct PanelNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A thin line between two controls in the same group.
+struct PanelSeparator: View {
+    var body: some View { Divider().opacity(0.4) }
+}
+
+/// A switch with its name and, under the name, what it does. The switch sits on the right edge.
+struct PanelToggle: View {
+    let title: String
+    let note: String
+    @Binding var isOn: Bool
+
+    init(_ title: String, note: String, isOn: Binding<Bool>) {
+        self.title = title
+        self.note = note
+        self._isOn = isOn
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                PanelNote(note)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+    }
+}
+
+/// A slider with its name on the left and its value on the right, above it.
+struct PanelSlider<Readout: View>: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    @ViewBuilder let readout: Readout
+
+    init(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>, @ViewBuilder readout: () -> Readout) {
+        self.title = title
+        self._value = value
+        self.range = range
+        self.readout = readout()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                readout.monospacedDigit().foregroundStyle(.secondary)
+            }
+            Slider(value: $value, in: range) { Text(title) }
+                .labelsHidden()
+                .controlSize(.small)
+        }
+    }
+}
+
+/// A segmented picker at the shared width.
+struct PanelSegments<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(String, Value)]
+
+    var body: some View {
+        Picker("", selection: $selection) {
+            ForEach(options.indices, id: \.self) { Text(options[$0].0).tag(options[$0].1) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.small)
+        .frame(width: PanelMetrics.controlWidth)
+    }
 }
 
 private struct TweenPanel<S: InsettableShape>: ViewModifier {

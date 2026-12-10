@@ -73,7 +73,7 @@ struct ContentView: View {
                 if !model.isMini {
                     HStack {
                         if openEdge == .leading {
-                            FrameGenPanel(model: model)
+                            EdgeColumn { FrameGenPanel(model: model) }
                                 .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                         Spacer()
@@ -83,7 +83,7 @@ struct ContentView: View {
                     HStack {
                         Spacer()
                         if openEdge == .trailing {
-                            VStack(spacing: 14) {
+                            EdgeColumn {
                                 SoundPanel(model: model)
                                 PicturePanel(model: model)
                             }
@@ -162,9 +162,37 @@ struct ContentView: View {
                 introSound?.play(.gather)
             }
             model.start()
+            if introDone { openForScreenshot() }
         }
+        .onChange(of: introDone) { if introDone { openForScreenshot() } }
         .onChange(of: model.volume) { introSound?.setVolume(model.muted ? 0 : Float(min(1, model.volume))) }
         .onChange(of: model.muted) { introSound?.setVolume(model.muted ? 0 : Float(min(1, model.volume))) }
+    }
+
+    /// README screenshots: a synthetic mouse can't open the hover panels, so `TWEEN_SHOT` opens them once the
+    /// intro is done. `left`, `right`, `top`, `bottom`, `more`, `diag` or `settings` opens one and leaves it;
+    /// `tour` shows each for 4 s in that order, then closes them all, so one launch
+    /// covers every still. Unset, it does nothing. Set it with `launchctl setenv TWEEN_SHOT tour`, launch, then
+    /// `launchctl unsetenv TWEEN_SHOT` (AGENTS.md → Diagnostics).
+    private func openForScreenshot() {
+        guard let shot = ProcessInfo.processInfo.environment["TWEEN_SHOT"] else { return }
+        let names = shot == "tour" ? ["left", "right", "top", "more", "settings", "diag", "none"] : [shot]
+        Task { @MainActor in
+            for (i, name) in names.enumerated() {
+                if i > 0 { try? await Task.sleep(for: .seconds(4)) }
+                openEdge = nil; moreShown = false; diagnosticsShown = false; model.settingsShown = false
+                switch name {
+                case "left": openEdge = .leading
+                case "right": openEdge = .trailing
+                case "top": openEdge = .top
+                case "bottom": openEdge = .bottom
+                case "more": openEdge = .bottom; moreShown = true
+                case "diag": diagnosticsShown = true
+                case "settings": model.settingsShown = true
+                default: break
+                }
+            }
+        }
     }
 
     /// Opens the panel for the edge the pointer is near, keeps it open while the pointer is on it,
@@ -222,9 +250,11 @@ struct ContentView: View {
                 .ignoresSafeArea()
                 .onTapGesture { model.settingsShown = false }
                 .transition(.opacity)
-            SettingsCard(onClose: { model.settingsShown = false }, model: model)
-                .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
-                .transition(.scale(scale: 0.94).combined(with: .opacity))
+            EdgeColumn {
+                SettingsCard(onClose: { model.settingsShown = false }, model: model)
+                    .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
+            }
+            .transition(.scale(scale: 0.94).combined(with: .opacity))
         }
     }
 
@@ -235,9 +265,11 @@ struct ContentView: View {
                 .ignoresSafeArea()
                 .onTapGesture { diagnosticsShown = false }
                 .transition(.opacity)
-            DiagnosticsPanel(model: model) { diagnosticsShown = false }
-                .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
-                .transition(.scale(scale: 0.94).combined(with: .opacity))
+            EdgeColumn {
+                DiagnosticsPanel(model: model) { diagnosticsShown = false }
+                    .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
+            }
+            .transition(.scale(scale: 0.94).combined(with: .opacity))
         }
         .zIndex(3)
     }
@@ -325,107 +357,62 @@ private struct FrameGenPanel: View {
 
     var body: some View {
         PanelCard(title: "Frame Gen", systemImage: "sparkles") {
-            VStack(alignment: .leading, spacing: 14) {
-                LabeledRow("Method") {
-                    Picker("", selection: $model.frameGenMethod) {
-                        Text("Off").tag("off")
-                        Text("Neural").tag("neural")
-                        Text("Lookahead").tag("lookahead")
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+            PanelGroup {
+                PanelLine("Method") {
+                    PanelSegments(selection: $model.frameGenMethod,
+                                  options: [("Off", "off"), ("Neural", "neural"), ("Lookahead", "lookahead")])
                 }
-                LabeledRow("Target") {
-                    Picker("", selection: $model.frameGenTarget) {
-                        Text("60").tag("60")
-                        Text("90 beta").tag("90")
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .disabled(!on)
+                PanelLine("Target") {
+                    PanelSegments(selection: $model.frameGenTarget, options: [("60", "60"), ("90 beta", "90")])
+                        .disabled(!on)
                 }
                 // What the method and target do, right under them.
                 Group {
                     if !model.frameGenStatus.isEmpty {
                         Label(model.frameGenStatus, systemImage: model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")
-                    } else if model.frameGenMethod == "lookahead" {
-                        Text("Experimental: ~5 ms instead of ~37, by predicting the next picture. The HUD and fast characters can smear; Neural is cleaner.")
-                    } else if on {
-                        Text(model.frameGenTarget == "90"
-                         ? "Beta, best effort: about 75 fps on a calm scene, and about 4 ms more delay. Does nothing on a 60 fps game."
-                         : "Smooths 30 fps games to 60. 60 fps games are left alone. Adds about one game frame of delay.")
-                    } else {
-                        Text("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.")
-                    }
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                LabeledRow("Motion guard") {
-                    Picker("", selection: $model.motionGuardLevel) {
-                        Text("Off").tag("off")
-                        Text("Gentle").tag("gentle")
-                        Text("Strong").tag("strong")
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .disabled(model.frameGenMethod != "neural")
-                    .help("In very fast camera turns, thin details like hair can glitch in the new frame. The guard skips it there. Gentle: only really fast spins. Strong: fast turns too. No extra delay either way.")
-                }
-                Text("Skips the new frame in the fastest turns, where thin detail can glitch.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Toggle(isOn: $model.fillDrops) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Smooth frame drops")
-                        Text("For games that dip below 30: fills a dropped frame's longer gap instead of leaving a hole.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                    } else if model.frameGenMethod == "lookahead" {
+                        PanelNote("Experimental: ~5 ms instead of ~37, by predicting the next picture. The HUD and fast characters can smear; Neural is cleaner.")
+                    } else if on {
+                        PanelNote(model.frameGenTarget == "90"
+                                  ? "Beta, best effort: about 75 fps on a calm scene, and about 4 ms more delay. Does nothing on a 60 fps game."
+                                  : "Smooths 30 fps games to 60; 60 fps games are left alone. Adds about one game frame of delay.")
+                    } else {
+                        PanelNote("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.")
                     }
                 }
-                .toggleStyle(.switch)
-                .disabled(model.frameGenMethod != "neural" || model.frameGenTarget != "60")
             }
-            // Switching method or target changes how much explaining there is; grow into it instead of jumping.
-            .animation(.smooth(duration: 0.28), value: model.frameGenMethod)
-            .animation(.smooth(duration: 0.28), value: model.frameGenTarget)
-            .animation(.smooth(duration: 0.2), value: on)
 
-            Divider().padding(.vertical, 4)
+            PanelGroup {
+                PanelLine("Motion guard") {
+                    PanelSegments(selection: $model.motionGuardLevel,
+                                  options: [("Off", "off"), ("Gentle", "gentle"), ("Strong", "strong")])
+                        .disabled(model.frameGenMethod != "neural")
+                        .help("In very fast camera turns, thin details like hair can glitch in the new frame. The guard skips it there. Gentle: only really fast spins. Strong: fast turns too. No extra delay either way.")
+                }
+                PanelNote("Skips the new frame in the fastest turns, where thin detail can glitch.")
+                PanelSeparator()
+                PanelToggle("Smooth frame drops",
+                            note: "For games that dip below 30: fills a dropped frame's longer gap instead of leaving a hole.",
+                            isOn: $model.fillDrops)
+                    .disabled(model.frameGenMethod != "neural" || model.frameGenTarget != "60")
+            }
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Sharpen")
-                    Spacer()
+            PanelGroup {
+                PanelSlider("Sharpen", value: $model.sharpen, in: 0...1) {
                     Text(model.sharpen < 0.005 ? "Off" : "\(Int((model.sharpen * 100).rounded()))%")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
                 }
-                Slider(value: $model.sharpen, in: 0...1) {
-                    Text("Sharpen")
-                }
-                .labelsHidden()
-                Text("Edge definition, brightness only, four taps in the display shader. No extra frame, no delay.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                PanelNote("Edge definition, in the shader that already draws the picture. No delay.")
+                PanelSeparator()
+                PanelToggle("Instant",
+                            note: "Shows each frame the moment it's ready. Lowest delay; a thin tear line can appear in fast motion.",
+                            isOn: $model.instant)
             }
-
-            Divider().padding(.vertical, 4)
-
-            Toggle(isOn: $model.instant) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Instant")
-                    Text("Shows each frame the moment it's ready. Lowest delay; a thin tear line can appear in fast motion.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .toggleStyle(.switch)
         }
+        // Switching method or target changes how much explaining there is; grow into it instead of jumping.
+        .animation(.smooth(duration: 0.28), value: model.frameGenMethod)
+        .animation(.smooth(duration: 0.28), value: model.frameGenTarget)
     }
 }
 
@@ -443,10 +430,8 @@ private struct PicturePanel: View {
 
     var body: some View {
         PanelCard(title: "Picture", systemImage: "paintpalette.fill") {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Look").font(.footnote).foregroundStyle(.secondary)
-                    Spacer()
+            PanelGroup {
+                PanelLine("Look") {
                     Picker("", selection: $model.lookPreset) {
                         Text("Neutral").tag("neutral")
                         Text("Vivid").tag("vivid")
@@ -455,21 +440,22 @@ private struct PicturePanel: View {
                         if model.lookPreset == "custom" { Text("Custom").tag("custom") }
                     }
                     .labelsHidden()
-                    .frame(width: 150)
-                    .help("Colour, sharpening and deband in one click. Moving a slider switches to Custom.")
+                    .controlSize(.small)
+                    .frame(width: PanelMetrics.controlWidth)
                 }
-                slider("Saturation", value: $model.saturation, range: 0...2, readout: "\(Int((model.saturation * 100).rounded()))%")
-                slider("Vibrance", value: $model.vibrance, range: -1...1, readout: signed(model.vibrance))
-                slider("Contrast", value: $model.contrast, range: -1...1, readout: signed(model.contrast))
-                slider("Warmth", value: $model.temperature, range: -1...1, readout: signed(model.temperature))
-                Toggle("Deband", isOn: $model.deband)
-                    .toggleStyle(.switch)
-                    .help("Breaks up the banding that 8-bit gradients show in skies and fog. One least-significant bit of noise, invisible on its own.")
-                if model.deband {
-                    strengthPicker("Strength", selection: $model.debandStrength)
-                        .help("How much noise breaks up the bands: half a bit, one bit (the original), or one and a half.")
+                PanelNote("Colour, sharpening and deband in one click. Moving a slider below switches to Custom.")
+            }
+
+            PanelGroup {
+                PanelSlider("Saturation", value: $model.saturation, in: 0...2) {
+                    Text("\(Int((model.saturation * 100).rounded()))%")
                 }
-                HStack {
+                PanelSlider("Vibrance", value: $model.vibrance, in: -1...1) { Text(signed(model.vibrance)) }
+                PanelSlider("Contrast", value: $model.contrast, in: -1...1) { Text(signed(model.contrast)) }
+                PanelSlider("Warmth", value: $model.temperature, in: -1...1) { Text(signed(model.temperature)) }
+                HStack(alignment: .firstTextBaseline) {
+                    PanelNote("Runs in the shader that already draws the picture: no delay.")
+                    Spacer(minLength: 8)
                     Button("Reset") {
                         model.saturation = 1
                         model.vibrance = 0
@@ -477,34 +463,26 @@ private struct PicturePanel: View {
                         model.temperature = 0
                     }
                     .tweenButtonStyle()
+                    .controlSize(.small)
                     .disabled(offTarget)
-                    Spacer()
-                    Text(offTarget ? "Neutral" : "Graded")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    .help("Back to neutral colour.")
                 }
-                Text("Brighter colour without touching the delay: this runs in the same shader that draws the picture.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            PanelGroup {
+                PanelToggle("Deband", note: "Breaks up the steps in skies and fog with noise too fine to see.", isOn: $model.deband)
+                if model.deband {
+                    strengthPicker(selection: $model.debandStrength)
+                        .help("How much noise breaks up the bands: half a bit, one bit (the original), or one and a half.")
+                }
             }
         }
+        .animation(.smooth(duration: 0.2), value: model.deband)
     }
 
     private func signed(_ value: Double) -> String {
         let percent = Int((value * 100).rounded())
         return percent > 0 ? "+\(percent)" : "\(percent)"
-    }
-
-    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, readout: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(title).font(.footnote).foregroundStyle(.secondary)
-                Spacer()
-                Text(readout).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
-            }
-            Slider(value: value, in: range).controlSize(.small)
-        }
     }
 }
 
@@ -518,104 +496,86 @@ private struct SoundPanel: View {
 
     var body: some View {
         PanelCard(title: "Sound", systemImage: "speaker.wave.2.fill") {
-            VStack(alignment: .leading, spacing: 14) {
-                if model.hasAudio {
+            if model.hasAudio {
+                PanelGroup {
                     HStack(spacing: 10) {
                         Button {
                             model.muted.toggle()
                         } label: {
                             Image(systemName: model.muted ? "speaker.slash.fill" : "speaker.fill")
-                                .frame(width: 18)
+                                .frame(width: 16)
                         }
                         .tweenButtonStyle()
+                        .controlSize(.small)
+                        .help(model.muted ? "Unmute" : "Mute")
                         // Past 100 % is boost; peaks are rounded off rather than clipped.
-                        Slider(value: $model.volume, in: 0...2)
+                        Slider(value: $model.volume, in: 0...2) { Text("Volume") }
+                            .labelsHidden()
+                            .controlSize(.small)
                             .disabled(model.muted)
                         Text("\(Int((model.volume * 100).rounded()))%")
                             .monospacedDigit()
                             .frame(width: 42, alignment: .trailing)
                             .foregroundStyle(model.volume > 1.005 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                            .help("Above 100 % the sound is boosted; loud peaks are rounded off instead of crackling.")
                     }
-                    Toggle(isOn: $model.lipSync) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Lip sync")
-                            Text(model.lipSync && model.lipSyncHoldMs >= 0.5
-                                 ? "Sound held back \(Int(model.lipSyncHoldMs.rounded())) ms to match the picture."
-                                 : "Holds the sound back by frame generation's picture delay.")
+                    PanelNote("Above 100 % the sound is boosted; loud peaks are rounded off instead of crackling.")
+                    PanelSeparator()
+                    VStack(alignment: .leading, spacing: 2) {
+                        PanelNote("From \(model.deviceName)")
+                        if !model.outputDevice.isEmpty {
+                            // Device names run long (TANCHJIM-SPACE PRO AT); keep the panel's width stable and
+                            // put the full name in a tooltip instead of letting the line push the layout.
+                            Text("Playing through \(model.outputDevice)")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(model.outputDevice)
                         }
                     }
-                    .toggleStyle(.switch)
+                }
+
+                PanelGroup {
+                    PanelToggle("Lip sync",
+                                note: model.lipSync && model.lipSyncHoldMs >= 0.5
+                                    ? "Sound held back \(Int(model.lipSyncHoldMs.rounded())) ms to match the picture."
+                                    : "Holds the sound back by frame generation's picture delay.",
+                                isOn: $model.lipSync)
                     if model.lipSync {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text("Fine-tune").font(.footnote).foregroundStyle(.secondary)
-                                Spacer()
-                                Button(lipSyncReadout) { model.lipSyncOffsetMs = 0 }
-                                    .buttonStyle(.plain)
-                                    .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
-                                    .help("Click to go back to Auto.")
-                            }
-                            // No `step:`: on macOS that draws tick marks under the slider. Whole ms are kept by rounding.
-                            Slider(value: Binding(get: { model.lipSyncOffsetMs },
-                                                  set: { model.lipSyncOffsetMs = $0.rounded() }),
-                                   in: -40...40)
+                        // No `step:`: on macOS that draws tick marks under the slider. Whole ms are kept by rounding.
+                        PanelSlider("Fine-tune", value: Binding(get: { model.lipSyncOffsetMs },
+                                                                set: { model.lipSyncOffsetMs = $0.rounded() }),
+                                    in: -40...40) {
+                            Button(lipSyncReadout) { model.lipSyncOffsetMs = 0 }
+                                .buttonStyle(.plain)
+                                .help("Click to go back to Auto.")
                         }
                         .help("On top of Auto. Right holds the sound longer (a TV or soundbar that delays the picture), left lets it out sooner.")
                     }
-                    Toggle(isOn: $model.nightMode) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Night mode")
-                            Text("Explosions come down, voices come up.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .toggleStyle(.switch)
+                }
+
+                PanelGroup {
+                    PanelToggle("Night mode", note: "Explosions come down, voices come up.", isOn: $model.nightMode)
                     if model.nightMode {
-                        strengthPicker("Strength", selection: $model.nightStrength)
+                        strengthPicker(selection: $model.nightStrength)
                             .help("Low: a light touch. Medium: explosions ~12 dB down, voices 8 up. High: the most even.")
                     }
-                    Text("From \(model.deviceName)")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    if !model.outputDevice.isEmpty {
-                        // Device names run long (TANCHJIM-SPACE PRO AT); keep the panel's width stable and
-                        // put the full name in a tooltip instead of letting the line push the layout.
-                        Text("Playing through \(model.outputDevice)")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(model.outputDevice)
-                    }
-                } else {
-                    Text("No sound is coming from the capture card. Check the microphone permission for Tween in System Settings → Privacy & Security.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                }
+            } else {
+                PanelGroup {
+                    PanelNote("No sound is coming from the capture card. Check the microphone permission for Tween in System Settings → Privacy & Security.")
                 }
             }
         }
+        .animation(.smooth(duration: 0.2), value: model.lipSync)
+        .animation(.smooth(duration: 0.2), value: model.nightMode)
     }
 }
 
 /// Low / Medium / High, for a feature that is switched on.
-private func strengthPicker(_ title: String, selection: Binding<String>) -> some View {
-    HStack {
-        Text(title).font(.footnote).foregroundStyle(.secondary)
-        Spacer(minLength: 12)
-        Picker(title, selection: selection) {
-            Text("Low").tag("low")
-            Text("Medium").tag("medium")
-            Text("High").tag("high")
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.small)
-        .frame(width: 190)
+private func strengthPicker(selection: Binding<String>) -> some View {
+    PanelLine("Strength") {
+        PanelSegments(selection: selection, options: [("Low", "low"), ("Medium", "medium"), ("High", "high")])
     }
 }
 
@@ -778,6 +738,16 @@ private struct ControlBar: View {
     }
 }
 
+/// Icon in a fixed-width column, so every row's text starts at the same place.
+private struct IconColumnLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon.frame(width: 20)
+            configuration.title
+        }
+    }
+}
+
 /// A row in the More panel: full width, left-aligned, with the same hover highlight on glass and solid panels.
 private struct MoreRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -791,7 +761,7 @@ private struct MoreRowStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .labelStyle(.titleAndIcon)
+                .labelStyle(IconColumnLabel())
                 .font(.system(.body, design: .rounded))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
@@ -1005,6 +975,26 @@ private struct ControlButtonLook: ViewModifier {
 
 // MARK: - Shared pieces
 
+/// Panels centred top to bottom (an edge's panels, Settings, Diagnostics). If the window is too short for them
+/// they scroll, instead of growing the layout past the window, which pushed the picture down (a black band at
+/// the top) and cut the panels off: Sound + Picture, Settings and Diagnostics are all taller than a 720 pt window.
+private struct EdgeColumn<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            VStack(spacing: 14) { content }
+                .padding(.vertical, 14)
+            ScrollView(.vertical) {
+                VStack(spacing: 14) { content }
+                    .padding(.vertical, 14)
+            }
+            .scrollIndicators(.never)
+            .scrollClipDisabled()
+        }
+    }
+}
+
 private struct PanelCard<Content: View>: View {
     let title: String
     let systemImage: String
@@ -1015,7 +1005,7 @@ private struct PanelCard<Content: View>: View {
     static var width: CGFloat { 340 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: PanelMetrics.groupSpacing) {
             Label(title, systemImage: systemImage)
                 .font(.system(.title3, design: .rounded).weight(.semibold))
             content
@@ -1023,23 +1013,6 @@ private struct PanelCard<Content: View>: View {
         .padding(20)
         .frame(width: Self.width, alignment: .leading)
         .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
-    }
-}
-
-private struct LabeledRow<Content: View>: View {
-    let label: String
-    @ViewBuilder let content: Content
-
-    init(_ label: String, @ViewBuilder content: () -> Content) {
-        self.label = label
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
-            content
-        }
     }
 }
 

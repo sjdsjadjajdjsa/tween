@@ -12,7 +12,7 @@ struct DiagnosticsPanel: View {
     private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: PanelMetrics.groupSpacing) {
             HStack {
                 Label("Diagnostics", systemImage: "chart.xyaxis.line")
                     .font(.system(.title3, design: .rounded).weight(.semibold))
@@ -20,64 +20,60 @@ struct DiagnosticsPanel: View {
                 Button("Done") { onClose() }.keyboardShortcut(.defaultAction).tweenButtonStyle(prominent: true)
             }
 
-            HStack(spacing: 26) {
-                figure("Mac delay", model.latencyMs > 0 ? String(format: "%.1f ms", model.latencyMs) : "—")
-                figure("Game", "\(Int(model.gameFPS.rounded())) fps")
-                figure("Shown", model.generatedFPS > 0 ? "\(Int((model.gameFPS + model.generatedFPS).rounded())) fps" : "—")
-                figure("Signal", "\(Int(model.signalHz.rounded())) Hz")
-                figure("Quality", model.qualityDb.map { String(format: "%.1f dB", $0) } ?? "-")
+            PanelGroup {
+                HStack(spacing: 26) {
+                    figure("Mac delay", model.latencyMs > 0 ? String(format: "%.1f ms", model.latencyMs) : "—")
+                    figure("Game", "\(Int(model.gameFPS.rounded())) fps")
+                    figure("Shown", model.generatedFPS > 0 ? "\(Int((model.gameFPS + model.generatedFPS).rounded())) fps" : "—")
+                    figure("Signal", "\(Int(model.signalHz.rounded())) Hz")
+                    figure("Quality", model.qualityDb.map { String(format: "%.1f dB", $0) } ?? "—")
+                }
+                PanelNote(modeLine)
             }
 
-            Text(modeLine)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 6) {
+            PanelGroup {
                 Text("Mac delay, last two minutes (ms)")
-                    .font(.footnote).foregroundStyle(.secondary)
                 chart
+                PanelNote("From the frame reaching your Mac to it being on screen. The capture card's own delay can't be seen by software.")
             }
 
-            if model.genAverages.samples > 0 {
-                breakdown(model.genAverages)
-            } else {
-                Text("Turn on frame generation to see where each generated frame's time goes.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-
-            if model.frameGenMethod == "neural" {
-                HStack(spacing: 12) {
-                    Button("Measure frame quality") { model.measureFrameQuality() }
-                        .tweenButtonStyle()
-                        .disabled(model.qualityText == "Measuring…")
-                    Text(model.qualityText.isEmpty
-                         ? "Takes a real frame the model never saw, rebuilds it, and scores the rebuild against the original (PSNR). Pauses generation for a second."
-                         : model.qualityText)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+            PanelGroup {
+                if model.genAverages.samples > 0 {
+                    breakdown(model.genAverages)
+                } else {
+                    PanelNote("Turn on frame generation to see where each generated frame's time goes.")
                 }
             }
 
-            if loopbackOn {
-                HStack(spacing: 12) {
-                    Button("Loopback test") { model.runLoopbackTest() }
-                        .tweenButtonStyle()
-                        .disabled(model.loopbackText == "Testing…")
-                    Text(model.loopbackText.isEmpty
-                         ? "Plug the Mac's HDMI out into the capture card. The window flashes black and white once a second for 6 s, and Tween times each flash coming back."
-                         : model.loopbackText)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            if model.frameGenMethod == "neural" || loopbackOn {
+                PanelGroup {
+                    if model.frameGenMethod == "neural" {
+                        PanelLine("Frame quality") {
+                            Button("Measure") { model.measureFrameQuality() }
+                                .tweenButtonStyle()
+                                .controlSize(.small)
+                                .disabled(model.qualityText == "Measuring…")
+                        }
+                        PanelNote(model.qualityText.isEmpty
+                                  ? "Takes a real frame the model never saw, rebuilds it, and scores the rebuild against the original (PSNR). Pauses generation for a second."
+                                  : model.qualityText)
+                    }
+                    if model.frameGenMethod == "neural" && loopbackOn { PanelSeparator() }
+                    if loopbackOn {
+                        PanelLine("Loopback test") {
+                            Button("Run") { model.runLoopbackTest() }
+                                .tweenButtonStyle()
+                                .controlSize(.small)
+                                .disabled(model.loopbackText == "Testing…")
+                        }
+                        PanelNote(model.loopbackText.isEmpty
+                                  ? "Plug the Mac's HDMI out into the capture card. The window flashes black and white once a second for 6 s, and Tween times each flash coming back."
+                                  : model.loopbackText)
+                    }
                 }
             }
-
-            Text("Mac delay runs from the frame reaching your Mac to it being on screen. The capture card's own delay can't be seen by software.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(22)
+        .padding(20)
         .frame(width: 560)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { samples = model.delayHistory() }
@@ -151,7 +147,6 @@ struct DiagnosticsPanel: View {
     private func breakdown(_ a: GenLog.Averages) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Where the last two seconds went")
-                .font(.footnote).foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 5) {
                 // Lookahead has no model call to time (its motion field runs beside the real frame).
                 if a.proc.isFinite { row("Neural frame", a.proc) }
@@ -163,7 +158,6 @@ struct DiagnosticsPanel: View {
                 Divider()
                 row("Total, arrival → screen", a.total, bold: true)
             }
-            .font(.system(.callout, design: .rounded))
         }
     }
 
