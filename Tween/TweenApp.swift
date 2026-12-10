@@ -13,7 +13,9 @@ struct TweenApp: App {
     private var current: Appearance { Appearance(rawValue: appearance) ?? .auto }
 
     var body: some Scene {
-        WindowGroup {
+        // One window, ever: a capture card can only feed one picture, and a second ContentView would start a
+        // second capture of it. `Window` (not `WindowGroup`) has no File → New Window and no ⌘N.
+        Window("Tween", id: "main") {
             ContentView(model: model)
                 .onAppear { current.apply() }
                 .onChange(of: appearance) { current.apply() }

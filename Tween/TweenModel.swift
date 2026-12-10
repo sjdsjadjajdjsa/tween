@@ -163,7 +163,25 @@ final class TweenModel {
     private(set) var isMini = false
     private let mini = MiniWindow()
     /// The window the picture lives in, reported by the view.
-    @ObservationIgnored weak var window: NSWindow?
+    @ObservationIgnored weak var window: NSWindow? {
+        didSet {
+            guard let window, window !== oldValue else { return }
+            // After SwiftUI has put back the remembered frame, not before it.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window === window else { return }
+                MiniWindow.prepareFullWindow(window)
+                // Quit while mini: open mini again, straight into the corner (no shrinking animation).
+                if Self.defaults.bool(forKey: Keys.reopenMini), !self.isMini, Features.isOn(Features.mini) {
+                    self.isMini = true
+                    self.applyFrameGen()
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.isMini, let window = self.window else { return }
+                        self.mini.enter(window, animate: false)
+                    }
+                }
+            }
+        }
+    }
     /// Interactive Compare: the picture is frozen on the last generated frame, with the real frame before it
     /// left of a divider you drag. Nothing runs for it during play beyond keeping two buffer references.
     private(set) var isComparing = false
@@ -200,6 +218,7 @@ final class TweenModel {
         static let look = "lookPreset"
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
+        static let reopenMini = "reopenMini"
     }
 
     /// A short note that fades out, e.g. after saving a screenshot.
@@ -302,8 +321,12 @@ final class TweenModel {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                // Quit while mini: put the window back first, so the size macOS remembers is the full one.
-                if let self, self.isMini, let window = self.window { self.isMini = false; self.mini.exit(window) }
+                // Quit while mini: put the window back first, so the size macOS remembers is the full one,
+                // and note it so the next launch opens mini again.
+                if let self {
+                    Self.defaults.set(self.isMini, forKey: Keys.reopenMini)
+                    if self.isMini, let window = self.window { self.isMini = false; self.mini.exit(window, animate: false) }
+                }
                 guard let self, let recorder = self.recorder else { return }
                 self.recorder = nil
                 self.renderer?.setRecorder(nil)

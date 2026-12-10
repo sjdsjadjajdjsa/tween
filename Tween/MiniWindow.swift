@@ -28,6 +28,7 @@ final class MiniWindow {
         var buttonsHidden: Bool
     }
     private var saved: Saved?
+    private var animate = true
     private var fullscreenObserver: NSObjectProtocol?
 
     var isMini: Bool { saved != nil }
@@ -54,11 +55,41 @@ final class MiniWindow {
         return CGRect(x: x, y: y, width: w, height: h)
     }
 
+    /// The full window made 16:9, so the picture fills it with no black bars: same width and top edge,
+    /// unless that is taller than the screen, then shrunk to fit and kept on it.
+    static func fullFrame(_ frame: CGRect, in visible: CGRect) -> CGRect {
+        var w = frame.width
+        var h = (w * aspect.height / aspect.width).rounded()
+        if h > visible.height {
+            h = visible.height
+            w = (h * aspect.width / aspect.height).rounded()
+        }
+        var x = frame.minX
+        var y = frame.maxY - h            // keep the top edge where it was
+        x = min(max(x, visible.minX), visible.maxX - w)
+        y = min(max(y, visible.minY), visible.maxY - h)
+        return CGRect(x: x, y: y, width: w, height: h)
+    }
+
+    /// Run once when the window first appears: the full window always resizes in 16:9 from now on, and
+    /// a size remembered from before (or one the user dragged off 16:9 in an older version) is corrected.
+    static func prepareFullWindow(_ window: NSWindow) {
+        window.contentAspectRatio = aspect
+        guard !window.styleMask.contains(.fullScreen),
+              let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let fixed = fullFrame(window.frame, in: visible)
+        if abs(fixed.width - window.frame.width) > 1 || abs(fixed.height - window.frame.height) > 1
+            || abs(fixed.minY - window.frame.minY) > 1 {
+            window.setFrame(fixed, display: true)
+        }
+    }
+
     // MARK: Enter and leave
 
     /// Shrinks the window into its corner. From fullscreen, it first leaves fullscreen (macOS animates
     /// that), then shrinks, and remembers to go back to fullscreen afterwards.
-    func enter(_ window: NSWindow) {
+    func enter(_ window: NSWindow, animate: Bool = true) {
+        self.animate = animate
         guard saved == nil else { return }
         let fullscreen = window.styleMask.contains(.fullScreen)
         saved = Saved(frame: window.frame, fullscreen: fullscreen, level: window.level,
@@ -81,7 +112,7 @@ final class MiniWindow {
     }
 
     /// Puts the window back exactly as it was before `enter`.
-    func exit(_ window: NSWindow) {
+    func exit(_ window: NSWindow, animate: Bool = true) {
         guard let s = saved else { return }
         saved = nil
         stopWatchingFullscreen()
@@ -98,7 +129,7 @@ final class MiniWindow {
         } else {
             window.contentResizeIncrements = s.increments
         }
-        window.setFrame(s.frame, display: true, animate: !s.fullscreen)
+        window.setFrame(s.frame, display: true, animate: animate && !s.fullscreen)
         if s.fullscreen { window.toggleFullScreen(nil) }
     }
 
@@ -111,7 +142,7 @@ final class MiniWindow {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.contentAspectRatio = Self.aspect
         setButtons(window, hidden: true)
-        window.setFrame(target, display: true, animate: true)
+        window.setFrame(target, display: true, animate: animate)
     }
 
     private func setButtons(_ window: NSWindow, hidden: Bool) {

@@ -439,6 +439,19 @@ section("feature switches: all on except vertical clips, and off means off") {
     check(abs(wide.width - 0.75) < 0.001 && abs(wide.minX - 0.125) < 0.001, "Live Text: bars left and right are not picture, got \(wide)")
 }
 
+section("full window: always 16:9, so no black bars") {
+    let screen = CGRect(x: 0, y: 25, width: 1920, height: 1030)
+    let wrong = CGRect(x: 300, y: 200, width: 1280, height: 800)        // dragged off 16:9 in an older version
+    let fixed = MiniWindow.fullFrame(wrong, in: screen)
+    check(fixed.width == 1280 && fixed.height == 720, "same width, 16:9 height, got \(fixed.size)")
+    check(fixed.maxY == wrong.maxY, "top edge stays put")
+    let tall = MiniWindow.fullFrame(CGRect(x: 0, y: 25, width: 1920, height: 1030), in: screen)
+    check(tall.height <= screen.height && abs(tall.width / tall.height - 16.0 / 9) < 0.01, "wider than the screen allows: shrunk to fit, still 16:9, got \(tall.size)")
+    check(screen.contains(tall), "and on the screen")
+    let good = CGRect(x: 100, y: 100, width: 1280, height: 720)
+    check(MiniWindow.fullFrame(good, in: screen) == good, "an already-right window is left alone")
+}
+
 section("a launch is never mini") {
     freshDefaults()
     check(!relaunch().isMini, "Tween opens full size")
