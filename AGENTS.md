@@ -7,7 +7,26 @@
 
 Read this first. It sums up everything decided so far, so a new session can pick up without the old chat.
 
-## Where things stand (2026-12-09, v1.1 shipped)
+## Where things stand (2026-12-09 evening, after v1.2)
+
+**Pick up here.** main is clean and pushed. Plan file: CJ's approved six-item plan (bottom bar, strength controls, Mac busy, AI denoise, half-size Neural, RIFE). Done so far:
+1. **Bottom bar More button**: shipped (2412e7a). See "Bottom bar More button".
+2. **Strength controls** (night mode, deband, lip sync fine-tune) and a UI tidy: shipped (6384f36). See "Strength controls and UI tidy".
+3. **Real-time pacing + Mac busy hint**: shipped (f20cbaf). See "Real-time pacing and the Mac busy hint". In CJ's 5:41 PM launch the hint read `busy=yes` in ~250 lines: the model sat at 15.5-16.3 ms (against 10-13 in earlier sessions) with the Claude app (~27 % CPU) and Vorssaint (~11 %) running alongside. A 104 s fullscreen stretch ran at 53 shown with spacing p95 49 ms, and CJ felt it as laggy. Real-time pacing on or off made no difference there.
+4. **Apple AI denoise** (`VTTemporalNoiseFilter`): probed and **not built**. See "AI denoise probe".
+5. **Half-size Neural**: next, at CJ's call. It is the fix for item 3's busy-Mac lag.
+6. **RIFE as Core ML**: after that, with a licence check first.
+- Also today (other session): grouped glass panels, the Clear water intro, new README stills (f5b5e81, dc14f58, 02a0813).
+
+## AI denoise probe (2026-12-09; item 4, not built)
+
+`VTTemporalNoiseFilterConfiguration` (macOS 26) is supported here at 1080p 420v and starts instantly. But:
+- It wants `previousFrameCount` 1 and `nextFrameCount` **2**: two future frames means holding the picture back ~33 ms. With 0 or 1 future frames it still runs, but it gets slower, not faster: **7.9 ms** (0 next), 10.0 (1), 5.1 (2) per frame in a bare probe, and more during play, where it would share the GPU/ANE with Neural's 15 ms.
+- Its output is Apple's compressed `&8v0`. Asking for plain `420v` fails (-19741), so Tween would need a conversion before drawing it.
+- It works: on a noisy synthetic picture the noise std went 4.61 → 2.27 (0 next) / 1.76 (2 next). But a console over HDMI into an uncompressed NV12 card has almost no noise to remove.
+- Verdict: it breaks the no-added-delay rule for little gain. CJ moved straight on to half-size Neural. The probe lives only in a scratchpad; it is ~80 lines and easy to redo from this note.
+
+## Where things stood earlier (2026-12-09, v1.1 shipped)
 
 **State:** repo is **public**; release **v1.1** is Latest with `Tween-1.1.dmg` and a 12-second Record Compare clip (`tween-compare.mp4`, correct split). v1.1 = v1.0 + **Record** (⌃⌘R), the Record Compare squeeze fix, and the motion-guard stutter fix; Instant Replay was built and removed the same day. README leads with `reel.gif` (the opening of CJ's L.L.L edit, silent - **the full edit is never uploaded: it carries a copyrighted song**) and `compare.jpg`. CJ's edit toolkit lives outside the repo in `~/Projects/tween-edit` (`make.sh`, `plan.py`, `edit.metal`).
 
