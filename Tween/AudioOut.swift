@@ -50,6 +50,9 @@ final class AudioOut {
     private var lastAttempt = -1.0
     private var volume: Float = 1
     private var nightMode = false
+    private var nightStrength = NightStrength.medium
+    /// Lip sync fine-tune, added to the measured hold (positive = the sound later).
+    private var holdOffsetMs = 0.0
     /// Audio thread only.
     private var shaper = SoundShaper(sampleRate: Float(sampleRate))
 
@@ -75,8 +78,13 @@ final class AudioOut {
     }
 
     /// Night mode: a light compressor (loud down, quiet up), no lookahead, no extra buffering.
-    func setNightMode(_ on: Bool) {
-        ringLock.lock(); nightMode = on; ringLock.unlock()
+    func setNightMode(_ on: Bool, strength: NightStrength = .medium) {
+        ringLock.lock(); nightMode = on; nightStrength = strength; ringLock.unlock()
+    }
+
+    /// Lip sync fine-tune in ms, for a TV or headphones with their own delay. Positive holds the sound longer.
+    func setLipSyncOffset(_ ms: Double) {
+        ringLock.lock(); holdOffsetMs = ms; ringLock.unlock()
     }
 
     /// Lip sync: hold the sound back so it leaves the Mac when the picture does. `pictureMs` is the picture's
@@ -84,7 +92,7 @@ final class AudioOut {
     func setPictureDelay(_ pictureMs: Double?) {
         ringLock.lock()
         let ownMs = naturalBacklog / Self.sampleRate * 1000 + deviceLatencyMs
-        let wantMs = pictureMs.map { Self.lipSyncHoldMs(pictureMs: $0, soundMs: ownMs) } ?? 0
+        let wantMs = pictureMs.map { Self.lipSyncHoldMs(pictureMs: $0, soundMs: ownMs, offsetMs: holdOffsetMs) } ?? 0
         let currentMs = holdTarget / Self.sampleRate * 1000
         // Picture delay wobbles a few ms; only move the hold for a real change, so the rate stays at 1.
         if wantMs == 0 || abs(wantMs - currentMs) >= 3 {
@@ -100,9 +108,10 @@ final class AudioOut {
     }
 
     /// How long to hold the sound: what the picture takes beyond what the sound already takes, in 0...80 ms.
-    static func lipSyncHoldMs(pictureMs: Double, soundMs: Double) -> Double {
+    static func lipSyncHoldMs(pictureMs: Double, soundMs: Double, offsetMs: Double = 0) -> Double {
         guard pictureMs.isFinite, soundMs.isFinite else { return 0 }
-        return max(0, min(maxHoldMs, pictureMs - soundMs))
+        let offset = offsetMs.isFinite ? offsetMs : 0
+        return max(0, min(maxHoldMs, pictureMs - soundMs + offset))
     }
 
     /// One buffer from the card, in step with the video. Called on the capture session's audio queue.
@@ -246,9 +255,9 @@ final class AudioOut {
         if Double(available) < holdFrames { holdFrames = Double(available).rounded(.down) }
         // Smoothed over ~1 s of callbacks: what the ring holds by itself, for the lip-sync sum.
         naturalBacklog += (max(0, Double(available) - holdFrames) - naturalBacklog) * 0.01
-        let gain = volume, night = nightMode
+        let gain = volume, night = nightMode, strength = nightStrength
         ringLock.unlock()
-        shaper.process(left: left, right: right, count: frames, gain: gain, night: night)
+        shaper.process(left: left, right: right, count: frames, gain: gain, night: night, strength: strength)
         return noErr
     }
 
@@ -302,14 +311,15 @@ struct SoundShaper {
         nightEase = 1 - exp(-1 / (0.050 * sampleRate))    // turning night mode on or off fades over ~50 ms
     }
 
-    // Night mode: above -30 dB, 3:1; then +8 dB back. Speech at -30 comes up 8 dB, a full-scale blast
+    // Night mode, Medium: above -30 dB, 3:1; then +8 dB back. Speech at -30 comes up 8 dB, a full-scale blast
     // goes down ~12 dB. The soft clip catches what the detector is too slow for.
     static let nightThresholdDb: Float = -30, nightRatio: Float = 3, nightMakeupDb: Float = 8
 
     /// Night mode's gain in dB for a signal at `levelDb`.
-    static func nightGainDb(levelDb: Float) -> Float {
-        let over = max(0, levelDb - nightThresholdDb)
-        return nightMakeupDb - over * (1 - 1 / nightRatio)
+    static func nightGainDb(levelDb: Float, strength: NightStrength = .medium) -> Float {
+        let c = strength.curve
+        let over = max(0, levelDb - c.thresholdDb)
+        return c.makeupDb - over * (1 - 1 / c.ratio)
     }
 
     /// Below 0.8 a sample passes untouched; above, it bends smoothly toward 1 and never reaches it, so
@@ -323,7 +333,7 @@ struct SoundShaper {
     }
 
     mutating func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>?, count: Int,
-                          gain target: Float, night: Bool) {
+                          gain target: Float, night: Bool, strength: NightStrength = .medium) {
         // The usual case costs nothing: settled at 100 %, no night mode, nothing to ease.
         if !night && nightGainDb == 0 && appliedGain == target && target == 1 { return }
         for i in 0..<count {
@@ -335,7 +345,7 @@ struct SoundShaper {
                 let peak = max(abs(l), abs(r))
                 let db = peak > 1e-6 ? 20 * log10(peak) : -120
                 level += (db - level) * (db > level ? attack : release)
-                let want: Float = night ? Self.nightGainDb(levelDb: level) : 0
+                let want: Float = night ? Self.nightGainDb(levelDb: level, strength: strength) : 0
                 nightGainDb += (want - nightGainDb) * nightEase
                 if !night && abs(nightGainDb) < 0.01 { nightGainDb = 0 }
                 g *= pow(10, nightGainDb / 20)
@@ -344,6 +354,37 @@ struct SoundShaper {
             if g > 1 { l = Self.softClip(l); r = Self.softClip(r) }
             left[i] = l
             right?[i] = r
+        }
+    }
+}
+
+/// How hard night mode works. Medium is the original curve.
+enum NightStrength: String, CaseIterable, Identifiable {
+    case low, medium, high
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+
+    /// Low: a blast comes down ~7 dB, quiet up 5. Medium: ~12 and 8. High: ~15 and 12.
+    var curve: (thresholdDb: Float, ratio: Float, makeupDb: Float) {
+        switch self {
+        case .low: return (-24, 2, 5)
+        case .medium: return (SoundShaper.nightThresholdDb, SoundShaper.nightRatio, SoundShaper.nightMakeupDb)
+        case .high: return (-36, 4, 12)
+        }
+    }
+}
+
+/// How much deband noise: Medium is the original one least-significant bit.
+enum DebandStrength: String, CaseIterable, Identifiable {
+    case low, medium, high
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    /// The shader's dither amount, in 8-bit steps.
+    var dither: Float {
+        switch self {
+        case .low: return 0.5
+        case .medium: return 1
+        case .high: return 1.5
         }
     }
 }

@@ -122,7 +122,9 @@ struct ContentView: View {
                             .overPicture()
                             .transition(.opacity)
                     }
-                    if openEdge == .bottom && !model.isMini {
+                    // Not while frozen: Compare and Live Text have their own Live button (and Esc), so the bar
+                    // would only add a second one.
+                    if openEdge == .bottom && !model.isMini && !model.isComparing && !model.isReadingText {
                         ControlBar(model: model, moreShown: $moreShown) { diagnosticsShown = true }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
@@ -342,6 +344,23 @@ private struct FrameGenPanel: View {
                     .labelsHidden()
                     .disabled(!on)
                 }
+                // What the method and target do, right under them.
+                Group {
+                    if !model.frameGenStatus.isEmpty {
+                        Label(model.frameGenStatus, systemImage: model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")
+                    } else if model.frameGenMethod == "lookahead" {
+                        Text("Experimental: ~5 ms instead of ~37, by predicting the next picture. The HUD and fast characters can smear; Neural is cleaner.")
+                    } else if on {
+                        Text(model.frameGenTarget == "90"
+                         ? "Beta, best effort: about 75 fps on a calm scene, and about 4 ms more delay. Does nothing on a 60 fps game."
+                         : "Smooths 30 fps games to 60. 60 fps games are left alone. Adds about one game frame of delay.")
+                    } else {
+                        Text("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 LabeledRow("Motion guard") {
                     Picker("", selection: $model.motionGuardLevel) {
                         Text("Off").tag("off")
@@ -353,10 +372,14 @@ private struct FrameGenPanel: View {
                     .disabled(model.frameGenMethod != "neural")
                     .help("In very fast camera turns, thin details like hair can glitch in the new frame. The guard skips it there. Gentle: only really fast spins. Strong: fast turns too. No extra delay either way.")
                 }
+                Text("Skips the new frame in the fastest turns, where thin detail can glitch.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Toggle(isOn: $model.fillDrops) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Smooth frame drops")
-                        Text("When the game drops a frame, fill the longer gap with the frames that fit instead of leaving a hole. For games that dip below 30.")
+                        Text("For games that dip below 30: fills a dropped frame's longer gap instead of leaving a hole.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -364,22 +387,6 @@ private struct FrameGenPanel: View {
                 }
                 .toggleStyle(.switch)
                 .disabled(model.frameGenMethod != "neural" || model.frameGenTarget != "60")
-                Group {
-                    if !model.frameGenStatus.isEmpty {
-                        Label(model.frameGenStatus, systemImage: model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")
-                    } else if model.frameGenMethod == "lookahead" {
-                        Text("Experimental. Shows the real frame the moment it arrives and predicts the picture after it: ~5 ms instead of ~37. Prediction invents motion, so the HUD and fast-moving characters can smear — for the cleanest picture use Neural.")
-                    } else if on {
-                        Text(model.frameGenTarget == "90"
-                         ? "Beta, best effort. Two interpolations inside each 33 ms gap: measured 75 fps reached on a calm scene and 37 → 41 ms of delay, since the real frame has no slack left. Integer multiples only, so this does nothing on a 60 fps game."
-                         : "Smooths 30 fps games to 60; 60 fps games are left alone. Adds about one game frame of delay.")
-                    } else {
-                        Text("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.")
-                    }
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             }
             // Switching method or target changes how much explaining there is; grow into it instead of jumping.
             .animation(.smooth(duration: 0.28), value: model.frameGenMethod)
@@ -458,6 +465,10 @@ private struct PicturePanel: View {
                 Toggle("Deband", isOn: $model.deband)
                     .toggleStyle(.switch)
                     .help("Breaks up the banding that 8-bit gradients show in skies and fog. One least-significant bit of noise, invisible on its own.")
+                if model.deband {
+                    strengthPicker("Strength", selection: $model.debandStrength)
+                        .help("How much noise breaks up the bands: half a bit, one bit (the original), or one and a half.")
+                }
                 HStack {
                     Button("Reset") {
                         model.saturation = 1
@@ -500,6 +511,11 @@ private struct PicturePanel: View {
 private struct SoundPanel: View {
     @Bindable var model: TweenModel
 
+    private var lipSyncReadout: String {
+        let ms = Int(model.lipSyncOffsetMs.rounded())
+        return ms == 0 ? "Auto" : ms > 0 ? "+\(ms) ms" : "\(ms) ms"
+    }
+
     var body: some View {
         PanelCard(title: "Sound", systemImage: "speaker.wave.2.fill") {
             VStack(alignment: .leading, spacing: 14) {
@@ -533,6 +549,23 @@ private struct SoundPanel: View {
                         }
                     }
                     .toggleStyle(.switch)
+                    if model.lipSync {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text("Fine-tune").font(.footnote).foregroundStyle(.secondary)
+                                Spacer()
+                                Button(lipSyncReadout) { model.lipSyncOffsetMs = 0 }
+                                    .buttonStyle(.plain)
+                                    .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                                    .help("Click to go back to Auto.")
+                            }
+                            // No `step:`: on macOS that draws tick marks under the slider. Whole ms are kept by rounding.
+                            Slider(value: Binding(get: { model.lipSyncOffsetMs },
+                                                  set: { model.lipSyncOffsetMs = $0.rounded() }),
+                                   in: -40...40)
+                        }
+                        .help("On top of Auto. Right holds the sound longer (a TV or soundbar that delays the picture), left lets it out sooner.")
+                    }
                     Toggle(isOn: $model.nightMode) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Night mode")
@@ -542,6 +575,10 @@ private struct SoundPanel: View {
                         }
                     }
                     .toggleStyle(.switch)
+                    if model.nightMode {
+                        strengthPicker("Strength", selection: $model.nightStrength)
+                            .help("Low: a light touch. Medium: explosions ~12 dB down, voices 8 up. High: the most even.")
+                    }
                     Text("From \(model.deviceName)")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -562,6 +599,23 @@ private struct SoundPanel: View {
                 }
             }
         }
+    }
+}
+
+/// Low / Medium / High, for a feature that is switched on.
+private func strengthPicker(_ title: String, selection: Binding<String>) -> some View {
+    HStack {
+        Text(title).font(.footnote).foregroundStyle(.secondary)
+        Spacer(minLength: 12)
+        Picker(title, selection: selection) {
+            Text("Low").tag("low")
+            Text("Medium").tag("medium")
+            Text("High").tag("high")
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.small)
+        .frame(width: 190)
     }
 }
 

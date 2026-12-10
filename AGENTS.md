@@ -280,6 +280,14 @@ CJ's heavy GTA 6 scenes (Series S) dip to 25-27 FPS. A dropped game frame makes 
 - **One window:** the scene is `Window("Tween", id: "main")`, not `WindowGroup`, so there is no File → New Window and no ⌘N. One capture card feeds one picture.
 - Tests: `fullFrame` (wrong aspect fixed, top edge kept, too tall shrunk onto the screen, a right frame untouched).
 
+## Strength controls and UI tidy (2026-12-09; item 2 of next-plan)
+
+- **Night mode strength** (`nightStrength` low/medium/high, `NightStrength.curve` in `AudioOut.swift`): Low -24 dB 2:1 +5, Medium -30 3:1 +8 (the original), High -36 4:1 +12. Picker under the switch while it is on.
+- **Deband strength** (`debandStrength`, `DebandStrength.dither` 0.5 / 1 / 1.5 bits; the shader clamps at 2). Not part of a Look, so changing it never makes the Look Custom.
+- **Lip sync fine-tune** (`lipSyncOffsetMs`, -40...+40, clamped on load): added to the Auto hold inside `AudioOut.lipSyncHoldMs`, still within 0...80. A non-zero offset also applies with frame gen off. The slider has no `step:` because macOS draws tick marks for it; it rounds in the binding instead.
+- **Tidy (CJ's notes):** the bottom bar hides while Compare or Live Text is frozen (their overlay Live button and Esc are the only way back, no duplicate). In the Frame Gen panel, each explanation now sits under its own control (method/target text under Target, a line under Motion guard).
+- Real play: one launch, 130 s, 41.7 ms / present 8.4 against 39.7 / 6.4 the launch before, with the same settings (Vivid, deband Medium = the same dither as before) and an identical draw. That is likely something else on screen, but a same-launch on/off A/B is still owed. Tests: 19 new checks (133 total).
+
 ## Bottom bar More button (2026-12-09, shipped; item 1 of next-plan)
 
 `ControlBar` (ContentView) shows Screenshot, Record, Compare, Mini and **More** (chevron). More opens `morePanel` above the bar, right-aligned under More: Record Compare, Live Text, Diagnostics, Reconnect, Fullscreen, Settings as plain rows (`MoreRowStyle`, chosen by the `inMorePanel` environment value in `ControlButton`), one `tweenPanel`. Picking a row closes it; leaving the bottom edge closes it (`onChange(of: openEdge)`), and `isOnPanel` keeps the bottom edge open up to 400 pt while it is up. **Record turns into Stop for a Record Compare too**, since that button is tucked away. Switch: Settings → Features → **More button** (`featureMoreButton`, default on); off = the old single row with the icons-only fallback.

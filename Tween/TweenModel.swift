@@ -97,7 +97,7 @@ final class TweenModel {
     func applyColour() {
         renderer?.setColour(saturation: Float(saturation), vibrance: Float(vibrance),
                             contrast: Float(contrast), temperature: Float(temperature),
-                            dither: deband ? 1 : 0)
+                            dither: deband ? (DebandStrength(rawValue: debandStrength) ?? .medium).dither : 0)
     }
 
     var instant = false {
@@ -120,7 +120,27 @@ final class TweenModel {
     }
     /// A light compressor for late-night play: explosions down, voices up. No added buffering.
     var nightMode = false {
-        didSet { capture.setNightMode(nightMode); Self.defaults.set(nightMode, forKey: Keys.nightMode) }
+        didSet { applyNight(); Self.defaults.set(nightMode, forKey: Keys.nightMode) }
+    }
+    /// Night mode's strength: "low", "medium" (the original curve) or "high".
+    var nightStrength = "medium" {
+        didSet { applyNight(); Self.defaults.set(nightStrength, forKey: Keys.nightStrength) }
+    }
+    /// Deband's strength: "low", "medium" (the original one bit of noise) or "high". Not part of a Look.
+    var debandStrength = "medium" {
+        didSet { applyColour(); Self.defaults.set(debandStrength, forKey: Keys.debandStrength) }
+    }
+    /// Lip sync fine-tune, -40...+40 ms on top of the measured hold. Positive = sound later. 0 = Auto alone.
+    var lipSyncOffsetMs: Double = 0 {
+        didSet {
+            capture.setLipSyncOffset(lipSyncOffsetMs)
+            Self.defaults.set(lipSyncOffsetMs, forKey: Keys.lipSyncOffset)
+            applyLipSync()
+        }
+    }
+
+    private func applyNight() {
+        capture.setNightMode(nightMode, strength: NightStrength(rawValue: nightStrength) ?? .medium)
     }
     /// How far lip sync is holding the sound right now, for the Sound panel.
     var lipSyncHoldMs: Double = 0
@@ -216,7 +236,8 @@ final class TweenModel {
     private static let defaults = UserDefaults.standard
     private enum Keys {
         static let instant = "instant", volume = "volume", muted = "muted"
-        static let lipSync = "lipSync", nightMode = "nightMode"
+        static let lipSync = "lipSync", nightMode = "nightMode", nightStrength = "nightStrength"
+        static let lipSyncOffset = "lipSyncOffsetMs", debandStrength = "debandStrength"
         static let sharpen = "sharpen"
         static let saturation = "saturation", vibrance = "vibrance"
         static let contrast = "contrast", temperature = "temperature", deband = "deband"
@@ -299,6 +320,9 @@ final class TweenModel {
         muted = d.bool(forKey: Keys.muted)
         lipSync = d.object(forKey: Keys.lipSync) as? Bool ?? true
         nightMode = d.bool(forKey: Keys.nightMode)
+        nightStrength = d.string(forKey: Keys.nightStrength).flatMap(NightStrength.init(rawValue:))?.rawValue ?? "medium"
+        debandStrength = d.string(forKey: Keys.debandStrength).flatMap(DebandStrength.init(rawValue:))?.rawValue ?? "medium"
+        lipSyncOffsetMs = min(max(d.double(forKey: Keys.lipSyncOffset), -40), 40)
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
         // Older builds stored "sixty" / "double"; carry those forward instead of resetting the choice.
         switch d.string(forKey: Keys.frameGenTarget) {
@@ -624,9 +648,10 @@ final class TweenModel {
         capture.setVolume(muted ? 0 : Float(volume))
     }
 
-    /// Only frame generation delays the picture enough to matter; with it off (~4 ms) the hold is zero anyway.
+    /// Only frame generation delays the picture enough to matter; with it off (~4 ms) the hold is zero anyway,
+    /// unless the fine-tune asks for more.
     private func applyLipSync() {
-        let on = lipSync && frameGenActive && latencyMs > 0
+        let on = lipSync && (frameGenActive || lipSyncOffsetMs != 0) && latencyMs > 0
         capture.setPictureDelay(on ? latencyMs : nil)
         let hold = capture.lipSyncHoldMs.rounded()
         if hold != lipSyncHoldMs { lipSyncHoldMs = hold }   // redraw the panel only when the number changes

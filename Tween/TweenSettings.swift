@@ -38,6 +38,9 @@ enum SettingKey {
             "muted": false,
             "lipSync": true,
             "nightMode": false,
+            "nightStrength": "medium",
+            "debandStrength": "medium",
+            "lipSyncOffsetMs": 0.0,
             "fillDrops": true,
         ])
     }

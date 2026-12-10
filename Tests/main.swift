@@ -466,6 +466,59 @@ section("frame drops: as many frames as the model can make in time") {
           "never below one: a steady 30 FPS gap is left as it was")
 }
 
+section("strength controls: night mode, deband, lip sync fine-tune") {
+    // Night mode: each step brings a blast down further and quiet sound up further; Medium is the original.
+    let blast: Float = 0, quiet: Float = -50
+    check(SoundShaper.nightGainDb(levelDb: blast, strength: .medium) == SoundShaper.nightGainDb(levelDb: blast),
+          "Medium is the original curve")
+    check(SoundShaper.nightGainDb(levelDb: blast, strength: .low) > SoundShaper.nightGainDb(levelDb: blast, strength: .medium)
+          && SoundShaper.nightGainDb(levelDb: blast, strength: .medium) > SoundShaper.nightGainDb(levelDb: blast, strength: .high),
+          "a blast comes down more at each step")
+    check(SoundShaper.nightGainDb(levelDb: quiet, strength: .low) < SoundShaper.nightGainDb(levelDb: quiet, strength: .medium)
+          && SoundShaper.nightGainDb(levelDb: quiet, strength: .medium) < SoundShaper.nightGainDb(levelDb: quiet, strength: .high),
+          "quiet sound comes up more at each step")
+    var hard = SoundShaper(sampleRate: 48_000), light = SoundShaper(sampleRate: 48_000)
+    let left = UnsafeMutablePointer<Float>.allocate(capacity: 48_000); defer { left.deallocate() }
+    left.initialize(repeating: 0.9, count: 48_000)
+    hard.process(left: left, right: nil, count: 48_000, gain: 1, night: true, strength: .high)
+    let hardOut = left[47_999]
+    left.initialize(repeating: 0.9, count: 48_000)
+    light.process(left: left, right: nil, count: 48_000, gain: 1, night: true, strength: .low)
+    check(hardOut < left[47_999], "High is quieter than Low on a loud sound (\(hardOut) vs \(left[47_999]))")
+
+    // Deband: Medium is the original one bit; the shader clamps at 2.
+    check(DebandStrength.medium.dither == 1, "Medium deband is the original amount")
+    check(DebandStrength.low.dither < 1 && DebandStrength.high.dither > 1 && DebandStrength.high.dither <= 2,
+          "Low less, High more, within the shader's limit")
+
+    // Lip sync fine-tune: on top of Auto, still within 0...80.
+    check(AudioOut.lipSyncHoldMs(pictureMs: 37, soundMs: 22, offsetMs: 10) == 25, "+10 ms on top of 15")
+    check(AudioOut.lipSyncHoldMs(pictureMs: 37, soundMs: 22, offsetMs: -10) == 5, "-10 ms takes 15 down to 5")
+    check(AudioOut.lipSyncHoldMs(pictureMs: 37, soundMs: 22, offsetMs: -40) == 0, "never below zero")
+    check(AudioOut.lipSyncHoldMs(pictureMs: 70, soundMs: 10, offsetMs: 40) == AudioOut.maxHoldMs, "never past 80 ms")
+    check(AudioOut.lipSyncHoldMs(pictureMs: 4, soundMs: 22, offsetMs: 30) == 12, "frame gen off: the fine-tune alone can hold")
+    check(AudioOut.lipSyncHoldMs(pictureMs: 37, soundMs: 22, offsetMs: .nan) == 15, "a bad offset is ignored")
+
+    // Settings: defaults, round trip, and a bad stored value.
+    freshDefaults()
+    let model = relaunch()
+    check(model.nightStrength == "medium" && model.debandStrength == "medium" && model.lipSyncOffsetMs == 0,
+          "fresh install: Medium, Medium, Auto")
+    model.nightStrength = "high"
+    model.debandStrength = "low"
+    model.lipSyncOffsetMs = -12
+    let again = relaunch()
+    check(again.nightStrength == "high", "night strength survives a relaunch")
+    check(again.debandStrength == "low", "deband strength survives a relaunch")
+    check(again.lipSyncOffsetMs == -12, "fine-tune survives a relaunch")
+    check(again.lookPreset == "neutral", "deband strength is not part of the Look")
+    UserDefaults.standard.set("extreme", forKey: "nightStrength")
+    UserDefaults.standard.set(500.0, forKey: "lipSyncOffsetMs")
+    let repaired = relaunch()
+    check(repaired.nightStrength == "medium", "an unknown strength reads Medium")
+    check(repaired.lipSyncOffsetMs == 40, "an out-of-range fine-tune is clamped to 40")
+}
+
 section("a launch is never mini") {
     freshDefaults()
     check(!relaunch().isMini, "Tween opens full size")

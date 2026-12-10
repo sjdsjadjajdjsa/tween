@@ -9,6 +9,7 @@ Tween's one rule: **nothing ships that adds delay, stutter or a noticeable CPU o
 
 ## Shipped
 
+- **Strength controls** (2026-12-09): Night mode and Deband at Low / Medium / High (Medium is the original), and a ±40 ms lip sync fine-tune on top of Auto. At Medium and Auto nothing changes. CJ: "look pretty good". The one launch with them showed 41.7 ms against 39.7 the launch before, with identical settings and shader work, so a same-launch on/off A/B is still owed.
 - **Bottom bar More button** (2026-12-09): four everyday buttons plus a **More** panel for the rest; Settings → Features → More button puts them back in one row. Real play: Neural 39.7 ms delay, 60 shown, against 39.3 ms in the launch before.
 - **Live Text, Shortcuts, Share after recording, Vertical Compare clips and the Loopback delay test** (2026-12-09), each with its own switch in Settings → Features. Real play with them built in: Neural 38.3 ms delay and 60 shown, the same as the launch before (38.3). Each one still needs a hands-on try.
 - **Interactive Compare** (2026-12-09), ⌃⌘C or the bottom bar's Compare button. Real play: Neural 37.4 ms delay and 60 shown in the same session it was used in, against 37.5 ms in the session before it existed.
