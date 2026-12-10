@@ -17,6 +17,7 @@ Read this first. It sums up everything decided so far, so a new session can pick
 5. **Half-size Neural**: shipped as **Size: Full / Fast**. See "Neural size Full / Fast".
 6. **RIFE as Core ML**: licence checked (MIT), converted and measured, **not built into Tween**: ~3.4x slower than Apple's model at the same size. See "RIFE probe".
 - Also today (other session): grouped glass panels, the Clear water intro, new README stills (f5b5e81, dc14f58, 02a0813).
+- **CJ's sign-off (2026-12-09, end of day):** the plan is complete. The intro "feels good", and the strength controls, Fast and every Frame Gen setting felt "decent enough" in play, with CJ's own settings feeling best. Nothing is open from this plan. If CJ reports lag later, check `busy=` and the model time in `live.log` first, and suggest Size → Fast.
 
 ## Neural size Full / Fast (2026-12-09; item 5, shipped)
 
