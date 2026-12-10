@@ -36,10 +36,12 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 
 ## Features
 
+**Best settings:** Neural, Target 60, and whichever Size and Motion guard feel best to you. Lookahead and Target 90 are **beta**: they work, but they're choppier.
+
 | | |
 |---|---|
 | **Neural frame generation** | Apple's low-latency interpolation model on the **Neural Engine**: a new frame between every two of the console's. Zero copies — the card's NV12 picture goes straight to the GPU. |
-| **Lookahead** *(experimental)* | Shows the real frame the moment it arrives and predicts the gap with Vision optical flow + a Metal warp. ~5 ms, at the cost of smearing on HUD and fast-moving characters. |
+| **Lookahead** *(beta)* | Shows the real frame the moment it arrives and predicts the gap with Vision optical flow + a Metal warp. ~5 ms, at the cost of smearing on HUD and fast-moving characters. |
 | **Target: 60 / 90 beta** | *60* smooths 30 FPS games; *90 beta* fills what fits inside each gap (measured ~75 fps, +4 ms). Best effort by design — the pill shows what you actually got. |
 | **Motion guard** | Generated frames can glitch thin details in the most extreme moments: a whip-fast spin, a camera cut, half the screen moving on its own. The guard measures the camera's slide and the share of the frame moving locally, and skips the generated frame only there. *Gentle* (default) leaves normal play alone — 0.2 % of frames skipped in a real session; *Strong* catches more. No added delay. |
 | **Smooth frame drops** | When the game drops a frame (GTA 6 on a Series S dips below 30), the longer gap gets the frames the model can make in time, usually one in the middle, instead of a hole or late frames. A steady 30 FPS game is untouched. On by default. |
@@ -57,7 +59,7 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 | **Bottom bar** | Screenshot, Record, Compare and Mini, with everything else (Record Compare, Live Text, Diagnostics, Reconnect, Fullscreen, Settings) one click away under **More**. Only up while your pointer is at the bottom edge. |
 | **Feature switches** | Settings → Features turns each optional feature off on its own. None of them does any work until you use it. |
 | **Mini window** (⌃⌘P) | A small Tween in a corner, always on top, for when you're working in other apps. 16:9, drag it anywhere, resize it, and it remembers where you put it, and whether you quit in mini. Frame generation pauses while it's small (measured ~5 ms delay, 60 fps), and the full window comes back exactly as it was. |
-| **Neural size: Full / Fast** | *Fast* runs Apple's model on a 720p copy made on the GPU: **5.5 ms** per frame instead of 16, so a busy Mac still keeps up. Real frames stay full 1080p; the in-between frames are a little softer. Measured in play: 36.3 ms delay on Fast vs 36.9 on Full, 60 shown either way. |
+| **Neural size: Full / Auto / Fast** | *Auto* stays Full and steps down to Fast only while the model runs short of time. *Fast* runs Apple's model on a 720p copy made on the GPU: **5.5 ms** per frame instead of 16, so a busy Mac still keeps up. Real frames stay full 1080p; the in-between frames are a little softer. Measured in play: 36.3 ms delay on Fast vs 36.9 on Full, 60 shown either way. |
 | **Real-time pacing** | Tween's drawing thread runs at real-time priority, so each smooth frame lands on its slot instead of ~2 ms late (a normal thread's sleep overshoot, measured). Same work, no extra CPU. |
 | **Mac busy hint** | When other apps slow Neural's model down enough that smooth frames start arriving late, the stats pill says **Mac busy**. |
 | **Honest stats** | Signal, real game FPS (repeats are detected, not counted), frames on screen, Mac delay, frame spacing, and the audio queue live in `live.log`. |

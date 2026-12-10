@@ -319,7 +319,7 @@ private struct StatsPill: View {
                     // Plain text in the pill (only up while the pointer is at the top): nothing new over the picture.
                     Label("Mac busy", systemImage: "gauge.with.dots.needle.67percent")
                         .foregroundStyle(.orange)
-                        .help("Neural's model is slower than usual because the Mac is busy with something else, so some smooth frames arrive late. Closing heavy apps helps, or set Frame Gen → Size to Fast.")
+                        .help("Neural's model is close to its time limit (a heavy scene, the first minutes after launch, or other apps), so some smooth frames may arrive late. Nothing is wrong. Frame Gen → Size → Auto or Fast fixes it.")
                 }
                 if !model.hasAudio {
                     Label("No sound", systemImage: "speaker.slash").foregroundStyle(.secondary)
@@ -367,7 +367,7 @@ private struct FrameGenPanel: View {
             PanelGroup {
                 PanelLine("Method") {
                     PanelSegments(selection: $model.frameGenMethod,
-                                  options: [("Off", "off"), ("Neural", "neural"), ("Lookahead", "lookahead")])
+                                  options: [("Off", "off"), ("Neural", "neural"), ("Lookahead beta", "lookahead")])
                 }
                 PanelLine("Target") {
                     PanelSegments(selection: $model.frameGenTarget, options: [("60", "60"), ("90 beta", "90")])
@@ -385,7 +385,7 @@ private struct FrameGenPanel: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else if model.frameGenMethod == "lookahead" {
-                        PanelNote("Experimental: ~5 ms instead of ~37, by predicting the next picture. The HUD and fast characters can smear; Neural is cleaner.")
+                        PanelNote("Beta: ~5 ms instead of ~37, by predicting the next picture. The HUD and fast characters can smear; Neural is cleaner.")
                     } else if on {
                         PanelNote(model.frameGenTarget == "90"
                                   ? "Beta, best effort: about 75 fps on a calm scene, and about 4 ms more delay. Does nothing on a 60 fps game."
