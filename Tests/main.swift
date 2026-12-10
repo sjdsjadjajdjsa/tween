@@ -425,7 +425,7 @@ section("loopback test: times each flash coming back, ignores noise") {
 
 section("feature switches: all on except vertical clips, and off means off") {
     freshDefaults()
-    for key in [Features.compare, Features.mini, Features.liveText, Features.shortcuts, Features.shareAfter, Features.loopback] {
+    for key in [Features.compare, Features.mini, Features.liveText, Features.shortcuts, Features.shareAfter, Features.loopback, Features.moreButton] {
         check(Features.isOn(key), "\(key) is on by default")
     }
     check(!Features.isOn(Features.verticalCompare), "vertical Compare clips are off by default (Record Compare stays 16:9)")

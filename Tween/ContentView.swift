@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var introSound: IntroSound?
     @State private var diagnosticsShown = false
     @State private var miniHover = false
+    @State private var moreShown = false
 
     var body: some View {
         GeometryReader { geo in
@@ -122,7 +123,7 @@ struct ContentView: View {
                             .transition(.opacity)
                     }
                     if openEdge == .bottom && !model.isMini {
-                        ControlBar(model: model) { diagnosticsShown = true }
+                        ControlBar(model: model, moreShown: $moreShown) { diagnosticsShown = true }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -143,6 +144,7 @@ struct ContentView: View {
         .ignoresSafeArea()
         .animation(.spring(duration: 0.35, bounce: 0.15), value: openEdge)
         .animation(.easeInOut(duration: 0.25), value: model.toast)
+        .onChange(of: openEdge) { if openEdge != .bottom { moreShown = false } }
         .animation(.easeInOut(duration: 0.25), value: model.shareableClip)
         .animation(.spring(duration: 0.35, bounce: 0.15), value: model.recordingSince)
         .frame(minWidth: model.isMini ? MiniWindow.minWidth : 720, minHeight: model.isMini ? MiniWindow.minHeight : 405)
@@ -241,7 +243,8 @@ struct ContentView: View {
     private func isOnPanel(_ p: CGPoint, _ edge: Edge, _ size: CGSize) -> Bool {
         switch edge {
         case .top: return p.y < 96
-        case .bottom: return p.y > size.height - 110
+        // With More open, its panel (six rows) sits above the bar.
+        case .bottom: return p.y > size.height - (moreShown ? 400 : 110)
         case .leading: return p.x < 360
         case .trailing: return p.x > size.width - 340
         }
@@ -566,70 +569,184 @@ private struct SoundPanel: View {
 
 private struct ControlBar: View {
     let model: TweenModel
+    @Binding var moreShown: Bool
     let onDiagnostics: () -> Void
     @AppStorage(Features.compare) private var compareOn = true
     @AppStorage(Features.mini) private var miniOn = true
     @AppStorage(Features.liveText) private var liveTextOn = true
+    @AppStorage(Features.moreButton) private var moreOn = true
 
     var body: some View {
-        // Labels while they fit; icons (with tooltips) in a narrow window, so the bar never runs off the edge.
-        ViewThatFits(in: .horizontal) {
-            bar(iconsOnly: false)
-            bar(iconsOnly: true)
+        if moreOn {
+            // Four everyday buttons and More; the rest sits in a small panel above the bar.
+            VStack(alignment: .trailing, spacing: 10) {
+                if moreShown {
+                    morePanel
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                GlassEffectContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        screenshot(iconsOnly: false)
+                        record(iconsOnly: false, stopsAny: true)
+                        if compareOn { compare(iconsOnly: false) }
+                        if miniOn { mini(iconsOnly: false) }
+                        ControlButton("More", systemImage: moreShown ? "chevron.down" : "chevron.up",
+                                      prominent: moreShown) { moreShown.toggle() }
+                            .help("Record Compare, Live Text, Diagnostics, Reconnect, Fullscreen and Settings.")
+                    }
+                    .fixedSize()
+                }
+            }
+            .fixedSize()
+            .animation(.spring(duration: 0.3, bounce: 0.15), value: moreShown)
+        } else {
+            // Every button in one row (Settings → Features → More button off).
+            // Labels while they fit; icons (with tooltips) in a narrow window, so the bar never runs off the edge.
+            ViewThatFits(in: .horizontal) {
+                fullBar(iconsOnly: false)
+                fullBar(iconsOnly: true)
+            }
         }
     }
 
-    private func bar(iconsOnly: Bool) -> some View {
+    private func fullBar(iconsOnly: Bool) -> some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
-                ControlButton("Screenshot", systemImage: "camera", iconsOnly: iconsOnly) { model.takeScreenshot() }
-                let clipOn = model.recordingKind == .clip, compareRec = model.recordingKind?.isCompare == true
-                ControlButton(clipOn ? "Stop" : "Record", systemImage: clipOn ? "stop.fill" : "record.circle",
-                              iconsOnly: iconsOnly, prominent: clipOn) { model.toggleClipRecording() }
-                    .tint(clipOn ? .red : nil)
-                    .disabled(compareRec || (!clipOn && !model.canRecordClip))
-                    .help("Records the picture exactly as you see it, smooth frames included, with sound. Saved to Movies → Tween. ⌃⌘R")
-                ControlButton(compareRec ? "Stop" : "Record Compare", systemImage: compareRec ? "stop.fill" : "rectangle.split.2x1",
-                              iconsOnly: iconsOnly, prominent: compareRec) { model.toggleCompareRecording() }
-                    .tint(compareRec ? .red : nil)
-                    .disabled(clipOn || (!compareRec && !model.canRecordCompare))
-                    .help(model.canRecordCompare || compareRec
-                          ? "Records a split-screen video: original on one side, Neural on the other. Saved to Movies → Tween."
-                          : "Turn on Neural in the left panel to compare.")
-                if compareOn {
-                    ControlButton(model.isComparing ? "Live" : "Compare",
-                                  systemImage: model.isComparing ? "play.fill" : "slider.horizontal.below.rectangle",
-                                  iconsOnly: iconsOnly, prominent: model.isComparing) { model.toggleCompare() }
-                        .disabled(!model.isComparing && !model.canCompare)
-                        .help(model.isComparing || model.canCompare
-                              ? "Freezes the picture: drag the divider between the real frame and the one Neural made. ⌃⌘C"
-                              : "Turn on Neural in the left panel to compare.")
-                }
-                if liveTextOn {
-                    ControlButton(model.isReadingText ? "Live" : "Text",
-                                  systemImage: model.isReadingText ? "play.fill" : "text.viewfinder",
-                                  iconsOnly: iconsOnly, prominent: model.isReadingText) { model.toggleLiveText() }
-                        .disabled(!model.isReadingText && (model.state != .live || model.recordingSince != nil))
-                        .help("Freezes the picture so you can select, copy or translate any text in it. ⌃⌘T")
-                }
-                ControlButton("Diagnostics", systemImage: "chart.xyaxis.line", iconsOnly: iconsOnly) { onDiagnostics() }
-                    .help("Live delay graph and where each generated frame's time goes.")
-                ControlButton("Reconnect", systemImage: "arrow.clockwise", iconsOnly: iconsOnly) { model.reconnect() }
-                if miniOn {
-                    ControlButton("Mini", systemImage: "pip.enter", iconsOnly: iconsOnly) { model.toggleMini() }
-                        .help("A small Tween in a corner, always on top, while you use other apps. Frame generation pauses while it's small. ⌃⌘P")
-                }
-                // ⌃⌘F is macOS's own View → Enter Full Screen, so it works with the bar hidden too.
-                ControlButton("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right", iconsOnly: iconsOnly) {
-                    NSApp.keyWindow?.toggleFullScreen(nil)
-                }
-                .help("Fullscreen (⌃⌘F)")
-                // Command-comma belongs to the Play menu item: registering it here as well would leave the
-                // shortcut working only while the bar happens to be on screen.
-                ControlButton("Settings", systemImage: "gearshape", iconsOnly: iconsOnly) { model.settingsShown = true }
-                    .help("Settings (⌘,)")
+                screenshot(iconsOnly: iconsOnly)
+                record(iconsOnly: iconsOnly, stopsAny: false)
+                recordCompare(iconsOnly: iconsOnly)
+                if compareOn { compare(iconsOnly: iconsOnly) }
+                if liveTextOn { liveText(iconsOnly: iconsOnly) }
+                diagnostics(iconsOnly: iconsOnly)
+                reconnect(iconsOnly: iconsOnly)
+                if miniOn { mini(iconsOnly: iconsOnly) }
+                fullscreen(iconsOnly: iconsOnly)
+                settings(iconsOnly: iconsOnly)
             }
             .fixedSize()
+        }
+    }
+
+    /// The panel More opens: one button per row, the same glass as the other panels. It is only up while
+    /// the pointer is on the bar, like every panel, so it never sits over the picture during play.
+    private var morePanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            recordCompare(iconsOnly: false)
+            if liveTextOn { liveText(iconsOnly: false) }
+            diagnostics(iconsOnly: false)
+            reconnect(iconsOnly: false)
+            fullscreen(iconsOnly: false)
+            settings(iconsOnly: false)
+        }
+        .environment(\.inMorePanel, true)
+        .padding(8)
+        .frame(width: 210)
+        .tweenPanel(in: .rect(cornerRadius: 20, style: .continuous))
+    }
+
+    /// Picking something in More closes it.
+    private func pick(_ action: @escaping () -> Void) -> () -> Void {
+        { moreShown = false; action() }
+    }
+
+    private func screenshot(iconsOnly: Bool) -> some View {
+        ControlButton("Screenshot", systemImage: "camera", iconsOnly: iconsOnly) { model.takeScreenshot() }
+    }
+
+    /// With More on, this button also stops a Record Compare, whose own button is tucked away in the panel.
+    private func record(iconsOnly: Bool, stopsAny: Bool) -> some View {
+        let clipOn = model.recordingKind == .clip, compareRec = model.recordingKind?.isCompare == true
+        let stop = clipOn || (stopsAny && compareRec)
+        return ControlButton(stop ? "Stop" : "Record", systemImage: stop ? "stop.fill" : "record.circle",
+                             iconsOnly: iconsOnly, prominent: stop) {
+            if compareRec { model.toggleCompareRecording() } else { model.toggleClipRecording() }
+        }
+        .tint(stop ? .red : nil)
+        .disabled(!stop && (compareRec || !model.canRecordClip))
+        .help("Records the picture exactly as you see it, smooth frames included, with sound. Saved to Movies → Tween. ⌃⌘R")
+    }
+
+    private func recordCompare(iconsOnly: Bool) -> some View {
+        let clipOn = model.recordingKind == .clip, compareRec = model.recordingKind?.isCompare == true
+        return ControlButton(compareRec ? "Stop" : "Record Compare", systemImage: compareRec ? "stop.fill" : "rectangle.split.2x1",
+                             iconsOnly: iconsOnly, prominent: compareRec, action: pick { model.toggleCompareRecording() })
+            .tint(compareRec ? .red : nil)
+            .disabled(clipOn || (!compareRec && !model.canRecordCompare))
+            .help(model.canRecordCompare || compareRec
+                  ? "Records a split-screen video: original on one side, Neural on the other. Saved to Movies → Tween."
+                  : "Turn on Neural in the left panel to compare.")
+    }
+
+    private func compare(iconsOnly: Bool) -> some View {
+        ControlButton(model.isComparing ? "Live" : "Compare",
+                      systemImage: model.isComparing ? "play.fill" : "slider.horizontal.below.rectangle",
+                      iconsOnly: iconsOnly, prominent: model.isComparing) { model.toggleCompare() }
+            .disabled(!model.isComparing && !model.canCompare)
+            .help(model.isComparing || model.canCompare
+                  ? "Freezes the picture: drag the divider between the real frame and the one Neural made. ⌃⌘C"
+                  : "Turn on Neural in the left panel to compare.")
+    }
+
+    private func liveText(iconsOnly: Bool) -> some View {
+        ControlButton(model.isReadingText ? "Live" : "Live Text",
+                      systemImage: model.isReadingText ? "play.fill" : "text.viewfinder",
+                      iconsOnly: iconsOnly, prominent: model.isReadingText, action: pick { model.toggleLiveText() })
+            .disabled(!model.isReadingText && (model.state != .live || model.recordingSince != nil))
+            .help("Freezes the picture so you can select, copy or translate any text in it. ⌃⌘T")
+    }
+
+    private func diagnostics(iconsOnly: Bool) -> some View {
+        ControlButton("Diagnostics", systemImage: "chart.xyaxis.line", iconsOnly: iconsOnly, action: pick(onDiagnostics))
+            .help("Live delay graph and where each generated frame's time goes.")
+    }
+
+    private func reconnect(iconsOnly: Bool) -> some View {
+        ControlButton("Reconnect", systemImage: "arrow.clockwise", iconsOnly: iconsOnly, action: pick { model.reconnect() })
+    }
+
+    private func mini(iconsOnly: Bool) -> some View {
+        ControlButton("Mini", systemImage: "pip.enter", iconsOnly: iconsOnly) { model.toggleMini() }
+            .help("A small Tween in a corner, always on top, while you use other apps. Frame generation pauses while it's small. ⌃⌘P")
+    }
+
+    // ⌃⌘F is macOS's own View → Enter Full Screen, so it works with the bar hidden too.
+    private func fullscreen(iconsOnly: Bool) -> some View {
+        ControlButton("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right", iconsOnly: iconsOnly,
+                      action: pick { NSApp.keyWindow?.toggleFullScreen(nil) })
+            .help("Fullscreen (⌃⌘F)")
+    }
+
+    // Command-comma belongs to the Play menu item: registering it here as well would leave the
+    // shortcut working only while the bar happens to be on screen.
+    private func settings(iconsOnly: Bool) -> some View {
+        ControlButton("Settings", systemImage: "gearshape", iconsOnly: iconsOnly, action: pick { model.settingsShown = true })
+            .help("Settings (⌘,)")
+    }
+}
+
+/// A row in the More panel: full width, left-aligned, with the same hover highlight on glass and solid panels.
+private struct MoreRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        MoreRow(configuration: configuration)
+    }
+
+    private struct MoreRow: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var enabled
+        @State private var hover = false
+
+        var body: some View {
+            configuration.label
+                .labelStyle(.titleAndIcon)
+                .font(.system(.body, design: .rounded))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .contentShape(.rect(cornerRadius: 12, style: .continuous))
+                .background(.primary.opacity(configuration.isPressed ? 0.16 : hover && enabled ? 0.09 : 0),
+                            in: .rect(cornerRadius: 12, style: .continuous))
+                .opacity(enabled ? 1 : 0.4)
+                .onHover { hover = $0 }
         }
     }
 }
@@ -788,6 +905,7 @@ private struct ControlButton: View {
     var iconsOnly = false
     var prominent = false
     let action: () -> Void
+    @Environment(\.inMorePanel) private var inMorePanel
 
     init(_ title: String, systemImage: String, iconsOnly: Bool = false, prominent: Bool = false, action: @escaping () -> Void) {
         self.title = title
@@ -808,9 +926,26 @@ private struct ControlButton: View {
             }
             .padding(.horizontal, 4)
         }
-        .tweenButtonStyle(prominent: prominent)
-        .controlSize(.large)
+        .modifier(ControlButtonLook(prominent: prominent, row: inMorePanel))
         .help(title)
+    }
+}
+
+extension EnvironmentValues {
+    /// True inside the More panel, where buttons are plain rows instead of glass capsules.
+    @Entry var inMorePanel = false
+}
+
+private struct ControlButtonLook: ViewModifier {
+    let prominent: Bool
+    let row: Bool
+
+    func body(content: Content) -> some View {
+        if row {
+            content.buttonStyle(MoreRowStyle())
+        } else {
+            content.tweenButtonStyle(prominent: prominent).controlSize(.large)
+        }
     }
 }
 

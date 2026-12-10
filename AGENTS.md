@@ -165,7 +165,7 @@ The ~90 s skipped slot is real: one frame shows twice. Barely matters at 30 fps 
 
 ## UI (CJ likes it; keep the feel)
 
-The picture fills the window. Panels hide until the pointer nears an edge, with spring animations and a fade. The README's "Using it" table is the current list of what each edge holds (stats pill on top, Frame Gen + Picture on the left, Sound on the right, the bottom bar with Screenshot, Record, Record Compare, Diagnostics, Reconnect, Mini, Fullscreen and Settings); "UI additions" and "Settings" below have the details. The pointer hides after 2 s of stillness in the middle, and every setting is remembered between launches.
+The picture fills the window. Panels hide until the pointer nears an edge, with spring animations and a fade. The README's Features table is the current list of what each edge holds (stats pill on top, Frame Gen on the left, Sound + Picture on the right, the bottom bar with Screenshot, Record, Compare, Mini and **More**; see "Bottom bar More button"); "UI additions" and "Settings" below have the details. The pointer hides after 2 s of stillness in the middle, and every setting is remembered between launches.
 
 ## Loading screen (shipped 2026-12-08)
 
@@ -278,6 +278,11 @@ CJ's heavy GTA 6 scenes (Series S) dip to 25-27 FPS. A dropped game frame makes 
 - **Reopens mini:** at quit, `reopenMini` = whether it was mini. The window is still put back to full size first, so macOS remembers the full frame. On launch, if set (and the Mini switch is on), it goes straight into the corner with no animation (`enter(_:animate: false)`).
 - **One window:** the scene is `Window("Tween", id: "main")`, not `WindowGroup`, so there is no File → New Window and no ⌘N. One capture card feeds one picture.
 - Tests: `fullFrame` (wrong aspect fixed, top edge kept, too tall shrunk onto the screen, a right frame untouched).
+
+## Bottom bar More button (2026-12-09, shipped; item 1 of next-plan)
+
+`ControlBar` (ContentView) shows Screenshot, Record, Compare, Mini and **More** (chevron). More opens `morePanel` above the bar, right-aligned under More: Record Compare, Live Text, Diagnostics, Reconnect, Fullscreen, Settings as plain rows (`MoreRowStyle`, chosen by the `inMorePanel` environment value in `ControlButton`), one `tweenPanel`. Picking a row closes it; leaving the bottom edge closes it (`onChange(of: openEdge)`), and `isOnPanel` keeps the bottom edge open up to 400 pt while it is up. **Record turns into Stop for a Record Compare too**, since that button is tucked away. Switch: Settings → Features → **More button** (`featureMoreButton`, default on); off = the old single row with the icons-only fallback.
+- Real play: 36 s, Neural 39.7 ms delay, present 6.4, 60 shown, spacing p95 22.6, against 39.3 / 6.0 / 22.3 in the launch before. UI only, nothing on the picture's path. CJ: "Looks good".
 
 ## Five features and the switches (2026-12-09, committed; CJ hasn't tried each by hand yet)
 

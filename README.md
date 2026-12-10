@@ -54,6 +54,7 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 | **Share after recording** | A **Share clip** button for 10 s after a clip saves: AirDrop, Messages, Mail. |
 | **Vertical Compare clips** | Optional: Record Compare makes a 9:16 video for Shorts and TikTok, with the original on top and Neural below, each the middle of the frame and nothing squeezed. |
 | **Loopback delay test** | Plug the Mac's HDMI out into the capture card. The window flashes black and white, and Tween times each flash coming back: the loop that holds the card's own delay. In the Diagnostics card. |
+| **Bottom bar** | Screenshot, Record, Compare and Mini, with everything else (Record Compare, Live Text, Diagnostics, Reconnect, Fullscreen, Settings) one click away under **More**. Only up while your pointer is at the bottom edge. |
 | **Feature switches** | Settings → Features turns each optional feature off on its own. None of them does any work until you use it. |
 | **Mini window** (⌃⌘P) | A small Tween in a corner, always on top, for when you're working in other apps. 16:9, drag it anywhere, resize it, and it remembers where you put it, and whether you quit in mini. Frame generation pauses while it's small (measured ~5 ms delay, 60 fps), and the full window comes back exactly as it was. |
 | **Honest stats** | Signal, real game FPS (repeats are detected, not counted), frames on screen, Mac delay, frame spacing, and the audio queue live in `live.log`. |

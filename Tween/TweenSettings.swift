@@ -17,6 +17,7 @@ enum SettingKey {
             Features.shareAfter: true,
             Features.verticalCompare: false,
             Features.loopback: true,
+            Features.moreButton: true,
             introEnabled: true,
             introSounds: true,
             appearance: Appearance.auto.rawValue,
@@ -54,6 +55,8 @@ enum Features {
     /// Not an on/off for a button: Record Compare makes a 9:16 clip instead of a 16:9 one.
     static let verticalCompare = "featureVerticalCompare"
     static let loopback = "featureLoopback"
+    /// The bottom bar keeps four buttons and tucks the rest behind More; off puts every button in one row.
+    static let moreButton = "featureMoreButton"
 
     static func isOn(_ key: String) -> Bool { UserDefaults.standard.bool(forKey: key) }
 }
@@ -105,6 +108,7 @@ struct SettingsCard: View {
     @AppStorage(Features.shareAfter) private var shareAfterOn = true
     @AppStorage(Features.verticalCompare) private var verticalOn = false
     @AppStorage(Features.loopback) private var loopbackOn = true
+    @AppStorage(Features.moreButton) private var moreOn = true
 
     private static var version: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -171,6 +175,8 @@ struct SettingsCard: View {
                     GridRow {
                         Toggle("Vertical Compare clips", isOn: $verticalOn)
                             .help("Record Compare makes a 9:16 video for Shorts and TikTok: the original on top, Neural below.")
+                        Toggle("More button", isOn: $moreOn)
+                            .help("The bottom bar shows Screenshot, Record, Compare and Mini, with the rest under More. Off puts every button in one row.")
                     }
                 }
                 .toggleStyle(.switch)
