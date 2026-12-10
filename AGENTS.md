@@ -19,6 +19,12 @@ Read this first. It sums up everything decided so far, so a new session can pick
 - Also today (other session): grouped glass panels, the Clear water intro, new README stills (f5b5e81, dc14f58, 02a0813).
 - **CJ's sign-off (2026-12-09, end of day):** the plan is complete. The intro "feels good", and the strength controls, Fast and every Frame Gen setting felt "decent enough" in play, with CJ's own settings feeling best. Nothing is open from this plan. If CJ reports lag later, check `busy=` and the model time in `live.log` first, and suggest Size → Fast.
 
+## Gemini optimization pass (2026-12-09 night, merged)
+
+CJ ran Gemini 4 Neon in OpenCode on the branch `gemini-optimize`, starting from the tag `before-gemini`. There were 9 commits: adaptive pacing (`adaptivePacing`, on by default; it smooths the capture gap and shifts the generated and real frames earlier by the model's spare time, so spacing stays even), an Auto Neural size, Lookahead flow at 960x540, no heap allocations in AudioOut, off-thread log writes, a half-precision display pass, lazy CIContext and right-sized pools, and SIMD in the motion guard. The build is clean and all 1000 checks pass (most of the jump from 157 is checks inside loops).
+- **Measured (`session-report.py`):** Full ~36 ms delay and spacing p95 ~20.7 over 2-3 minute stretches (before: 37-38 and 23.5). Fast was 27.9-28.8 ms, 90-fast reached 90 shown, and Lookahead reached 43 fps, **but each of those comes from only 14-20 s of play**. Longer Lookahead stretches stayed at 33. Present rose to ~7.5 ms in a few stretches (normally ~4.5). There is **no same-launch A/B of `adaptivePacing` off yet**: do one with `defaults write io.github.sjdsjadjajdjsa.tween adaptivePacing -bool false`. Gemini's claim of CPU 39 % → 25 % is not in the logs.
+- **CJ:** "everything feels amazing right now" and merged it. If anything regresses, `git diff before-gemini` shows the whole pass.
+
 ## Neural size Full / Fast (2026-12-09; item 5, shipped)
 
 - **Probe (Tween running alongside, one call per 33 ms):** Apple's model costs 16.0 ms at 1920x1080, **5.3 at 1280x720**, 4.2 at 1024x576 and 4.0 at 960x544. It **refuses 960x540 and 1600x900** (-19740 / -50). Loads in 15-70 ms when cached. 720p was picked for detail.
