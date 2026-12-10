@@ -266,6 +266,12 @@ Commit 8553045 decided the split-screen was wrong because the left half of a cli
 
 Five separate `footprint` sessions, same shape: +7-12 MB during the first minutes, then flat (349 -> 356 MB with the last samples identical). RSS ~265 MB, footprint ~355 MB (the difference is GPU/IOSurface buffers). `leaks` reports nothing of ours. The texture-cache flush and the "stop drawing while hidden" change both came out of this hunt; the flush did not change the slope, so the growth was warm-up, not a leak. Do not run `heap`/`vmmap` against the live app - they suspend it.
 
+## Smooth frame drops (2026-12-09, on by default, its own switch)
+
+CJ's heavy GTA 6 scenes (Series S) dip to 25-27 FPS. A dropped game frame makes a ~50 ms gap, which at target 60 asked Neural for **two** frames. At 17-19 ms each, the first was already late (`gen.csv` notes `pre1/3`, `nil1/3`), so the gap ended in a hole or late frames: shown 50-55, spacing p95 ~50 ms, delay 41-43. `Renderer.framesThatFit` now cuts `wanted` to the most evenly spaced frames the model can make in time. Frame i of k is due at i/(k+1) of the gap minus the draw lead, at `max(modelMs, 8)` per frame from when the work starts, which is usually one frame at the halfway point. It applies only at target 60 and only when `wanted > 1`, so a steady 30 FPS game is never touched and 90 beta is unchanged. `gen.csv` note `ok 1/2f` = a fitted gap. `live.log` has `drops=on/off`, and `session-report.py` splits on it. Frame Gen panel switch "Smooth frame drops" (`fillDrops`). A console picker was considered and dropped: the renderer measures each gap itself, so it already adapts to any console and game.
+- **Real play:** only ~20 s so far (game 29.5, delay 39.3, shown 58.5, one fitted gap). CJ: "it feels so good". **Still owed:** a few minutes on vs off in a heavy scene, then `session-report.py`.
+- Tests: 50 ms gap with a 17 ms model gives 1, 67 ms with 16 ms gives 2, a fast model keeps both, and never below 1.
+
 ## Window: always 16:9, one only, reopens mini (2026-12-09)
 
 - **No black bars:** `MiniWindow.prepareFullWindow` runs once the window is known (`TweenModel.window` didSet, one run-loop turn later, so SwiftUI's restored frame is in). It sets `contentAspectRatio` 16:9, so every resize stays 16:9, and corrects a remembered frame with `fullFrame`, which keeps the width and top edge, fits the screen and stays 16:9. Mini already restored the saved aspect. Checked on launch: 1229×691.

@@ -452,6 +452,20 @@ section("full window: always 16:9, so no black bars") {
     check(MiniWindow.fullFrame(good, in: screen) == good, "an already-right window is left alone")
 }
 
+section("frame drops: as many frames as the model can make in time") {
+    // 50 ms gap (a 30 FPS game that dropped a frame) asks for two at 60; with a 17 ms model only one fits.
+    check(Renderer.framesThatFit(wanted: 2, gap: 0.050, elapsed: 0.001, modelCost: 0.017, drawLead: 0.004) == 1,
+          "dropped frame, 17 ms model: one frame, at the halfway point")
+    // A 67 ms gap (two dropped) asks for three; two fit.
+    check(Renderer.framesThatFit(wanted: 3, gap: 0.067, elapsed: 0.001, modelCost: 0.016, drawLead: 0.004) == 2,
+          "two dropped frames: two generated, not three late ones")
+    // A fast model keeps them all.
+    check(Renderer.framesThatFit(wanted: 2, gap: 0.050, elapsed: 0.001, modelCost: 0.007, drawLead: 0.002) == 2,
+          "a quick model still makes both")
+    check(Renderer.framesThatFit(wanted: 1, gap: 0.033, elapsed: 0.030, modelCost: 0.050, drawLead: 0.004) == 1,
+          "never below one: a steady 30 FPS gap is left as it was")
+}
+
 section("a launch is never mini") {
     freshDefaults()
     check(!relaunch().isMini, "Tween opens full size")

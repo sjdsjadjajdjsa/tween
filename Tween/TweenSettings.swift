@@ -37,6 +37,7 @@ enum SettingKey {
             "muted": false,
             "lipSync": true,
             "nightMode": false,
+            "fillDrops": true,
         ])
     }
 }

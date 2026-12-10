@@ -65,7 +65,8 @@ def summarise(sessions):
                 method += " (not generating)" if number(f, "gen") < 5 else " (partly generating)"
             setup = (method, "mini" if f.get("mini") == "yes" else
                      "fullscreen" if f.get("fullscreen") == "yes" else "window",
-                     "recording" if f.get("rec") == "on" else "-", "instant" if f.get("instant") == "on" else "vsync")
+                     "recording" if f.get("rec") == "on" else "-", "instant" if f.get("instant") == "on" else "vsync",
+                     "drop fill off" if f.get("drops") == "off" else "-")
             by_setup.setdefault(setup, []).append(f)
         for setup, rows in by_setup.items():
             if len(rows) < 5:      # under ten seconds says nothing

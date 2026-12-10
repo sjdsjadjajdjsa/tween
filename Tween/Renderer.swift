@@ -563,8 +563,19 @@ final class Renderer: NSObject {
                 let gameFPS = 1 / gap
                 // Round, not floor: a 30 FPS game measured at 29.8 makes 90/29.8 = 3.02 and 90/30.2 = 2.98,
                 // and floor() turned that noise into a different number of frames from gap to gap.
-                let slots = min(4, max(1, Int((Double(fg.target.rawValue) / gameFPS).rounded())))
-                let wanted = min(slots - 1, 3)
+                var slots = min(4, max(1, Int((Double(fg.target.rawValue) / gameFPS).rounded())))
+                var wanted = min(slots - 1, 3)
+                // A dropped game frame makes a long gap (50 ms when a 30 FPS game slips to ~27), which asks
+                // for two frames at 60. The model can't make two in time there, so the gap ended in a hole
+                // or late frames: the stutter heavy scenes showed. Make as many evenly spaced frames as fit
+                // instead, usually one at the halfway point. Only at 60, and only on those long gaps: a
+                // steady 30 FPS game asks for one frame and is never touched.
+                var fitted = false
+                if wanted > 1, fg.target == .fps60, fillDrops {
+                    let fit = Self.framesThatFit(wanted: wanted, gap: gap, elapsed: showBegan - frame.arrivalTime,
+                                                 modelCost: max(modelMs, 8) / 1000, drawLead: drawLeadMs / 1000)
+                    if fit < wanted { wanted = fit; slots = fit + 1; fitted = true }
+                }
                 let slot = gap / Double(slots)
                 let midBegan = CACurrentMediaTime()
                 var reason = "none"
@@ -616,7 +627,7 @@ final class Renderer: NSObject {
                     r.midPres = drawn.present
                 }
                 if made > 0 {
-                    r.note = "ok \(made)/\(slots)"
+                    r.note = "ok \(made)/\(slots)" + (fitted ? "f" : "")
                 } else if tooFast {
                     r.note = skipMid ? "instant" : "guard"
                     stats.recordGuarded()
@@ -671,6 +682,31 @@ final class Renderer: NSObject {
             genLog.record(r)
         }
         recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
+    }
+
+    // MARK: - Frame drops
+
+    private let fillDropsLock = NSLock()
+    private var fillDropsSetting = true
+    /// Smooth frame drops (Frame Gen panel): fit the generated frames to what the model can make in a long gap.
+    var fillDrops: Bool {
+        get { fillDropsLock.lock(); defer { fillDropsLock.unlock() }; return fillDropsSetting }
+        set { fillDropsLock.lock(); fillDropsSetting = newValue; fillDropsLock.unlock() }
+    }
+
+    /// The most evenly spaced frames, up to `wanted`, the model can make in time: frame i of k is due at
+    /// i/(k+1) of the gap (minus the draw's own lead), and the model needs `modelCost` per frame from
+    /// `elapsed` (how late into the gap the work starts). All in seconds. Never below one.
+    static func framesThatFit(wanted: Int, gap: Double, elapsed: Double, modelCost: Double, drawLead: Double) -> Int {
+        var k = wanted
+        while k > 1 {
+            let fits = (1...k).allSatisfy { i in
+                Double(i) * gap / Double(k + 1) - drawLead >= elapsed + Double(i) * modelCost
+            }
+            if fits { break }
+            k -= 1
+        }
+        return max(k, 1)
     }
 
     // MARK: - Loopback delay test

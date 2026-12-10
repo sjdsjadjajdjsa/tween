@@ -142,6 +142,11 @@ final class TweenModel {
         didSet { Self.defaults.set(motionGuardLevel, forKey: Keys.motionGuard); applyMotionGuard() }
     }
 
+    /// Smooth frame drops: when the game drops a frame, make the frames that fit instead of a hole.
+    var fillDrops = true {
+        didSet { Self.defaults.set(fillDrops, forKey: Keys.fillDrops); renderer?.fillDrops = fillDrops }
+    }
+
     /// "" when frame gen is running or off; otherwise what it's doing ("Warming up…") or why it can't run.
     var frameGenStatus = ""
     var generatedFPS: Double = 0
@@ -219,6 +224,7 @@ final class TweenModel {
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
         static let reopenMini = "reopenMini"
+        static let fillDrops = "fillDrops"
     }
 
     /// A short note that fades out, e.g. after saving a screenshot.
@@ -302,9 +308,11 @@ final class TweenModel {
         case nil: frameGenTarget = "60"
         }
         motionGuardLevel = d.string(forKey: Keys.motionGuard) ?? "gentle"
+        fillDrops = d.object(forKey: Keys.fillDrops) as? Bool ?? true
         applyMotionGuard()
         // Pushed again explicitly: the didSets above ran before these were all loaded.
         renderer?.instant = instant
+        renderer?.fillDrops = fillDrops
         renderer?.setSharpen(Float(sharpen))
         applyColour()
         renderer?.onFirstPresent = { [weak self] in
@@ -465,10 +473,10 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ drops=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
-                          instant ? "on" : "off", frameGenLabel, motionGuardLevel,
+                          instant ? "on" : "off", frameGenLabel, motionGuardLevel, fillDrops ? "on" : "off",
                           fullscreen ? "yes" : "no", isMini ? "yes" : "no", isComparing ? "on" : "off", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
                           renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,

@@ -350,6 +350,17 @@ private struct FrameGenPanel: View {
                     .disabled(model.frameGenMethod != "neural")
                     .help("In very fast camera turns, thin details like hair can glitch in the new frame. The guard skips it there. Gentle: only really fast spins. Strong: fast turns too. No extra delay either way.")
                 }
+                Toggle(isOn: $model.fillDrops) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Smooth frame drops")
+                        Text("When the game drops a frame, fill the longer gap with the frames that fit instead of leaving a hole. For games that dip below 30.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                .disabled(model.frameGenMethod != "neural" || model.frameGenTarget != "60")
                 Group {
                     if !model.frameGenStatus.isEmpty {
                         Label(model.frameGenStatus, systemImage: model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")
