@@ -108,14 +108,18 @@ What Tween aims at isn't more switches: it's the Mac app of the bunch — native
 ## Screenshots
 
 <p align="center">
-  <img src=".github/assets/intro.png" alt="Tween's launch animation: two glass drops joined by a smaller one over a nebula" width="49%">
-  <img src=".github/assets/frame-gen.png" alt="The Frame Gen panel over a game: Method, Target, Motion guard, Sharpen and Instant" width="49%">
+  <img src=".github/assets/intro.png" alt="Tween's launch animation: two clear water drops joined by a smaller one, over a dark starry sky" width="49%">
+  <img src=".github/assets/frame-gen.png" alt="The Frame Gen panel over GTA 6: Method, Target, Motion guard, Smooth frame drops, Sharpen and Instant, each with a short note under it" width="49%">
+</p>
+<p align="center">
+  <img src=".github/assets/sound-picture.png" alt="The Sound and Picture panels on the right edge: volume, lip sync, night mode, Look preset and colour sliders" width="49%">
+  <img src=".github/assets/more.png" alt="The bottom bar with Screenshot, Record, Compare, Mini and More, and the More panel open above it" width="49%">
 </p>
 <p align="center">
   <img src=".github/assets/diagnostics.png" alt="The diagnostics card: two minutes of Mac delay as a graph, and where the last two seconds went" width="49%">
-  <img src=".github/assets/settings.png" alt="The Settings card over the picture: intro, appearance, updates and reset" width="49%">
+  <img src=".github/assets/settings.png" alt="The Settings card over the picture: loading screen, appearance, feature switches and updates" width="49%">
 </p>
-<p align="center"><sub>Launch animation · Frame generation in one panel · The delay meter, live · Settings in the same glass</sub></p>
+<p align="center"><sub>Launch animation · Frame generation · Sound and picture · The bottom bar and More · The delay meter, live · Settings</sub></p>
 
 ## Documentation
 
