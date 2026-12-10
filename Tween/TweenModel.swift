@@ -646,15 +646,19 @@ final class TweenModel {
             self.generatedFPS = s.generatedFPS
             self.applyLipSync()
             let generating = s.generatedFPS >= 5 && !self.isMini
-            let busy = self.busyWatch.update(modelMs: renderer.modelMs, generating: generating)
+            // Judged only while a model is up: a reloading model starts a fresh judgement, not the old one's.
+            let modelUp = self.interpolator?.isReady == true
+            let busy = self.busyWatch.update(modelMs: renderer.modelMs, generating: generating && modelUp)
             if busy != self.macBusy { self.macBusy = busy }
             let tally = renderer.takeGenerationTally()
             let overloaded = self.overloadWatch.update(asked: tally.asked, late: tally.late)
             let judging = self.state == .live && self.frameGenMethod == "neural" && !self.isMini && self.interpolator?.isReady == true
             let performance: Performance = !judging ? .none : overloaded ? .overloaded : busy ? .busy : .smooth
             if performance != self.performance { self.performance = performance }
+            // Only judged while a model is up and making frames: right after a Size change the old model's
+            // numbers still read busy, and stepping then reloaded a model that was still loading.
             let wantFast = self.autoSizeWatch.update(auto: self.neuralSize == "auto" && self.frameGenMethod == "neural",
-                                                     macBusy: busy, generating: generating)
+                                                     macBusy: busy && modelUp, generating: generating && modelUp)
             if wantFast != self.autoStepActive {
                 self.autoStepActive = wantFast
                 self.interpolator?.stop()

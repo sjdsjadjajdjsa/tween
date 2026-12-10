@@ -25,6 +25,13 @@ final class NeuralInterpolator {
     private let lock = NSLock()
     /// Serialises `process` against `stop`: ending the session while a frame is being made is not safe.
     private let processLock = NSLock()
+    /// Frames VideoToolbox is still making. A call that gave up after 30 ms leaves its frame running, so
+    /// `stop` waits for this as well as for `processLock` before ending the session.
+    private let inFlight = DispatchGroup()
+    /// True once `startSession` has returned and the session is ours to end. Until then `stop` must not touch
+    /// the processor: ending a session while it is still starting corrupted memory (the crashes on switching
+    /// Size to Auto, 2026-12-09 and 2026-12-10: Auto stepped down at once and stopped the model mid-load).
+    private var sessionOpen = false
 
     init(width: Int = 1920, height: Int = 1080) {
         self.width = width
@@ -61,7 +68,7 @@ final class NeuralInterpolator {
             // session that just started instead of leaving it running and unowned.
             lock.lock()
             let stoppedMeanwhile = stopped
-            if !stoppedMeanwhile { state = result }
+            if !stoppedMeanwhile { state = result; sessionOpen = result == .ready }
             lock.unlock()
             if stoppedMeanwhile {
                 if result == .ready { processor.endSession() }
@@ -113,10 +120,13 @@ final class NeuralInterpolator {
         processLock.lock()
         guard isReady else { processLock.unlock(); return nil }
         var callbackAt = 0.0
+        let running = inFlight
+        running.enter()
         processor.process(parameters: params) { _, error in
             callbackAt = CACurrentMediaTime()
             ok = error == nil
             finished.signal()
+            running.leave()
         }
         // Never stall the picture on a hiccup: give up after 30 ms and show the real frame instead.
         let waited = finished.wait(timeout: .now() + .milliseconds(30)) == .success
@@ -129,11 +139,22 @@ final class NeuralInterpolator {
         return out
     }
 
+    /// Stops making frames at once; the session itself ends shortly after, off the calling thread, once no
+    /// frame is being made. A model still loading ends its own session when the load finishes (`start`).
     func stop() {
-        lock.lock(); state = .unavailable("Stopped"); stopped = true; lock.unlock()
-        // Wait for any frame being made right now (at most the 30 ms timeout) before ending the session.
-        processLock.lock()
-        processor.endSession()
-        processLock.unlock()
+        lock.lock()
+        state = .unavailable("Stopped")
+        stopped = true
+        let open = sessionOpen
+        sessionOpen = false
+        lock.unlock()
+        guard open else { return }
+        Self.teardown.async { [self] in
+            processLock.lock()   // a call waiting on its frame (at most 30 ms)
+            _ = inFlight.wait(timeout: .now() + .seconds(2))   // a frame that call gave up on
+            processor.endSession()
+            processLock.unlock()
+        }
     }
+    private static let teardown = DispatchQueue(label: "tween.neural.teardown", qos: .userInitiated)
 }
