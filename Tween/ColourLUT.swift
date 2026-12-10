@@ -37,7 +37,8 @@ final class ColourLUT {
         params.dither = 0
         lock.lock()
         let same = builtFor.map { $0.saturation == params.saturation && $0.vibrance == params.vibrance
-                                  && $0.contrast == params.contrast && $0.temperature == params.temperature } ?? false
+                                  && $0.contrast == params.contrast && $0.temperature == params.temperature
+                                  && $0.pop == params.pop } ?? false
         lock.unlock()
         guard !same, let table = Self.build(device: device, queue: queue, pipeline: pipeline, params: params) else { return }
         lock.lock(); current = table; builtFor = params; lock.unlock()

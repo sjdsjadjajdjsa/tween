@@ -77,6 +77,7 @@ final class Renderer: NSObject {
         var contrast: Float
         var temperature: Float
         var dither: Float
+        var pop: Float = 0
     }
     /// No look at all: the original side of Compare and Record Compare.
     static let untouched = ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0)
@@ -226,13 +227,15 @@ final class Renderer: NSObject {
 
     /// Colour look, applied in the same draw as the picture: saturation (1 = unchanged), vibrance, contrast
     /// and temperature, each -1...1.
-    func setColour(saturation: Float, vibrance: Float, contrast: Float, temperature: Float, dither: Float = 0) {
+    func setColour(saturation: Float, vibrance: Float, contrast: Float, temperature: Float, dither: Float = 0,
+                   pop: Float = 0) {
         lookLock.lock()
         colourLook = ColourUniforms(saturation: min(max(saturation, 0), 2),
                                     vibrance: min(max(vibrance, -1), 1),
                                     contrast: min(max(contrast, -1), 1),
                                     temperature: min(max(temperature, -1), 1),
-                                    dither: min(max(dither, 0), 2))
+                                    dither: min(max(dither, 0), 2),
+                                    pop: min(max(pop, 0), 1))
         let look = colourLook
         lookLock.unlock()
         lut.update(look)
@@ -657,16 +660,15 @@ final class Renderer: NSObject {
                 // and floor() turned that noise into a different number of frames from gap to gap.
                 var slots = min(4, max(1, Int((Double(fg.target.rawValue) / gameFPS).rounded())))
                 var wanted = min(slots - 1, 3)
-                // A dropped game frame makes a long gap (50 ms when a 30 FPS game slips to ~27), which asks
-                // for two frames at 60. The model can't make two in time there, so the gap ended in a hole
-                // or late frames: the stutter heavy scenes showed. Make as many evenly spaced frames as fit
-                // instead, usually one at the halfway point. Only at 60, and only on those long gaps: a
-                // steady 30 FPS game asks for one frame and is never touched.
+                // A dropped game frame makes a long gap (50 ms when a 30 FPS game slips to ~27), which asks for
+                // two frames at 60. Make one, at the halfway point, instead. Measured 2026-12-10: Apple's model
+                // takes ~11 ms for the halfway frame but ~29 ms for one a third or two thirds of the way (probe at
+                // 1536x864, same frames), so two frames ran past the 30 ms timeout in 45 of 64 such gaps in CJ's
+                // session near trees, where the Series S drops frames, and the whole gap showed nothing. Only at
+                // 60, only on those long gaps: a steady 30 FPS game asks for one frame and is never touched.
                 var fitted = false
                 if wanted > 1, fg.target == .fps60, fillDrops {
-                    let fit = Self.framesThatFit(wanted: wanted, gap: gap, elapsed: showBegan - frame.arrivalTime,
-                                                 modelCost: max(modelMs, 8) / 1000, drawLead: drawLeadMs / 1000)
-                    if fit < wanted { wanted = fit; slots = fit + 1; fitted = true }
+                    wanted = 1; slots = 2; fitted = true
                 }
                 let adaptive = adaptivePacing
                 let pacedGap = adaptive ? pacer.pacedGap(for: gap) : gap
@@ -926,21 +928,6 @@ final class Renderer: NSObject {
             }
             return phaseLead
         }
-    }
-
-    /// The most evenly spaced frames, up to `wanted`, the model can make in time: frame i of k is due at
-    /// i/(k+1) of the gap (minus the draw's own lead), and the model needs `modelCost` per frame from
-    /// `elapsed` (how late into the gap the work starts). All in seconds. Never below one.
-    static func framesThatFit(wanted: Int, gap: Double, elapsed: Double, modelCost: Double, drawLead: Double) -> Int {
-        var k = wanted
-        while k > 1 {
-            let fits = (1...k).allSatisfy { i in
-                Double(i) * gap / Double(k + 1) - drawLead >= elapsed + Double(i) * modelCost
-            }
-            if fits { break }
-            k -= 1
-        }
-        return max(k, 1)
     }
 
     // MARK: - Loopback delay test

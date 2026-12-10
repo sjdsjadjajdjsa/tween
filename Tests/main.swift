@@ -260,9 +260,9 @@ section("the colour presets keep greys grey and mid-grey's brightness, and grade
     func uniforms(_ name: String) -> Renderer.ColourUniforms {
         let l = TweenModel.looks[name]!
         return .init(saturation: Float(l.saturation), vibrance: Float(l.vibrance), contrast: Float(l.contrast),
-                     temperature: Float(l.temperature), dither: 0)
+                     temperature: Float(l.temperature), dither: 0, pop: Float(l.pop))
     }
-    for name in ["vivid", "cinematic"] {
+    for name in ["vivid", "pop", "cinematic"] {
         var worstTint = 0
         for y in stride(from: 30, through: 230, by: 40) {
             let g = graded(y: UInt8(y), cb: 128, cr: 128, uniforms(name))
@@ -290,6 +290,27 @@ section("the colour presets keep greys grey and mid-grey's brightness, and grade
     check(abs(original.1 - 128) <= 1 && abs(original.2 - 128) <= 1 && abs(original.0 - 126) <= 1,
           "Record Compare's original half has no look (Y \(original.0), Cb \(original.1), Cr \(original.2))")
     check(tweens.1 < 127 && tweens.2 > 129, "and Tween's half has it (Cb \(tweens.1), Cr \(tweens.2))")
+
+    // Colour pop, measured against the same Look with pop at 0 so only pop's own work shows.
+    var popOn = uniforms("pop"), popOff = popOn
+    popOff.pop = 0
+    func chroma(_ g: (Int, Int, Int)) -> Double { hypot(Double(g.1 - 128), Double(g.2 - 128)) }
+    func hue(_ g: (Int, Int, Int)) -> Double { atan2(Double(g.2 - 128), Double(g.1 - 128)) * 180 / .pi }
+    // GTA 6's olive foliage (sRGB ~100,112,50): greener (Cr down, toward green) and more colourful.
+    let leafOff = graded(y: 103, cb: 103, cr: 127, popOff), leafOn = graded(y: 103, cb: 103, cr: 127, popOn)
+    check(leafOn.2 < leafOff.2 - 6 && chroma(leafOn) >= chroma(leafOff),
+          "Pop turns olive leaves green and louder (Cr \(leafOff.2) → \(leafOn.2), colour ×\(String(format: "%.2f", chroma(leafOn) / chroma(leafOff))))")
+    // A pink (sRGB ~220,80,170) and a dull sea cyan (~90,140,150) get louder; skin (~200,150,120) and a strong
+    // taxi yellow (~235,200,30) stay where they were.
+    let pinkOff = graded(y: 118, cb: 158, cr: 190, popOff), pinkOn = graded(y: 118, cb: 158, cr: 190, popOn)
+    check(chroma(pinkOn) > chroma(pinkOff) * 1.08, "Pop makes pinks louder (×\(String(format: "%.2f", chroma(pinkOn) / chroma(pinkOff))))")
+    let seaOff = graded(y: 124, cb: 140, cr: 105, popOff), seaOn = graded(y: 124, cb: 140, cr: 105, popOn)
+    check(chroma(seaOn) > chroma(seaOff) * 1.08, "and cyans (×\(String(format: "%.2f", chroma(seaOn) / chroma(seaOff))))")
+    let skinOff = graded(y: 155, cb: 107, cr: 152, popOff), skinOn = graded(y: 155, cb: 107, cr: 152, popOn)
+    check(abs(skinOn.1 - skinOff.1) <= 2 && abs(skinOn.2 - skinOff.2) <= 2 && abs(skinOn.0 - skinOff.0) <= 2,
+          "skin is left alone (Cb \(skinOff.1)→\(skinOn.1), Cr \(skinOff.2)→\(skinOn.2))")
+    let taxiOff = graded(y: 184, cb: 39, cr: 146, popOff), taxiOn = graded(y: 184, cb: 39, cr: 146, popOn)
+    check(abs(hue(taxiOn) - hue(taxiOff)) < 3, "a bright yellow keeps its hue (moved \(String(format: "%.1f", abs(hue(taxiOn) - hue(taxiOff))))°)")
 }
 
 section("recording keeps the picture's colour") {
@@ -577,20 +598,6 @@ section("full window: always 16:9, so no black bars") {
     check(screen.contains(tall), "and on the screen")
     let good = CGRect(x: 100, y: 100, width: 1280, height: 720)
     check(MiniWindow.fullFrame(good, in: screen) == good, "an already-right window is left alone")
-}
-
-section("frame drops: as many frames as the model can make in time") {
-    // 50 ms gap (a 30 FPS game that dropped a frame) asks for two at 60; with a 17 ms model only one fits.
-    check(Renderer.framesThatFit(wanted: 2, gap: 0.050, elapsed: 0.001, modelCost: 0.017, drawLead: 0.004) == 1,
-          "dropped frame, 17 ms model: one frame, at the halfway point")
-    // A 67 ms gap (two dropped) asks for three; two fit.
-    check(Renderer.framesThatFit(wanted: 3, gap: 0.067, elapsed: 0.001, modelCost: 0.016, drawLead: 0.004) == 2,
-          "two dropped frames: two generated, not three late ones")
-    // A fast model keeps them all.
-    check(Renderer.framesThatFit(wanted: 2, gap: 0.050, elapsed: 0.001, modelCost: 0.007, drawLead: 0.002) == 2,
-          "a quick model still makes both")
-    check(Renderer.framesThatFit(wanted: 1, gap: 0.033, elapsed: 0.030, modelCost: 0.050, drawLead: 0.004) == 1,
-          "never below one: a steady 30 FPS gap is left as it was")
 }
 
 section("strength controls: night mode, deband, lip sync fine-tune") {

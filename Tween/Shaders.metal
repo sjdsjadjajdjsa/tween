@@ -39,6 +39,7 @@ struct ColourParams {
     float contrast;
     float temperature;
     float dither;          // deband amount, 0 = off
+    float pop;             // colour pop: greens, cyans and pinks louder, olive foliage greener; 0 = off
 };
 
 // A cheap hash for ordered dither. Banding comes from 8-bit rounding on smooth gradients (skies, fog,
@@ -70,6 +71,12 @@ static inline float3 tween_linear_from_oklab(float3 lab) {
                   dot(c, float3(-0.0041960863, -0.7034186147, 1.7076147010)));
 }
 
+// 1 at `centre` (degrees), easing to 0 at `reach` degrees either side, the way round the circle that's shorter.
+static inline float tween_hue_window(float h, float centre, float reach) {
+    float d = abs(fmod(h - centre + 540.0, 360.0) - 180.0);
+    return d >= reach ? 0.0 : 0.5 + 0.5 * cos(3.14159265 * d / reach);
+}
+
 // `pixel` is the screen (or recording) pixel the colour lands on: the dither must vary across the picture,
 // or a flat band gets the same offset everywhere and keeps its steps.
 //
@@ -83,7 +90,8 @@ static inline float3 tween_linear_from_oklab(float3 lab) {
 // Neutral settings skip all of it. This is the exact maths; per pixel, the picture reads it from a LUT
 // (`tween_build_lut`), built once when a setting changes, because running it per pixel costs ~0.5 ms a frame.
 static inline float3 tween_grade_colour(float3 rgb, ColourParams c) {
-    bool grading = c.temperature != 0.0 || c.contrast != 0.0 || c.saturation != 1.0 || c.vibrance != 0.0;
+    bool grading = c.temperature != 0.0 || c.contrast != 0.0 || c.saturation != 1.0 || c.vibrance != 0.0
+        || c.pop != 0.0;
     if (grading) {
         float3 lin = pow(max(rgb, 0.0), 2.2);
         if (c.temperature != 0.0) {
@@ -112,6 +120,25 @@ static inline float3 tween_grade_colour(float3 rgb, ColourParams c) {
             // Skin sits around 55° in OKLab's a/b plane: vibrance does a third as much there.
             float skin = smoothstep(0.80, 0.95, dot(lab.yz / chroma, float2(0.574, 0.819)));
             gain += c.vibrance * (1.0 - smoothstep(0.0, 0.20, chroma)) * (1.0 - 0.65 * skin);
+        }
+        if (c.pop != 0.0 && chroma > 1e-5) {
+            // Colour pop (2026-12-10, CJ: GTA 6 is warm and its trees olive; wanted greens, pinks and cyans to pop).
+            // By hue in OKLab's a/b plane. Measured on CJ's screenshots: GTA's foliage sits at ~90-130° (olive,
+            // yellow-green) with little colour (chroma ~0.05), its greys are neutral (no cast to undo). So:
+            // foliage turns toward true green and gets louder; greens ~150°, cyans and sea ~215°, pinks and
+            // magentas ~345° get louder; sky blue a little. Wood, sand, reds, oranges and skin (~20-80°) and
+            // strong yellows (taxis, signs: as yellow as foliage but far more colourful) are left alone. Near-greys
+            // get nothing, so noise and grey walls don't pick up colour.
+            float h = atan2(lab.z, lab.y) * 57.29578;
+            float leafy = tween_hue_window(h, 115.0, 32.0) * (1.0 - smoothstep(0.09, 0.14, chroma));
+            float picked = 0.60 * leafy + 0.60 * tween_hue_window(h, 150.0, 40.0)
+                         + 0.50 * tween_hue_window(h, 215.0, 45.0) + 0.55 * tween_hue_window(h, 345.0, 40.0)
+                         + 0.20 * tween_hue_window(h, 262.0, 30.0);
+            float coloured = smoothstep(0.012, 0.04, chroma);
+            gain *= 1.0 + c.pop * picked * coloured;
+            float turn = c.pop * 18.0 * leafy * coloured / 57.29578;
+            float2 ab = lab.yz;
+            lab.yz = float2(ab.x * cos(turn) - ab.y * sin(turn), ab.x * sin(turn) + ab.y * cos(turn));
         }
         gain = max(gain, 0.0);
         lin = tween_linear_from_oklab(float3(lab.x, lab.yz * gain));
@@ -157,7 +184,7 @@ kernel void tween_build_lut(texture3d<float, access::write> lut [[texture(0)]],
 }
 
 static inline bool tween_grading(constant ColourParams &c) {
-    return c.temperature != 0.0 || c.contrast != 0.0 || c.saturation != 1.0 || c.vibrance != 0.0;
+    return c.temperature != 0.0 || c.contrast != 0.0 || c.saturation != 1.0 || c.vibrance != 0.0 || c.pop != 0.0;
 }
 
 // The grade as the picture gets it: one LUT read (skipped when neutral), then the deband dither.

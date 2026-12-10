@@ -43,6 +43,8 @@ final class TweenModel {
     var vibrance = 0.0 { didSet { applyColour(); Self.defaults.set(vibrance, forKey: Keys.vibrance); markCustom() } }
     var contrast = 0.0 { didSet { applyColour(); Self.defaults.set(contrast, forKey: Keys.contrast); markCustom() } }
     var temperature = 0.0 { didSet { applyColour(); Self.defaults.set(temperature, forKey: Keys.temperature); markCustom() } }
+    /// Colour pop, 0...1: greens, cyans and pinks louder and olive foliage greener, other colours and skin alone.
+    var pop = 0.0 { didSet { applyColour(); Self.defaults.set(pop, forKey: Keys.pop); markCustom() } }
 
     /// Removes the banding 8-bit gradients show in skies and fog: a least-significant-bit of noise, which is
     /// invisible on its own but breaks up the steps.
@@ -76,12 +78,13 @@ final class TweenModel {
     struct Look: Equatable {
         var saturation, vibrance, contrast, temperature: Double
         var deband: Bool
+        var pop = 0.0
 
         /// Same picture, allowing for the rounding a slider and UserDefaults can add.
         func matches(_ other: Look) -> Bool {
             deband == other.deband
                 && [saturation - other.saturation, vibrance - other.vibrance, contrast - other.contrast,
-                    temperature - other.temperature].allSatisfy { abs($0) < 0.001 }
+                    temperature - other.temperature, pop - other.pop].allSatisfy { abs($0) < 0.001 }
         }
     }
 
@@ -90,7 +93,9 @@ final class TweenModel {
     /// instead. So the numbers differ from the old ones for a similar strength, with true colours.
     static let looks: [String: Look] = [
         "neutral":   Look(saturation: 1.0, vibrance: 0, contrast: 0, temperature: 0, deband: false),
-        "vivid":     Look(saturation: 1.12, vibrance: 0.55, contrast: 0.20, temperature: 0, deband: true),
+        "vivid":     Look(saturation: 1.12, vibrance: 0.55, contrast: 0.20, temperature: 0, deband: true, pop: 0.35),
+        // CJ, 2026-12-10: GTA 6's greens read olive and everything warm; wanted greens, pinks and cyans to pop.
+        "pop":       Look(saturation: 1.10, vibrance: 0.50, contrast: 0.22, temperature: -0.10, deband: true, pop: 1.0),
         "cinematic": Look(saturation: 0.92, vibrance: 0.05, contrast: 0.40, temperature: -0.15, deband: true),
         "warm":      Look(saturation: 1.0, vibrance: 0.15, contrast: 0.10, temperature: 0.70, deband: true),
     ]
@@ -103,7 +108,8 @@ final class TweenModel {
     ]
 
     private var currentLook: Look {
-        Look(saturation: saturation, vibrance: vibrance, contrast: contrast, temperature: temperature, deband: deband)
+        Look(saturation: saturation, vibrance: vibrance, contrast: contrast, temperature: temperature, deband: deband,
+             pop: pop)
     }
 
     func applyLook(_ name: String) {
@@ -111,13 +117,14 @@ final class TweenModel {
         defer { applyingLook = false }
         let look = Self.looks[name] ?? Self.looks["neutral"]!
         saturation = look.saturation; vibrance = look.vibrance; contrast = look.contrast
-        temperature = look.temperature; deband = look.deband
+        temperature = look.temperature; deband = look.deband; pop = look.pop
     }
 
     func applyColour() {
         renderer?.setColour(saturation: Float(saturation), vibrance: Float(vibrance),
                             contrast: Float(contrast), temperature: Float(temperature),
-                            dither: deband ? (DebandStrength(rawValue: debandStrength) ?? .medium).dither : 0)
+                            dither: deband ? (DebandStrength(rawValue: debandStrength) ?? .medium).dither : 0,
+                            pop: Float(pop))
     }
 
     var instant = false {
@@ -362,7 +369,7 @@ final class TweenModel {
         static let lipSyncOffset = "lipSyncOffsetMs", debandStrength = "debandStrength"
         static let sharpen = "sharpen"
         static let saturation = "saturation", vibrance = "vibrance"
-        static let contrast = "contrast", temperature = "temperature", deband = "deband"
+        static let contrast = "contrast", temperature = "temperature", deband = "deband", pop = "colourPop"
         static let look = "lookPreset"
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
@@ -431,6 +438,7 @@ final class TweenModel {
         vibrance = d.object(forKey: Keys.vibrance) as? Double ?? 0
         contrast = d.object(forKey: Keys.contrast) as? Double ?? 0
         temperature = d.object(forKey: Keys.temperature) as? Double ?? 0
+        pop = d.object(forKey: Keys.pop) as? Double ?? 0
         deband = d.bool(forKey: Keys.deband)
         lookPreset = d.string(forKey: Keys.look) ?? "neutral"
         // Undo what old bugs saved: "custom" whose values are exactly a preset (today's or the old values)

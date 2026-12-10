@@ -494,7 +494,7 @@ struct PicturePanel: View {
 
     private var offTarget: Bool {
         abs(model.saturation - 1) < 0.001 && abs(model.vibrance) < 0.001
-            && abs(model.contrast) < 0.001 && abs(model.temperature) < 0.001
+            && abs(model.contrast) < 0.001 && abs(model.temperature) < 0.001 && abs(model.pop) < 0.001
     }
 
     var body: some View {
@@ -504,6 +504,7 @@ struct PicturePanel: View {
                     Picker("", selection: $model.lookPreset) {
                         Text("Neutral").tag("neutral")
                         Text("Vivid").tag("vivid")
+                        Text("Pop").tag("pop")
                         Text("Cinematic").tag("cinematic")
                         Text("Warm").tag("warm")
                         if model.lookPreset == "custom" { Text("Custom").tag("custom") }
@@ -522,6 +523,8 @@ struct PicturePanel: View {
                 PanelSlider("Vibrance", value: $model.vibrance, in: -1...1) { Text(signed(model.vibrance)) }
                 PanelSlider("Contrast", value: $model.contrast, in: -1...1) { Text(signed(model.contrast)) }
                 PanelSlider("Warmth", value: $model.temperature, in: -1...1) { Text(signed(model.temperature)) }
+                PanelSlider("Colour pop", value: $model.pop, in: 0...1) { Text("\(Int((model.pop * 100).rounded()))%") }
+                    .help("Greens, cyans and pinks louder, and olive trees greener. Reds, yellows and skin stay as they are.")
                 HStack(alignment: .firstTextBaseline) {
                     Spacer(minLength: 8)
                     Button("Reset") {
@@ -529,6 +532,7 @@ struct PicturePanel: View {
                         model.vibrance = 0
                         model.contrast = 0
                         model.temperature = 0
+                        model.pop = 0
                     }
                     .tweenButtonStyle()
                     .controlSize(.small)

@@ -30,6 +30,7 @@ enum SettingKey {
             "frameGenTarget": "60",
             "saturation": 1.0,
             "vibrance": 0.0,
+            "colourPop": 0.0,
             "contrast": 0.0,
             "temperature": 0.0,
             "deband": false,
