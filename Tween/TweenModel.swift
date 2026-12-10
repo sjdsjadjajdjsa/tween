@@ -309,7 +309,7 @@ final class TweenModel {
     private let renderer: Renderer?
     private let capture = CaptureEngine()
     private var timer: Timer?
-    private let ciContext = CIContext()
+    @ObservationIgnored private lazy var ciContext = CIContext()
     private var logTick = 0
     private let logURL: URL = {
         let dir = DiagnosticsFolder.url

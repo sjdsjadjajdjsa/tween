@@ -47,7 +47,7 @@ final class NeuralInterpolator {
                     var attrs = config.destinationPixelBufferAttributes
                     attrs[kCVPixelBufferMetalCompatibilityKey as String] = true
                     var newPool: CVPixelBufferPool?
-                    CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 10] as CFDictionary,
+                    CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 6] as CFDictionary,
                                             attrs as CFDictionary, &newPool)
                     pool = newPool
                     result = newPool == nil ? .unavailable("Couldn't set up frame memory.") : .ready

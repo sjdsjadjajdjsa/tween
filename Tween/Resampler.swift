@@ -72,7 +72,7 @@ final class Resampler {
             kCVPixelBufferMetalCompatibilityKey as String: true,
         ]
         var pool: CVPixelBufferPool?
-        CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 8] as CFDictionary,
+        CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 5] as CFDictionary,
                                 attrs as CFDictionary, &pool)
         pools[key] = pool
         return pool

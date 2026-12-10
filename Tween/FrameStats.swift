@@ -87,19 +87,30 @@ final class FrameStats {
     func snapshot() -> Snapshot {
         let now = CACurrentMediaTime()
         lock.lock(); defer { lock.unlock() }
-        func perSecond(_ list: [CFTimeInterval]) -> Double { Double(list.filter { now - $0 <= 1.0 }.count) }
+        func perSecond(_ list: [CFTimeInterval]) -> Double {
+            var count = 0
+            for t in list.reversed() {
+                if now - t <= 1.0 { count &+= 1 } else { break }
+            }
+            return Double(count)
+        }
         func avgMs(_ list: [Double]) -> Double {
-            let recent = list.suffix(60)
-            return recent.isEmpty ? 0 : recent.reduce(0, +) / Double(recent.count) * 1000
+            let start = max(0, list.count - 60)
+            let n = list.count - start
+            guard n > 0 else { return 0 }
+            var sum = 0.0
+            for i in start..<list.count { sum += list[i] }
+            return sum / Double(n) * 1000
         }
         /// Intervals between consecutive presents. Averaged figures hide judder; this is the number that
         /// shows it: an even cadence keeps the median at the display's frame time and p95 close to it.
         func cadence(_ list: [CFTimeInterval]) -> (Double, Double) {
-            let recent = Array(list.suffix(100))
-            guard recent.count > 4 else { return (0, 0) }
+            let start = max(0, list.count - 100)
+            let count = list.count - start
+            guard count > 4 else { return (0, 0) }
             var gaps: [Double] = []
-            gaps.reserveCapacity(recent.count - 1)
-            for index in 1..<recent.count { gaps.append((recent[index] - recent[index - 1]) * 1000) }
+            gaps.reserveCapacity(count - 1)
+            for index in (start + 1)..<list.count { gaps.append((list[index] - list[index - 1]) * 1000) }
             gaps.sort()
             return (gaps[gaps.count / 2], gaps[min(gaps.count - 1, Int(Double(gaps.count) * 0.95))])
         }
