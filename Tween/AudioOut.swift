@@ -55,6 +55,9 @@ final class AudioOut {
     private var holdOffsetMs = 0.0
     /// Audio thread only.
     private var shaper = SoundShaper(sampleRate: Float(sampleRate))
+    /// Sound look + Dialogue boost (EQ), before volume and night mode.
+    private var tone = SoundTone(sampleRate: Float(sampleRate))
+    private var toneSetting = SoundTone.Setting()
     /// Capture audio queue only: reused scratch header for CMSampleBuffer's AudioBufferList (zero allocs/packet).
     private var ablScratch: UnsafeMutableRawPointer?
     private var ablCapacity = 0
@@ -87,6 +90,12 @@ final class AudioOut {
     /// Night mode: a light compressor (loud down, quiet up), no lookahead, no extra buffering.
     func setNightMode(_ on: Bool, strength: NightStrength = .medium) {
         ringLock.lock(); nightMode = on; nightStrength = strength; ringLock.unlock()
+    }
+
+    /// Sound look ("off", "clear", "bass", "footsteps") and Dialogue boost ("off", "low", "medium", "high").
+    func setTone(look: String, dialogue: String) {
+        let setting = SoundTone.setting(look: look, dialogue: dialogue, rate: Float(Self.sampleRate))
+        ringLock.lock(); toneSetting = setting; ringLock.unlock()
     }
 
     /// Lip sync fine-tune in ms, for a TV or headphones with their own delay. Positive holds the sound longer.
@@ -274,7 +283,10 @@ final class AudioOut {
         // Smoothed over ~1 s of callbacks: what the ring holds by itself, for the lip-sync sum.
         naturalBacklog += (max(0, Double(available) - holdFrames) - naturalBacklog) * 0.01
         let gain = volume, night = nightMode, strength = nightStrength
+        let wantedTone = toneSetting
         ringLock.unlock()
+        tone.want(wantedTone)
+        tone.process(left: left, right: right, count: frames)
         shaper.process(left: left, right: right, count: frames, gain: gain, night: night, strength: strength)
         return noErr
     }

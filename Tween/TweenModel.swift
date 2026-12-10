@@ -142,6 +142,15 @@ final class TweenModel {
     var nightMode = false {
         didSet { applyNight(); Self.defaults.set(nightMode, forKey: Keys.nightMode) }
     }
+    /// Sound look: "off" (default), "clear", "bass" or "footsteps". EQ in the audio callback, no added delay.
+    var soundLook = "off" {
+        didSet { applyTone(); Self.defaults.set(soundLook, forKey: Keys.soundLook) }
+    }
+    /// Dialogue boost: "off" (default), "low", "medium" or "high". Voices up in the middle of the mix.
+    var dialogueBoost = "off" {
+        didSet { applyTone(); Self.defaults.set(dialogueBoost, forKey: Keys.dialogueBoost) }
+    }
+    private func applyTone() { capture.setTone(look: soundLook, dialogue: dialogueBoost) }
     /// Night mode's strength: "low", "medium" (the original curve) or "high".
     var nightStrength = "medium" {
         didSet { applyNight(); Self.defaults.set(nightStrength, forKey: Keys.nightStrength) }
@@ -336,6 +345,7 @@ final class TweenModel {
     private enum Keys {
         static let instant = "instant", volume = "volume", muted = "muted"
         static let lipSync = "lipSync", nightMode = "nightMode", nightStrength = "nightStrength"
+        static let soundLook = "soundLook", dialogueBoost = "dialogueBoost"
         static let lipSyncOffset = "lipSyncOffsetMs", debandStrength = "debandStrength"
         static let sharpen = "sharpen"
         static let saturation = "saturation", vibrance = "vibrance"
@@ -426,6 +436,8 @@ final class TweenModel {
         lipSync = d.object(forKey: Keys.lipSync) as? Bool ?? true
         nightMode = d.bool(forKey: Keys.nightMode)
         nightStrength = d.string(forKey: Keys.nightStrength).flatMap(NightStrength.init(rawValue:))?.rawValue ?? "medium"
+        soundLook = ["clear", "bass", "footsteps"].contains(d.string(forKey: Keys.soundLook) ?? "") ? d.string(forKey: Keys.soundLook)! : "off"
+        dialogueBoost = ["low", "medium", "high"].contains(d.string(forKey: Keys.dialogueBoost) ?? "") ? d.string(forKey: Keys.dialogueBoost)! : "off"
         debandStrength = d.string(forKey: Keys.debandStrength).flatMap(DebandStrength.init(rawValue:))?.rawValue ?? "medium"
         lipSyncOffsetMs = min(max(d.double(forKey: Keys.lipSyncOffset), -40), 40)
         // Before the method, so Neural loads at the remembered size the first time.

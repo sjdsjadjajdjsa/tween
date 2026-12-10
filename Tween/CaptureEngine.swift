@@ -69,6 +69,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     func setNightMode(_ on: Bool, strength: NightStrength = .medium) { sound.setNightMode(on, strength: strength) }
+    func setTone(look: String, dialogue: String) { sound.setTone(look: look, dialogue: dialogue) }
     func setLipSyncOffset(_ ms: Double) { sound.setLipSyncOffset(ms) }
 
     /// Lip sync: the picture's measured delay, or nil for off.

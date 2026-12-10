@@ -605,6 +605,27 @@ struct SoundPanel: View {
                 }
 
                 PanelGroup {
+                    PanelLine("Sound look") {
+                        Picker("", selection: $model.soundLook) {
+                            Text("Off").tag("off")
+                            Text("Clear").tag("clear")
+                            Text("Bass").tag("bass")
+                            Text("Footsteps").tag("footsteps")
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(width: PanelMetrics.controlWidth)
+                        .help("Clear: crisper, a little less boom. Bass: deeper explosions and engines. Footsteps: booms and music down, steps and reloads up. No added delay.")
+                    }
+                    PanelSeparator()
+                    PanelLine("Dialogue") {
+                        PanelSegments(selection: $model.dialogueBoost,
+                                      options: [("Off", "off"), ("Low", "low"), ("Med", "medium"), ("High", "high")])
+                            .help("Makes voices clearer in cutscenes and calls: lifts the part of the mix voices sit in, and turns the wide ambience down a little. Explosions aren't made louder. No added delay.")
+                    }
+                }
+
+                PanelGroup {
                     PanelToggle("Night mode", help: "Explosions come down, voices come up.", isOn: $model.nightMode)
                     if model.nightMode {
                         strengthPicker(selection: $model.nightStrength)

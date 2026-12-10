@@ -999,5 +999,70 @@ section("the motion guard leaves swaying leaves alone and still sees real local 
     check(still.localShare == 0, "nothing moving: nothing counted")
 }
 
+
+section("Sound looks and Dialogue boost shape the sound as described, without clicks or cost") {
+    let rate: Float = 48_000
+    func run(_ look: String, _ dialogue: String, left: (Int) -> Float, right: (Int) -> Float, seconds: Float = 0.5)
+        -> (l: [Float], r: [Float], ms: Double) {
+        var tone = SoundTone(sampleRate: rate)
+        let n = Int(rate * seconds)
+        var l = (0..<n).map(left), r = (0..<n).map(right)
+        tone.want(SoundTone.setting(look: look, dialogue: dialogue, rate: rate))
+        let began = CFAbsoluteTimeGetCurrent()
+        l.withUnsafeMutableBufferPointer { lp in r.withUnsafeMutableBufferPointer { rp in
+            var i = 0
+            while i < n { let c = min(512, n - i); tone.process(left: lp.baseAddress! + i, right: rp.baseAddress! + i, count: c); i += c }
+        } }
+        return (l, r, (CFAbsoluteTimeGetCurrent() - began) * 1000)
+    }
+    func sine(_ f: Float, _ a: Float = 0.2) -> (Int) -> Float { { i in a * sin(2 * .pi * f * Float(i) / rate) } }
+    /// Level change in dB over the last 0.1 s (after the fade-in has settled).
+    func gainDb(_ out: [Float], _ input: (Int) -> Float) -> Float {
+        let tail = (out.count - 4_800)..<out.count
+        let o = tail.map { out[$0] * out[$0] }.reduce(0, +), x = tail.map { input($0) * input($0) }.reduce(0, +)
+        return 10 * log10(o / x)
+    }
+    let off = run("off", "off", left: sine(1_000), right: sine(1_000))
+    check(off.l.indices.allSatisfy { off.l[$0] == sine(1_000)($0) }, "both off: the sound is untouched, sample for sample")
+
+    let steps = run("footsteps", "off", left: sine(3_500), right: sine(3_500))
+    let boom = run("footsteps", "off", left: sine(50), right: sine(50))
+    check(gainDb(steps.l, sine(3_500)) > 5, "Footsteps lifts 3.5 kHz (\(String(format: "%+.1f", gainDb(steps.l, sine(3_500)))) dB)")
+    check(gainDb(boom.l, sine(50)) < -4, "and lowers booms at 50 Hz (\(String(format: "%+.1f", gainDb(boom.l, sine(50)))) dB)")
+    let bass = run("bass", "off", left: sine(50), right: sine(50))
+    check(gainDb(bass.l, sine(50)) > 5, "Bass lifts 50 Hz (\(String(format: "%+.1f", gainDb(bass.l, sine(50)))) dB)")
+    let clear = run("clear", "off", left: sine(10_000), right: sine(10_000))
+    check(gainDb(clear.l, sine(10_000)) > 2, "Clear lifts the air at 10 kHz (\(String(format: "%+.1f", gainDb(clear.l, sine(10_000)))) dB)")
+
+    // Dialogue: a voice-band tone in the middle (same in both channels) vs one in the sides (opposite).
+    let voice = run("off", "medium", left: sine(2_200), right: sine(2_200))
+    let wide = run("off", "medium", left: sine(2_200), right: { -sine(2_200)($0) })
+    check(gainDb(voice.l, sine(2_200)) > 5, "Dialogue (Medium) lifts a centred voice (\(String(format: "%+.1f", gainDb(voice.l, sine(2_200)))) dB)")
+    check(gainDb(wide.l, sine(2_200)) < -2, "and turns the wide ambience down (\(String(format: "%+.1f", gainDb(wide.l, sine(2_200)))) dB)")
+    let low = run("off", "low", left: sine(2_200), right: sine(2_200)), high = run("off", "high", left: sine(2_200), right: sine(2_200))
+    check(gainDb(low.l, sine(2_200)) < gainDb(voice.l, sine(2_200)) && gainDb(voice.l, sine(2_200)) < gainDb(high.l, sine(2_200)),
+          "Low < Medium < High")
+    let blast = run("off", "high", left: sine(60, 0.5), right: sine(60, 0.5))
+    check(gainDb(blast.l, sine(60, 0.5)) < 1.5, "an explosion's low rumble isn't made louder (\(String(format: "%+.1f", gainDb(blast.l, sine(60, 0.5)))) dB)")
+
+    // A switch mid-sound fades instead of clicking: no sample-to-sample jump beyond what the tone itself has.
+    var tone = SoundTone(sampleRate: rate)
+    var l = (0..<24_000).map(sine(440)), r = l
+    var worst: Float = 0
+    l.withUnsafeMutableBufferPointer { lp in r.withUnsafeMutableBufferPointer { rp in
+        var i = 0
+        while i < 24_000 {
+            if i == 4_800 { tone.want(SoundTone.setting(look: "bass", dialogue: "high", rate: rate)) }
+            if i == 14_400 { tone.want(SoundTone.setting(look: "footsteps", dialogue: "off", rate: rate)) }
+            tone.process(left: lp.baseAddress! + i, right: rp.baseAddress! + i, count: 480); i += 480
+        }
+    } }
+    for i in 1..<24_000 { worst = max(worst, abs(l[i] - l[i - 1])) }
+    let natural = 2 * Float.pi * 440 / rate * 0.2   // the sine's own steepest step
+    check(worst < natural * 2.5, "switching looks mid-sound doesn't click (biggest step \(String(format: "%.4f", worst)) vs the tone's \(String(format: "%.4f", natural)))")
+    let cost = run("footsteps", "high", left: sine(1_000), right: sine(1_000), seconds: 1)
+    check(cost.ms < 10, "one second of sound takes \(String(format: "%.2f", cost.ms)) ms to process (well under 1 % of a core)")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)

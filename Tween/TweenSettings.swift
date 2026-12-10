@@ -43,6 +43,8 @@ enum SettingKey {
             "lipSync": true,
             "nightMode": false,
             "nightStrength": "medium",
+            "soundLook": "off",
+            "dialogueBoost": "off",
             "debandStrength": "medium",
             "lipSyncOffsetMs": 0.0,
             "fillDrops": true,
