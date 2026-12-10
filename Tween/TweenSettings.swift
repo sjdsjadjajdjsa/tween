@@ -10,6 +10,13 @@ enum SettingKey {
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
+            Features.compare: true,
+            Features.mini: true,
+            Features.liveText: true,
+            Features.shortcuts: true,
+            Features.shareAfter: true,
+            Features.verticalCompare: false,
+            Features.loopback: true,
             introEnabled: true,
             introSounds: true,
             appearance: Appearance.auto.rawValue,
@@ -32,6 +39,22 @@ enum SettingKey {
             "nightMode": false,
         ])
     }
+}
+
+/// One switch per optional feature, in Settings → Features. Off hides the feature's buttons and makes its
+/// hotkey and Shortcut do nothing, so anything that turns out to cost something can be switched off on its own.
+/// None of them does any work until it is used.
+enum Features {
+    static let compare = "featureCompare"
+    static let mini = "featureMini"
+    static let liveText = "featureLiveText"
+    static let shortcuts = "featureShortcuts"
+    static let shareAfter = "featureShareAfter"
+    /// Not an on/off for a button: Record Compare makes a 9:16 clip instead of a 16:9 one.
+    static let verticalCompare = "featureVerticalCompare"
+    static let loopback = "featureLoopback"
+
+    static func isOn(_ key: String) -> Bool { UserDefaults.standard.bool(forKey: key) }
 }
 
 enum Appearance: String, CaseIterable, Identifiable {
@@ -74,6 +97,13 @@ struct SettingsCard: View {
     @AppStorage(SettingKey.introSounds) private var introSounds = true
     @AppStorage(SettingKey.appearance) private var appearance = Appearance.auto.rawValue
     @AppStorage(SettingKey.panelStyle) private var panelStyle = PanelStyle.glass.rawValue
+    @AppStorage(Features.compare) private var compareOn = true
+    @AppStorage(Features.mini) private var miniOn = true
+    @AppStorage(Features.liveText) private var liveTextOn = true
+    @AppStorage(Features.shortcuts) private var shortcutsOn = true
+    @AppStorage(Features.shareAfter) private var shareAfterOn = true
+    @AppStorage(Features.verticalCompare) private var verticalOn = false
+    @AppStorage(Features.loopback) private var loopbackOn = true
 
     private static var version: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -121,6 +151,30 @@ struct SettingsCard: View {
                     .frame(width: 210)
                 }
                 note("Auto follows your Mac's light or dark mode. These only change the panels: the picture and its delay stay the same.")
+            }
+
+            section("Features", "switch.2") {
+                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
+                    GridRow {
+                        Toggle("Compare (⌃⌘C)", isOn: $compareOn)
+                        Toggle("Mini window (⌃⌘P)", isOn: $miniOn)
+                    }
+                    GridRow {
+                        Toggle("Live Text (⌃⌘T)", isOn: $liveTextOn)
+                        Toggle("Shortcuts app", isOn: $shortcutsOn)
+                    }
+                    GridRow {
+                        Toggle("Share after recording", isOn: $shareAfterOn)
+                        Toggle("Loopback delay test", isOn: $loopbackOn)
+                    }
+                    GridRow {
+                        Toggle("Vertical Compare clips", isOn: $verticalOn)
+                            .help("Record Compare makes a 9:16 video for Shorts and TikTok: the original on top, Neural below.")
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                note("None of these does anything until you use it. Turning one off hides its button and its hotkey.")
             }
 
             section("Updates", "arrow.triangle.2.circlepath") {

@@ -164,6 +164,15 @@ static inline float3 tween_shown(texture2d<float> luma, sampler s, float2 uv, fl
     return tween_grade(saturate(rgb), pixel, colour);
 }
 
+// Where an output pixel reads from in its 1920x1080 source. Side by side and plain: the same place.
+// Stacked (9:16, 1080x1920): each half is 1080x960, filled by the middle 1215x1080 of the frame
+// (9:8 of a 16:9 picture = 81/128 of its width), so nothing is squeezed.
+static float2 record_source(float2 uv, bool stacked, bool top) {
+    if (!stacked) { return uv; }
+    float v = top ? uv.y * 2.0 : (uv.y - 0.5) * 2.0;
+    return float2(0.5 + (uv.x - 0.5) * (81.0 / 128.0), v);
+}
+
 // One thread per 2x2 block of the recording: four luma samples and the chroma sample they share, written
 // straight into the encoder's NV12 buffer (BT.709, video range), so the video engine converts nothing.
 // With a neutral look and no sharpening the output equals the input (checked by scripts/test.sh).
@@ -181,17 +190,20 @@ kernel void record_kernel(texture2d<float> leftY [[texture(0)]], texture2d<float
     if (gid.x * 2 >= size.x || gid.y * 2 >= size.y) { return; }
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     bool compare = params.x > 0.5;
-    // A block never straddles the divider (the width is even), so one side serves all four pixels.
+    bool stacked = params.x > 1.5;
+    // A block never straddles the divider (the width, or height, is even), so one side serves all four pixels.
     float2 blockUV = (float2(gid) + 0.5) / float2(size / 2);
-    bool left = compare && blockUV.x < 0.5;
-    float2 cbcr = left ? leftC.sample(s, blockUV).rg : rightC.sample(s, blockUV).rg;
+    bool left = compare && (stacked ? blockUV.y < 0.5 : blockUV.x < 0.5);   // "left" = the original
+    float2 cbcr = left ? leftC.sample(s, record_source(blockUV, stacked, left)).rg
+                       : rightC.sample(s, record_source(blockUV, stacked, left)).rg;
     float3 sum = float3(0);
     for (uint j = 0; j < 2; j++) {
         for (uint i = 0; i < 2; i++) {
             uint2 px = gid * 2 + uint2(i, j);
             float2 uv = (float2(px) + 0.5) / float2(size);
-            float3 rgb = left ? tween_shown(leftY, s, uv, float2(px), cbcr, params.y, colour)
-                              : tween_shown(rightY, s, uv, float2(px), cbcr, params.y, colour);
+            float2 src = record_source(uv, stacked, left);
+            float3 rgb = left ? tween_shown(leftY, s, src, float2(px), cbcr, params.y, colour)
+                              : tween_shown(rightY, s, src, float2(px), cbcr, params.y, colour);
             if (compare) {
                 float4 o = overlay.sample(s, uv);
                 rgb = rgb * (1.0 - o.a) + o.rgb;

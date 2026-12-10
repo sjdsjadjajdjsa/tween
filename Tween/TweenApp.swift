@@ -4,6 +4,9 @@ import SwiftUI
 struct TweenApp: App {
     @AppStorage(SettingKey.appearance) private var appearance = Appearance.auto.rawValue
     @State private var model = TweenModel()
+    @AppStorage(Features.compare) private var compareOn = true
+    @AppStorage(Features.liveText) private var liveTextOn = true
+    @AppStorage(Features.mini) private var miniOn = true
 
     init() { SettingKey.registerDefaults() }
 
@@ -29,8 +32,13 @@ struct TweenApp: App {
                     .keyboardShortcut("r", modifiers: [.control, .command])
                 Button(model.isComparing ? "Back to Live" : "Compare") { model.toggleCompare() }
                     .keyboardShortcut("c", modifiers: [.control, .command])
+                    .disabled(!compareOn && !model.isComparing)
+                Button(model.isReadingText ? "Back to Live" : "Live Text") { model.toggleLiveText() }
+                    .keyboardShortcut("t", modifiers: [.control, .command])
+                    .disabled(!liveTextOn && !model.isReadingText)
                 Button(model.isMini ? "Full Size Window" : "Mini Window") { model.toggleMini() }
                     .keyboardShortcut("p", modifiers: [.control, .command])
+                    .disabled(!miniOn && !model.isMini)
                 Divider()
                 Button("Next frame generation method") { model.cycleMethod() }
                     .keyboardShortcut("m", modifiers: [.control, .command])

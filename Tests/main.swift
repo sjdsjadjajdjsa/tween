@@ -338,6 +338,107 @@ section("compare needs Neural running") {
     check(!model.isComparing, "asking anyway doesn't freeze anything")
 }
 
+section("vertical compare: 9:16, original on top, the middle of the frame, not squeezed") {
+    check(CompareRecorder.Kind.vertical.size == (1080, 1920) && CompareRecorder.Kind.compare.size == (1920, 1080),
+          "vertical is 1080x1920, side by side 1920x1080")
+    check(CompareRecorder.Kind.vertical.isCompare && !CompareRecorder.Kind.clip.isCompare, "vertical counts as a compare")
+    guard CommandLine.arguments.count > 1, let device = MTLCreateSystemDefaultDevice(),
+          let library = try? device.makeLibrary(URL: URL(fileURLWithPath: CommandLine.arguments[1])),
+          let function = library.makeFunction(name: "record_kernel"),
+          let pipeline = try? device.makeComputePipelineState(function: function),
+          let queue = device.makeCommandQueue() else { check(false, "shaders could not be loaded"); return }
+    var cache: CVMetalTextureCache?
+    CVMetalTextureCacheCreate(nil, nil, device, nil, &cache)
+    // Original: a ramp across the width. "Generated": the same ramp, 20 brighter, so the halves can be told apart.
+    func grey(_ frame: CVPixelBuffer) -> CVPixelBuffer {   // no colour: chroma at its neutral 128
+        CVPixelBufferLockBaseAddress(frame, [])
+        memset(CVPixelBufferGetBaseAddressOfPlane(frame, 1)!, 128, CVPixelBufferGetBytesPerRowOfPlane(frame, 1) * 540)
+        CVPixelBufferUnlockBaseAddress(frame, [])
+        return frame
+    }
+    let original = grey(nv12Frame { i, _ in UInt8(40 + i * 150 / 1919) })
+    let generated = grey(nv12Frame { i, _ in UInt8(60 + i * 150 / 1919) })
+    var output: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 1080, 1920, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                        [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &output)
+    func texture(_ b: CVPixelBuffer, _ plane: Int, _ format: MTLPixelFormat, write: Bool = false) -> MTLTexture {
+        var t: CVMetalTexture?
+        let usage: MTLTextureUsage = write ? [.shaderRead, .shaderWrite] : .shaderRead
+        CVMetalTextureCacheCreateTextureFromImage(nil, cache!, b, [kCVMetalTextureUsage: usage.rawValue] as CFDictionary,
+            format, CVPixelBufferGetWidthOfPlane(b, plane), CVPixelBufferGetHeightOfPlane(b, plane), plane, &t)
+        return CVMetalTextureGetTexture(t!)!
+    }
+    let clearDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1080, height: 1920, mipmapped: false)
+    let clear = device.makeTexture(descriptor: clearDesc)!   // zeros: an overlay with nothing on it
+    let commands = queue.makeCommandBuffer()!, encoder = commands.makeComputeCommandEncoder()!
+    encoder.setComputePipelineState(pipeline)
+    let textures = [texture(original, 0, .r8Unorm), texture(original, 1, .rg8Unorm),
+                    texture(generated, 0, .r8Unorm), texture(generated, 1, .rg8Unorm), clear]
+    for (i, t) in textures.enumerated() { encoder.setTexture(t, index: i) }
+    encoder.setTexture(texture(output!, 0, .r8Unorm, write: true), index: 5)
+    encoder.setTexture(texture(output!, 1, .rg8Unorm, write: true), index: 6)
+    var params = SIMD2<Float>(CompareRecorder.Kind.vertical.mode, 0)
+    var neutral = Renderer.ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0)
+    encoder.setBytes(&params, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+    encoder.setBytes(&neutral, length: MemoryLayout<Renderer.ColourUniforms>.stride, index: 1)
+    encoder.dispatchThreads(MTLSize(width: 540, height: 960, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+    encoder.endEncoding(); commands.commit(); commands.waitUntilCompleted()
+    CVPixelBufferLockBaseAddress(output!, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(output!, .readOnly) }
+    let out = CVPixelBufferGetBaseAddressOfPlane(output!, 0)!.assumingMemoryBound(to: UInt8.self)
+    let row = CVPixelBufferGetBytesPerRowOfPlane(output!, 0)
+    func luma(_ x: Int, _ y: Int) -> Int { Int(out[y * row + x]) }
+    func source(_ x: Double, bright: Int) -> Int { Int((Double(bright) + x * 150 / 1919).rounded()) }
+    // Each half is the middle 1215 px of the frame: output x 0 -> source ~352, x 1079 -> ~1567.
+    for (x, y, bright, what) in [(540, 480, 40, "top middle"), (540, 1440, 60, "bottom middle"),
+                                 (2, 480, 40, "top left edge"), (1077, 1440, 60, "bottom right edge")] {
+        let srcX = 960 + (Double(x) + 0.5 - 540) * 1215 / 1080
+        let expected = source(srcX, bright: bright)
+        check(abs(luma(x, y) - expected) <= 2, "\(what): \(luma(x, y)), expected ~\(expected)")
+    }
+}
+
+section("loopback test: times each flash coming back, ignores noise") {
+    let test = LoopbackTest()
+    test.seen(mean: 120, at: 0)                       // the game, before the test: ignored
+    var t = 10.0
+    for i in 0..<12 {
+        let white = i % 2 == 0
+        test.flipped(white: white, at: t)
+        // The card sees the old colour for a while, then the new one 50 ms after the flip.
+        for k in 0..<30 { test.seen(mean: (white ? (k >= 3 ? 230 : 20) : (k >= 3 ? 20 : 230)), at: t + Double(k) / 60) }
+        t += 0.5
+    }
+    let result = test.result
+    check(result != nil, "a loop that is plugged in gives a result")
+    if let result {
+        check(abs(result.medianMs - 50) < 1, "50 ms loop reads 50, got \(result.medianMs)")
+        check(result.samples == 12 - LoopbackTest.warmUpFlips, "every flip after warm-up counted, got \(result.samples)")
+    }
+    let unplugged = LoopbackTest()
+    for i in 0..<12 {
+        unplugged.flipped(white: i % 2 == 0, at: Double(i) * 0.5)
+        for k in 0..<30 { unplugged.seen(mean: 100 + Double(k % 5), at: Double(i) * 0.5 + Double(k) / 60) }
+    }
+    check(unplugged.result == nil, "a game picture that never flashes gives no result")
+}
+
+section("feature switches: all on except vertical clips, and off means off") {
+    freshDefaults()
+    for key in [Features.compare, Features.mini, Features.liveText, Features.shortcuts, Features.shareAfter, Features.loopback] {
+        check(Features.isOn(key), "\(key) is on by default")
+    }
+    check(!Features.isOn(Features.verticalCompare), "vertical Compare clips are off by default (Record Compare stays 16:9)")
+    UserDefaults.standard.set(false, forKey: Features.liveText)
+    let model = relaunch()
+    model.toggleLiveText()
+    check(!model.isReadingText, "Live Text switched off: the hotkey does nothing")
+    check(LiveTextView.Coordinator.pictureUnitRect(in: CGSize(width: 1920, height: 1080)) == CGRect(x: 0, y: 0, width: 1, height: 1),
+          "Live Text: a 16:9 window is all picture")
+    let wide = LiveTextView.Coordinator.pictureUnitRect(in: CGSize(width: 2560, height: 1080))
+    check(abs(wide.width - 0.75) < 0.001 && abs(wide.minX - 0.125) < 0.001, "Live Text: bars left and right are not picture, got \(wide)")
+}
+
 section("a launch is never mini") {
     freshDefaults()
     check(!relaunch().isMini, "Tween opens full size")

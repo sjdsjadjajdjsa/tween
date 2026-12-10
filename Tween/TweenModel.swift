@@ -153,7 +153,7 @@ final class TweenModel {
     private var recorder: CompareRecorder?
 
     /// Record works whenever there's a picture: with frame gen on it saves the smooth picture you see.
-    var canRecordClip: Bool { state == .live && !isComparing }
+    var canRecordClip: Bool { state == .live && !isComparing && !isReadingText }
 
     /// Frame gen is running, so there's something to compare against.
     var canRecordCompare: Bool { frameGenMethod == "neural" && frameGenStatus.isEmpty && state == .live && !isMini }
@@ -174,6 +174,17 @@ final class TweenModel {
     var canCompare: Bool {
         frameGenMethod == "neural" && frameGenStatus.isEmpty && state == .live && !isMini && recordingSince == nil
     }
+
+    /// Live Text: the picture frozen on the newest frame, with its text selectable by macOS's own Live Text.
+    /// `textStill` is that frame as an image, ready once it has been made (a few ms after the freeze).
+    private(set) var isReadingText = false
+    private(set) var textStill: CGImage?
+
+    /// Loopback delay test: "" before a run, "Testing…" during, then the result or why there is none.
+    var loopbackText = ""
+
+    /// The clip just saved, offered for sharing for a few seconds (Settings → Features → Share after recording).
+    private(set) var shareableClip: URL?
 
     /// Frame generation is chosen and not paused by the mini window.
     private var frameGenActive: Bool { frameGenMethod != "off" && !isMini }
@@ -235,6 +246,7 @@ final class TweenModel {
 
     init() {
         renderer = Renderer.make()
+        TweenControl.model = self   // Shortcuts act on this model
         if renderer == nil {
             state = .failed
             message = "This Mac's graphics couldn't be set up."
@@ -324,7 +336,7 @@ final class TweenModel {
         endCompare()                           // the frozen frames came from the old setup
         // A split-screen comparison only means something while Neural is the method: stop the clip
         // rather than keep writing one with both halves identical.
-        if frameGenMethod != "neural" || isMini, recordingKind == .compare { toggleCompareRecording() }
+        if frameGenMethod != "neural" || isMini, recordingKind?.isCompare == true { toggleCompareRecording() }
         let target = Renderer.FrameGenTarget(rawValue: Int(frameGenTarget) ?? 60) ?? .fps60
         // Mini: paused, not stopped. A loaded model stays loaded so the full window gets it back at once,
         // and a model that hasn't loaded yet waits for the full window.
@@ -472,7 +484,9 @@ final class TweenModel {
     }
 
     /// Starts or stops Record Compare (split-screen video in Movies/Tween).
-    func toggleCompareRecording() { toggleRecording(.compare) }
+    func toggleCompareRecording() {
+        toggleRecording(Features.isOn(Features.verticalCompare) ? .vertical : .compare)
+    }
 
     /// Starts or stops Record (the picture as shown, full size, in Movies/Tween).
     func toggleClipRecording() { toggleRecording(.clip) }
@@ -487,11 +501,13 @@ final class TweenModel {
             capture.endAudioTap()
             showToast("Saving…")
             recorder.finish { [weak self] url in
-                self?.showToast(url == nil ? "Nothing was recorded" : "Saved to Movies → Tween")
+                guard let self else { return }
+                self.showToast(url == nil ? "Nothing was recorded" : "Saved to Movies → Tween")
+                if let url, Features.isOn(Features.shareAfter) { self.offerShare(url) }
             }
             return
         }
-        if kind == .compare, !canRecordCompare {
+        if kind.isCompare, !canRecordCompare {
             showToast("Turn on Neural in the left panel first")
             return
         }
@@ -516,6 +532,7 @@ final class TweenModel {
 
     func reconnect() {
         endCompare()
+        endLiveText()
         recovery?.cancel()
         recovery = nil
         capture.stop()
@@ -659,7 +676,9 @@ final class TweenModel {
     /// Mini window on or off (Play menu, the bottom bar, the mini window's own button).
     func toggleMini() {
         guard let window, !mini.isBusy else { return }
+        guard isMini || Features.isOn(Features.mini) else { return }
         endCompare()
+        endLiveText()
         if isMini {
             isMini = false
             mini.exit(window)
@@ -680,6 +699,8 @@ final class TweenModel {
     func toggleCompare() {
         guard let renderer else { return }
         if isComparing || comparePending { endCompare(); return }
+        guard Features.isOn(Features.compare) else { return }
+        endLiveText()
         guard frameGenMethod == "neural", frameGenStatus.isEmpty, state == .live, !isMini else {
             showToast("Compare needs Neural running")
             return
@@ -696,6 +717,61 @@ final class TweenModel {
                 if ok { self.isComparing = true } else { self.showToast("No generated frame yet: play for a moment first") }
             }
         }
+    }
+
+    /// Live Text on or off (Play menu, the bottom bar, Esc or Live while frozen).
+    func toggleLiveText() {
+        if isReadingText { endLiveText(); return }
+        guard Features.isOn(Features.liveText) else { return }
+        guard let renderer, state == .live, !isMini, let buffer = renderer.latestFrame() else {
+            showToast("No picture yet")
+            return
+        }
+        guard recordingSince == nil else { showToast("Stop recording first"); return }
+        endCompare()
+        isReadingText = true
+        renderer.beginCompare(divider: 1, still: buffer) { _ in }
+        let context = ciContext
+        let rect = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let image = context.createCGImage(CIImage(cvPixelBuffer: buffer), from: rect)
+            DispatchQueue.main.async {
+                guard let self, self.isReadingText else { return }
+                self.textStill = image
+            }
+        }
+    }
+
+    /// Flashes the window black and white for ~6 s and times the flashes coming back through the card.
+    func runLoopbackTest() {
+        guard Features.isOn(Features.loopback), let renderer, loopbackText != "Testing…" else { return }
+        guard state == .live, !isMini, recordingSince == nil else {
+            loopbackText = "Needs a live picture, full size, and no recording."
+            return
+        }
+        endCompare()
+        endLiveText()
+        loopbackText = "Testing…"
+        renderer.runLoopback { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let result {
+                    self.loopbackText = String(format: "Loop: %.0f ms (%d flashes), Mac out → card → Tween. The card's own delay is inside this.",
+                                               result.medianMs, result.samples)
+                    self.appendLine(String(format: "%@ loopback: %.1f ms median over %d flashes\n",
+                                           Date().formatted(date: .omitted, time: .standard), result.medianMs, result.samples))
+                } else {
+                    self.loopbackText = "Tween didn't see its own flashes. Plug the Mac's HDMI out into the capture card (mirror the display) and try again."
+                }
+            }
+        }
+    }
+
+    private func endLiveText() {
+        guard isReadingText else { return }
+        isReadingText = false
+        textStill = nil
+        renderer?.endCompare()
     }
 
     private func endCompare() {
@@ -723,6 +799,15 @@ final class TweenModel {
         default: motionGuardLevel = "off"
         }
         showToast("Motion guard: \(motionGuardLevel.capitalized)")
+    }
+
+    /// Puts a Share button under the toast for 10 seconds. A still button, no animation over the picture.
+    private func offerShare(_ url: URL) {
+        shareableClip = url
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(10))
+            if self.shareableClip == url { self.shareableClip = nil }
+        }
     }
 
     func showToast(_ text: String) {

@@ -228,6 +228,7 @@ final class Renderer: NSObject {
     /// real and generated frames itself.
     func submit(_ buffer: CVPixelBuffer, captureTime: CFTimeInterval, arrivalTime: CFTimeInterval) {
         let isNew = duplicates.isNewFrame(buffer)
+        if let test = loopbackRunning { test.seen(mean: duplicates.lastMean, at: arrivalTime) }
         stats.recordCapture(isNew: isNew)
         if isNew { lastNewArrival = arrivalTime }
         // A repeat right after a new frame is the game running below 60: skip it, frame gen fills the gap.
@@ -268,6 +269,7 @@ final class Renderer: NSObject {
                 // Frozen for Compare: nothing new is drawn, and the frame waiting in the mailbox stays there
                 // (so the card stops waking this thread) until the picture goes live again.
                 if self.serviceCompare() { continue }
+                if self.serviceLoopback() { continue }
                 self.mailboxLock.lock()
                 let frame = self.mailbox
                 self.mailbox = nil
@@ -671,6 +673,67 @@ final class Renderer: NSObject {
         recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
     }
 
+    // MARK: - Loopback delay test
+
+    private let loopbackLock = NSLock()
+    private var loopbackRequest: ((LoopbackTest.Result?) -> Void)?
+    private var loopbackTest: LoopbackTest?
+    /// The test being fed by the capture thread, if one is running.
+    private var loopbackRunning: LoopbackTest? {
+        loopbackLock.lock(); defer { loopbackLock.unlock() }
+        return loopbackTest
+    }
+
+    /// Flashes the window black and white `flips` times, `period` seconds apart, and reports how long each
+    /// flip took to come back in through the card. `done` is called on the render thread.
+    func runLoopback(done: @escaping (LoopbackTest.Result?) -> Void) {
+        loopbackLock.lock(); loopbackRequest = done; loopbackLock.unlock()
+        wake.signal()
+    }
+
+    /// Render thread: runs a requested test to the end (~6 s), drawing nothing else meanwhile.
+    private func serviceLoopback() -> Bool {
+        loopbackLock.lock()
+        let done = loopbackRequest
+        loopbackRequest = nil
+        loopbackLock.unlock()
+        guard let done else { return false }
+
+        let test = LoopbackTest()
+        duplicates.wantsMean = true
+        loopbackLock.lock(); loopbackTest = test; loopbackLock.unlock()
+        let flips = 12, period = 0.5
+        for i in 0..<flips {
+            let white = i % 2 == 0
+            let began = CACurrentMediaTime()
+            autoreleasepool { drawSolid(white: white, test: test) }
+            let wait = began + period - CACurrentMediaTime()
+            if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
+        }
+        loopbackLock.lock(); loopbackTest = nil; loopbackLock.unlock()
+        duplicates.wantsMean = false
+        lastReal = nil   // pace from the next live frame
+        done(test.result)
+        wake.signal()     // show the live picture again straight away
+        return true
+    }
+
+    private func drawSolid(white: Bool, test: LoopbackTest) {
+        guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        let v: Double = white ? 1 : 0
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: v, green: v, blue: v, alpha: 1)
+        commands.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+        drawable.addPresentedHandler { shown in
+            if shown.presentedTime > 0 { test.flipped(white: white, at: shown.presentedTime) }
+        }
+        commands.present(drawable)
+        commands.commit()
+    }
+
     // MARK: - Interactive Compare
 
     /// The last generated frame and the real frame before it (the one on screen without frame generation at
@@ -682,12 +745,17 @@ final class Renderer: NSObject {
     private var compareDirty = false
     private var compareDivider: Float = 0.5
     private var compareStarted: ((Bool) -> Void)?
+    private var compareStill: CVPixelBuffer?
+    private var compareRestart = false
 
     /// Freezes the picture on the last generated frame and its real frame. `done(false)` when there is none
     /// yet (Neural hasn't made a frame this session). Called on the render thread.
-    func beginCompare(divider: Float, done: @escaping (Bool) -> Void) {
+    /// With `still`, freezes on that one frame instead, full width (Live Text).
+    func beginCompare(divider: Float, still: CVPixelBuffer? = nil, done: @escaping (Bool) -> Void) {
         compareLock.lock()
         compareWanted = true
+        compareStill = still
+        compareRestart = true   // Compare straight into Live Text (or back) freezes anew
         compareDivider = divider
         compareDirty = true
         compareStarted = done
@@ -725,9 +793,13 @@ final class Renderer: NSObject {
         compareLock.lock()
         let wanted = compareWanted, dirty = compareDirty, divider = compareDivider
         let started = compareStarted
+        let still = compareStill
+        let restart = compareRestart
+        compareRestart = false
         compareDirty = false
         compareStarted = nil
-        if wanted && frozenPair == nil && lastPair == nil { compareWanted = false }
+        compareStill = nil
+        if wanted && frozenPair == nil && lastPair == nil && still == nil { compareWanted = false }
         compareLock.unlock()
 
         guard wanted else {
@@ -738,8 +810,9 @@ final class Renderer: NSObject {
             }
             return false
         }
+        if restart { frozenPair = nil }
         if frozenPair == nil {
-            frozenPair = lastPair
+            frozenPair = still.map { ($0, $0) } ?? lastPair
             started?(frozenPair != nil)
             guard frozenPair != nil else { return false }
         }

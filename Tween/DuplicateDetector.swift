@@ -46,10 +46,15 @@ final class DuplicateDetector {
 
         var total = 0
         for i in 0..<sample.count { total += abs(Int(sample[i]) - Int(previous[i])) }
+        if wantsMean { lastMean = Double(sample.reduce(0) { $0 + Int($1) }) / Double(sample.count) }
         let diff = Double(total) / Double(sample.count)
         recordForDiagnostics(diff)
         return diff > threshold
     }
+
+    /// Set only while the loopback test runs: also keep the frame's mean brightness.
+    var wantsMean = false
+    private(set) var lastMean = 0.0
 
     /// Set while the motion guard is on: also make the motion picture of each frame (~0.1 ms).
     var wantsMotion = false

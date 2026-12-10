@@ -48,10 +48,16 @@ Measured at 1080p60, full screen, Instant on. Tween publishes every stage in `Di
 | **Record Compare** | Records a split-screen clip: the original picture on the left, Tween's on the right, at the same moment, with the card's sound. |
 | **Sound: boost, lip sync, night mode** | Volume up to **200 %**, with loud peaks rounded off instead of crackling. **Lip sync** (on by default) holds the sound back by the part of the picture's delay the sound doesn't already have, ~20 ms with Neural, 0 with frame gen off. **Night mode** brings explosions down and voices up. All in the audio path that already runs, with no extra buffering for boost or night mode. |
 | **Interactive Compare** (⌃⌘C) | Freezes the picture and lets you drag a divider: the real frame on the left, the frame Neural made for the same moment on the right, with your Look and sharpening on both. Esc goes back to live. It runs only while frozen, so it costs nothing during play (measured: 37.4 ms delay with it built in, 37.5 before). |
+| **Live Text** (⌃⌘T) | Freezes the picture so you can select, copy, look up or translate any text in it (codes, signs, menus) with the Mac's own Live Text. Runs only on the frozen frame. |
+| **Shortcuts** | Screenshot, Record, Record Compare, set or cycle the method, Mini, Compare and Live Text as actions in the Shortcuts app, Siri and Spotlight. A Stream Deck can run them through its Shortcuts action. |
+| **Share after recording** | A **Share clip** button for 10 s after a clip saves: AirDrop, Messages, Mail. |
+| **Vertical Compare clips** | Optional: Record Compare makes a 9:16 video for Shorts and TikTok, with the original on top and Neural below, each the middle of the frame and nothing squeezed. |
+| **Loopback delay test** | Plug the Mac's HDMI out into the capture card. The window flashes black and white, and Tween times each flash coming back: the loop that holds the card's own delay. In the Diagnostics card. |
+| **Feature switches** | Settings → Features turns each optional feature off on its own. None of them does any work until you use it. |
 | **Mini window** (⌃⌘P) | A small Tween in a corner, always on top, for when you're working in other apps. 16:9, drag it anywhere, resize it, and it remembers where you put it. Frame generation pauses while it's small (measured ~5 ms delay, 60 fps), and the full window comes back exactly as it was. |
 | **Honest stats** | Signal, real game FPS (repeats are detected, not counted), frames on screen, Mac delay, frame spacing, and the audio queue live in `live.log`. |
 | **Diagnostics card** | The last two minutes of delay as a graph, where each generated frame's time went, and a PSNR quality check on your own picture. |
-| **Hotkeys** | `⌃⌘S` screenshot · `⌃⌘R` record · `⌃⌘C` compare · `⌃⌘P` mini window · `⌃⌘M` next method · `⌃⌘G` next guard · `⌃⌘F` fullscreen · `⌘,` settings. All in the **Play** menu too. |
+| **Hotkeys** | `⌃⌘S` screenshot · `⌃⌘R` record · `⌃⌘C` compare · `⌃⌘T` Live Text · `⌃⌘P` mini window · `⌃⌘M` next method · `⌃⌘G` next guard · `⌃⌘F` fullscreen · `⌘,` settings. All in the **Play** menu too. |
 
 <img src=".github/assets/methods.svg" alt="One 33 ms gap under three methods: Off shows each real frame 3.4 ms after it arrives, Neural shows a generated frame half a gap after the next real one arrives and the real one 37 ms after, Lookahead shows each real frame after 5 ms and a predicted one in between" width="100%">
 

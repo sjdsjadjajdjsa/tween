@@ -8,6 +8,7 @@ struct DiagnosticsPanel: View {
     let model: TweenModel
     let onClose: () -> Void
     @State private var samples: [FrameStats.Sample] = []
+    @AppStorage(Features.loopback) private var loopbackOn = true
     private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -54,6 +55,20 @@ struct DiagnosticsPanel: View {
                          : model.qualityText)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+            }
+
+            if loopbackOn {
+                HStack(spacing: 12) {
+                    Button("Loopback test") { model.runLoopbackTest() }
+                        .tweenButtonStyle()
+                        .disabled(model.loopbackText == "Testing…")
+                    Text(model.loopbackText.isEmpty
+                         ? "Plug the Mac's HDMI out into the capture card. The window flashes black and white once a second for 6 s, and Tween times each flash coming back."
+                         : model.loopbackText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 

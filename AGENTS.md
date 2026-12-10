@@ -12,6 +12,7 @@ Read this first. It sums up everything decided so far, so a new session can pick
 **State:** repo is **public**; release **v1.1** is Latest with `Tween-1.1.dmg` and a 12-second Record Compare clip (`tween-compare.mp4`, correct split). v1.1 = v1.0 + **Record** (⌃⌘R), the Record Compare squeeze fix, and the motion-guard stutter fix; Instant Replay was built and removed the same day. README leads with `reel.gif` (the opening of CJ's L.L.L edit, silent - **the full edit is never uploaded: it carries a copyrighted song**) and `compare.jpg`. CJ's edit toolkit lives outside the repo in `~/Projects/tween-edit` (`make.sh`, `plan.py`, `edit.metal`).
 
 **Shipped since the notes below were written:**
+- **Live Text, Shortcuts, Share after recording, Vertical Compare clips, Loopback test**, plus a switch per feature in Settings → Features. See "Five features and the switches".
 - **Interactive Compare** (⌃⌘C): freeze the picture and drag a real | generated divider. See "Interactive Compare".
 - **Mini window** (⌃⌘P): always-on-top 16:9 corner window, with frame gen paused while mini. See "Mini window".
 - **Colour grading + Look presets** (`Neutral / Vivid / Cinematic / Warm`) and **deband**, all inside the display shader - no extra pass, no extra frame, no delay (measured: delay and frame spacing identical with the grade on).
@@ -264,6 +265,18 @@ Commit 8553045 decided the split-screen was wrong because the left half of a cli
 ## Memory: warms up, then stops (measured 2026-12-08)
 
 Five separate `footprint` sessions, same shape: +7-12 MB during the first minutes, then flat (349 -> 356 MB with the last samples identical). RSS ~265 MB, footprint ~355 MB (the difference is GPU/IOSurface buffers). `leaks` reports nothing of ours. The texture-cache flush and the "stop drawing while hidden" change both came out of this hunt; the flush did not change the slope, so the growth was warm-up, not a leak. Do not run `heap`/`vmmap` against the live app - they suspend it.
+
+## Five features and the switches (2026-12-09, committed; CJ hasn't tried each by hand yet)
+
+CJ asked for "everything, each a toggle that actually works". `Features` (TweenSettings.swift) holds one UserDefaults key per optional feature. All are on by default except `featureVerticalCompare`. Settings → Features shows them as switches. Off hides the bottom-bar button, disables the Play menu item and makes the model's toggle and the Shortcut do nothing. Compare and Mini are switches too.
+- **Live Text** (⌃⌘T, bar **Text**, `LiveTextView.swift`): `toggleLiveText()` freezes through the Compare machinery with a still (`beginCompare(divider: 1, still:)`, drawn full width). `compareRestart` re-freezes when going straight from Compare to Live Text. It turns the buffer into a CGImage off the main thread, and VisionKit's `ImageAnalysisOverlayView` reads it once (`.text`, `.automatic` interaction, items highlighted). `contentsRect` maps the letterboxed 16:9 picture. Esc / Live leaves it, and Record can't run meanwhile.
+- **Shortcuts** (`TweenIntents.swift`): App Intents on `TweenControl.model` (weak, set in `TweenModel.init`) for Screenshot, Record, Record Compare, Set Method (Off/Neural/Lookahead), Next Method, Mini, Compare and Live Text, plus an `AppShortcutsProvider`. If the switch is off, they throw "Shortcuts are turned off…". The build's old "no AppIntents.framework dependency" note is gone.
+- **Share after recording:** when a clip saves, `shareableClip` holds a `ShareLink` above the toast for 10 s. It is plain `overPicture()`, not glass, because it is up over the moving picture.
+- **Vertical Compare clips:** `CompareRecorder.Kind.vertical` is 1080×1920, and `record_kernel` mode 2 (`record_source`) is stacked, original on top. Each half is the middle 1215×1080 of the frame (81/128 of the width), so nothing is squeezed. The overlay has a horizontal divider and a label per half. Tested on the GPU: the edges and middle land on the right source columns.
+- **Loopback test** (Diagnostics card, `LoopbackTest.swift`): `runLoopback` runs ~6 s on the render thread, drawing 12 solid black/white frames 0.5 s apart and noting each one's `presentedTime`. Meanwhile the capture thread feeds the mean brightness (`DuplicateDetector.wantsMean`, only during the test). A flip counts when the brightness crosses the middle of the learned black/white range, and the first two flips are warm-up. The result is the median of flip on screen → arrival, which is the whole loop including the card. `live.log` gets a `loopback:` line. It is untested on real hardware, so it needs the HDMI loop.
+- **Bottom bar:** `ViewThatFits` switches to icons only when the labels don't fit. ⌃⌘F was removed from the bar button because it duplicated macOS's own View → Enter Full Screen.
+- **Real play (same day, CJ busy with other apps):** Neural 38.3 ms, 60 shown, spacing p95 23.5, identical to the launch before (38.3 / 23.4). CJ: "feels fine… I don't think anything changed." None of the five was exercised by hand yet, so the first real try of each is still open.
+- Tests (104): the vertical kernel's crop, the loopback timing (50 ms loop reads 50, a picture that never flashes gives none), switch defaults, Live Text off does nothing, and `pictureUnitRect`.
 
 ## Interactive Compare (2026-12-09, shipped)
 

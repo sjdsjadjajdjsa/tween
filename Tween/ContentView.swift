@@ -46,13 +46,18 @@ struct ContentView: View {
                         .transition(.opacity)
                 }
 
+                if model.isReadingText {
+                    LiveTextOverlay(model: model)
+                        .transition(.opacity)
+                }
+
                 if model.isMini {
                     miniOverlay
                 }
 
                 VStack {
                     if let since = model.recordingSince, openEdge != .top {
-                        RecordingBadge(since: since, title: model.recordingKind == .compare ? "Recording compare" : "Recording")
+                        RecordingBadge(since: since, title: model.recordingKind?.isCompare == true ? "Recording compare" : "Recording")
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     if introDone && !model.isMini && (openEdge == .top || model.state != .live) {
@@ -97,6 +102,18 @@ struct ContentView: View {
 
                 VStack(spacing: 10) {
                     Spacer()
+                    if let clip = model.shareableClip {
+                        // Plain, not glass: it is up for 10 s over the moving picture (see overPicture()).
+                        ShareLink(item: clip) {
+                            Label("Share clip", systemImage: "square.and.arrow.up")
+                                .font(.system(.callout, design: .rounded).weight(.semibold))
+                                .padding(.horizontal, 16).padding(.vertical, 9)
+                                .overPicture()
+                        }
+                        .buttonStyle(.plain)
+                        .help("AirDrop, Messages, Mail… for the clip you just saved.")
+                        .transition(.opacity)
+                    }
                     if let toast = model.toast {
                         Text(toast)
                             .font(.system(.callout, design: .rounded))
@@ -126,6 +143,7 @@ struct ContentView: View {
         .ignoresSafeArea()
         .animation(.spring(duration: 0.35, bounce: 0.15), value: openEdge)
         .animation(.easeInOut(duration: 0.25), value: model.toast)
+        .animation(.easeInOut(duration: 0.25), value: model.shareableClip)
         .animation(.spring(duration: 0.35, bounce: 0.15), value: model.recordingSince)
         .frame(minWidth: model.isMini ? MiniWindow.minWidth : 720, minHeight: model.isMini ? MiniWindow.minHeight : 405)
         .onChange(of: model.isMini) {
@@ -538,58 +556,69 @@ private struct SoundPanel: View {
 private struct ControlBar: View {
     let model: TweenModel
     let onDiagnostics: () -> Void
+    @AppStorage(Features.compare) private var compareOn = true
+    @AppStorage(Features.mini) private var miniOn = true
+    @AppStorage(Features.liveText) private var liveTextOn = true
 
     var body: some View {
+        // Labels while they fit; icons (with tooltips) in a narrow window, so the bar never runs off the edge.
+        ViewThatFits(in: .horizontal) {
+            bar(iconsOnly: false)
+            bar(iconsOnly: true)
+        }
+    }
+
+    private func bar(iconsOnly: Bool) -> some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
-                ControlButton("Screenshot", systemImage: "camera") { model.takeScreenshot() }
-                let clipOn = model.recordingKind == .clip, compareOn = model.recordingKind == .compare
-                Button { model.toggleClipRecording() } label: {
-                    Label(clipOn ? "Stop" : "Record", systemImage: clipOn ? "stop.fill" : "record.circle")
-                        .padding(.horizontal, 4)
+                ControlButton("Screenshot", systemImage: "camera", iconsOnly: iconsOnly) { model.takeScreenshot() }
+                let clipOn = model.recordingKind == .clip, compareRec = model.recordingKind?.isCompare == true
+                ControlButton(clipOn ? "Stop" : "Record", systemImage: clipOn ? "stop.fill" : "record.circle",
+                              iconsOnly: iconsOnly, prominent: clipOn) { model.toggleClipRecording() }
+                    .tint(clipOn ? .red : nil)
+                    .disabled(compareRec || (!clipOn && !model.canRecordClip))
+                    .help("Records the picture exactly as you see it, smooth frames included, with sound. Saved to Movies → Tween. ⌃⌘R")
+                ControlButton(compareRec ? "Stop" : "Record Compare", systemImage: compareRec ? "stop.fill" : "rectangle.split.2x1",
+                              iconsOnly: iconsOnly, prominent: compareRec) { model.toggleCompareRecording() }
+                    .tint(compareRec ? .red : nil)
+                    .disabled(clipOn || (!compareRec && !model.canRecordCompare))
+                    .help(model.canRecordCompare || compareRec
+                          ? "Records a split-screen video: original on one side, Neural on the other. Saved to Movies → Tween."
+                          : "Turn on Neural in the left panel to compare.")
+                if compareOn {
+                    ControlButton(model.isComparing ? "Live" : "Compare",
+                                  systemImage: model.isComparing ? "play.fill" : "slider.horizontal.below.rectangle",
+                                  iconsOnly: iconsOnly, prominent: model.isComparing) { model.toggleCompare() }
+                        .disabled(!model.isComparing && !model.canCompare)
+                        .help(model.isComparing || model.canCompare
+                              ? "Freezes the picture: drag the divider between the real frame and the one Neural made. ⌃⌘C"
+                              : "Turn on Neural in the left panel to compare.")
                 }
-                .tweenButtonStyle(prominent: clipOn)
-                .tint(clipOn ? .red : nil)
-                .controlSize(.large)
-                .disabled(compareOn || (!clipOn && !model.canRecordClip))
-                .help("Records the picture exactly as you see it, smooth frames included, with sound. Saved to Movies → Tween. ⌃⌘R")
-                Button { model.toggleCompareRecording() } label: {
-                    Label(compareOn ? "Stop" : "Record Compare",
-                          systemImage: compareOn ? "stop.fill" : "rectangle.split.2x1")
-                        .padding(.horizontal, 4)
+                if liveTextOn {
+                    ControlButton(model.isReadingText ? "Live" : "Text",
+                                  systemImage: model.isReadingText ? "play.fill" : "text.viewfinder",
+                                  iconsOnly: iconsOnly, prominent: model.isReadingText) { model.toggleLiveText() }
+                        .disabled(!model.isReadingText && (model.state != .live || model.recordingSince != nil))
+                        .help("Freezes the picture so you can select, copy or translate any text in it. ⌃⌘T")
                 }
-                .tweenButtonStyle(prominent: compareOn)
-                .tint(compareOn ? .red : nil)
-                .controlSize(.large)
-                .disabled(clipOn || (!compareOn && !model.canRecordCompare))
-                .help(model.canRecordCompare || compareOn
-                      ? "Records a split-screen video: original on the left, Neural on the right. Saved to Movies → Tween."
-                      : "Turn on Neural in the left panel to compare.")
-                Button { model.toggleCompare() } label: {
-                    Label(model.isComparing ? "Live" : "Compare",
-                          systemImage: model.isComparing ? "play.fill" : "slider.horizontal.below.rectangle")
-                        .padding(.horizontal, 4)
-                }
-                .tweenButtonStyle(prominent: model.isComparing)
-                .controlSize(.large)
-                .disabled(!model.isComparing && !model.canCompare)
-                .help(model.isComparing || model.canCompare
-                      ? "Freezes the picture: drag the divider between the real frame and the one Neural made. ⌃⌘C"
-                      : "Turn on Neural in the left panel to compare.")
-                ControlButton("Diagnostics", systemImage: "chart.xyaxis.line") { onDiagnostics() }
+                ControlButton("Diagnostics", systemImage: "chart.xyaxis.line", iconsOnly: iconsOnly) { onDiagnostics() }
                     .help("Live delay graph and where each generated frame's time goes.")
-                ControlButton("Reconnect", systemImage: "arrow.clockwise") { model.reconnect() }
-                ControlButton("Mini", systemImage: "pip.enter") { model.toggleMini() }
-                    .help("A small Tween in a corner, always on top, while you use other apps. Frame generation pauses while it's small. ⌃⌘P")
-                ControlButton("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") {
+                ControlButton("Reconnect", systemImage: "arrow.clockwise", iconsOnly: iconsOnly) { model.reconnect() }
+                if miniOn {
+                    ControlButton("Mini", systemImage: "pip.enter", iconsOnly: iconsOnly) { model.toggleMini() }
+                        .help("A small Tween in a corner, always on top, while you use other apps. Frame generation pauses while it's small. ⌃⌘P")
+                }
+                // ⌃⌘F is macOS's own View → Enter Full Screen, so it works with the bar hidden too.
+                ControlButton("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right", iconsOnly: iconsOnly) {
                     NSApp.keyWindow?.toggleFullScreen(nil)
                 }
-                .keyboardShortcut("f", modifiers: [.command, .control])
+                .help("Fullscreen (⌃⌘F)")
                 // Command-comma belongs to the Play menu item: registering it here as well would leave the
                 // shortcut working only while the bar happens to be on screen.
-                ControlButton("Settings", systemImage: "gearshape") { model.settingsShown = true }
+                ControlButton("Settings", systemImage: "gearshape", iconsOnly: iconsOnly) { model.settingsShown = true }
                     .help("Settings (⌘,)")
             }
+            .fixedSize()
         }
     }
 }
@@ -668,6 +697,39 @@ private struct CompareOverlay: View {
     }
 }
 
+/// Live Text over the frozen picture: macOS selects the text; this adds a hint and the way back to live.
+private struct LiveTextOverlay: View {
+    @Bindable var model: TweenModel
+    @State private var note = "Reading text…"
+
+    var body: some View {
+        ZStack {
+            if let image = model.textStill {
+                LiveTextView(image: image) { found in
+                    note = found ? "Select text to copy, look up or translate" : "No text found in this frame"
+                }
+            }
+            VStack {
+                Text(note)
+                    .font(.system(.callout, design: .rounded))
+                    .padding(.horizontal, 16).padding(.vertical, 9)
+                    .overPicture()
+                    .padding(.top, 60)
+                Spacer()
+                Button { model.toggleLiveText() } label: {
+                    Label("Live", systemImage: "play.fill")
+                }
+                .tweenButtonStyle(prominent: true)
+                .controlSize(.large)
+                .keyboardShortcut(.cancelAction)
+                .help("Back to the live picture (Esc)")
+                .padding(.bottom, 96)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
 /// The mini window's only controls: sound on/off and back to full size.
 private struct MiniBar: View {
     @Bindable var model: TweenModel
@@ -712,20 +774,30 @@ private struct WindowReader: NSViewRepresentable {
 private struct ControlButton: View {
     let title: String
     let systemImage: String
+    var iconsOnly = false
+    var prominent = false
     let action: () -> Void
 
-    init(_ title: String, systemImage: String, action: @escaping () -> Void) {
+    init(_ title: String, systemImage: String, iconsOnly: Bool = false, prominent: Bool = false, action: @escaping () -> Void) {
         self.title = title
         self.systemImage = systemImage
+        self.iconsOnly = iconsOnly
+        self.prominent = prominent
         self.action = action
     }
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .padding(.horizontal, 4)
+            Group {
+                if iconsOnly {
+                    Label(title, systemImage: systemImage).labelStyle(.iconOnly)
+                } else {
+                    Label(title, systemImage: systemImage)
+                }
+            }
+            .padding(.horizontal, 4)
         }
-        .tweenButtonStyle()
+        .tweenButtonStyle(prominent: prominent)
         .controlSize(.large)
         .help(title)
     }

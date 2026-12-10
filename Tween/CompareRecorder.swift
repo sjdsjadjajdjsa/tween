@@ -18,16 +18,23 @@ import CoreVideo
 /// The same recorder also makes plain clips (`Kind.clip`): just the picture as shown, full size,
 /// for edits and sharing.
 final class CompareRecorder {
-    static let width = 1920, height = 1080
-
     enum Kind {
         /// Split-screen: original left, Neural right, labelled.
         case compare
         /// The picture exactly as shown, full size, no labels.
         case clip
+        /// 9:16 for Shorts and TikTok: original on top, Neural below, each the middle of the frame.
+        case vertical
+
+        var isCompare: Bool { self != .clip }
+        /// The file's size: 1080p, turned on its side for vertical.
+        var size: (width: Int, height: Int) { self == .vertical ? (1080, 1920) : (1920, 1080) }
+        /// What `record_kernel` does (params.x): 0 = as shown, 1 = side by side, 2 = stacked.
+        var mode: Float { switch self { case .clip: 0; case .compare: 1; case .vertical: 2 } }
     }
 
     let kind: Kind
+    private let width: Int, height: Int
 
     let url: URL
     private let writer: AVAssetWriter
@@ -57,16 +64,23 @@ final class CompareRecorder {
           look: @escaping () -> (colour: Renderer.ColourUniforms, sharpen: Float)) {
         self.kind = kind
         self.look = look
+        (width, height) = kind.size
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Tween")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let stamp = Date.fileStamp()
-        url = folder.appendingPathComponent(kind == .compare ? "Tween Compare \(stamp).mp4" : "Tween Clip \(stamp).mp4")
+        let name = switch kind {
+        case .compare: "Tween Compare"
+        case .vertical: "Tween Compare Vertical"
+        case .clip: "Tween Clip"
+        }
+        url = folder.appendingPathComponent("\(name) \(stamp).mp4")
+        let (width, height) = kind.size
 
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return nil }
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,   // plays everywhere: phones, Discord, YouTube
-            AVVideoWidthKey: Self.width,
-            AVVideoHeightKey: Self.height,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
             // Say what the pixels are, so players don't guess (HD video: BT.709 throughout).
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
@@ -84,8 +98,8 @@ final class CompareRecorder {
         input.expectsMediaDataInRealTime = true
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-            kCVPixelBufferWidthKey as String: Self.width,
-            kCVPixelBufferHeightKey as String: Self.height,
+            kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height,
             kCVPixelBufferMetalCompatibilityKey as String: true,
             kCVPixelBufferIOSurfacePropertiesKey as String: [:],
         ])
@@ -104,8 +118,8 @@ final class CompareRecorder {
         guard let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else { return nil }
         guard let function = library.makeFunction(name: "record_kernel"),
               let pipeline = try? device.makeComputePipelineState(function: function) else { return nil }
-        let overlay = kind == .compare ? Self.makeOverlay(device: device) : nil
-        if kind == .compare && overlay == nil { return nil }
+        let overlay = kind.isCompare ? Self.makeOverlay(device: device, kind: kind) : nil
+        if kind.isCompare && overlay == nil { return nil }
 
         self.writer = writer
         self.input = input
@@ -153,12 +167,12 @@ final class CompareRecorder {
             encoder.setTexture(CVMetalTextureGetTexture(oy), index: 5)
             encoder.setTexture(CVMetalTextureGetTexture(oc), index: 6)
             let shown = look()
-            var params = SIMD2<Float>(kind == .compare ? 1 : 0, shown.sharpen)
+            var params = SIMD2<Float>(kind.mode, shown.sharpen)
             var colour = shown.colour
             encoder.setBytes(&params, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
             encoder.setBytes(&colour, length: MemoryLayout<Renderer.ColourUniforms>.stride, index: 1)
             // One thread per 2x2 block: four luma samples and the one chroma sample they share.
-            encoder.dispatchThreads(MTLSize(width: Self.width / 2, height: Self.height / 2, depth: 1),
+            encoder.dispatchThreads(MTLSize(width: width / 2, height: height / 2, depth: 1),
                                     threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
             encoder.endEncoding()
             commands.commit()
@@ -231,8 +245,11 @@ final class CompareRecorder {
 
     // MARK: - Divider and labels, drawn once
 
-    private static func makeOverlay(device: MTLDevice) -> MTLTexture? {
-        let w = width, h = height
+    /// Side by side: a vertical line down the middle, labels top-left and top-right. Stacked: a horizontal
+    /// line across the middle, each half labelled in its own top-left corner.
+    private static func makeOverlay(device: MTLDevice, kind: Kind) -> MTLTexture? {
+        let (w, h) = kind.size
+        let stacked = kind == .vertical
         let space = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
@@ -249,22 +266,31 @@ final class CompareRecorder {
         shadow.shadowBlurRadius = 8
         shadow.set()
         NSColor.white.withAlphaComponent(0.92).setFill()
-        NSRect(x: CGFloat(w) / 2 - 1.5, y: 0, width: 3, height: CGFloat(h)).fill()
+        if stacked {
+            NSRect(x: 0, y: CGFloat(h) / 2 - 1.5, width: CGFloat(w), height: 3).fill()
+        } else {
+            NSRect(x: CGFloat(w) / 2 - 1.5, y: 0, width: 3, height: CGFloat(h)).fill()
+        }
         NSShadow().set()
 
-        func label(_ text: String, rightAligned: Bool) {
+        func label(_ text: String, rightAligned: Bool, top: CGFloat = 0) {
             let font = NSFont.systemFont(ofSize: 30, weight: .semibold)
             let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
             let size = (text as NSString).size(withAttributes: attrs)
             let padX: CGFloat = 22, padY: CGFloat = 11, margin: CGFloat = 36
             let pill = NSRect(x: rightAligned ? CGFloat(w) - margin - size.width - padX * 2 : margin,
-                              y: margin, width: size.width + padX * 2, height: size.height + padY * 2)
+                              y: top + margin, width: size.width + padX * 2, height: size.height + padY * 2)
             NSColor.black.withAlphaComponent(0.45).setFill()
             NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
             (text as NSString).draw(at: NSPoint(x: pill.minX + padX, y: pill.minY + padY), withAttributes: attrs)
         }
-        label("Original", rightAligned: false)
-        label("Tween Neural", rightAligned: true)
+        if stacked {
+            label("Original", rightAligned: false)
+            label("Tween Neural", rightAligned: false, top: CGFloat(h) / 2)
+        } else {
+            label("Original", rightAligned: false)
+            label("Tween Neural", rightAligned: true)
+        }
         NSGraphicsContext.restoreGraphicsState()
 
         guard let data = ctx.data else { return nil }
