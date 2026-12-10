@@ -87,6 +87,7 @@ struct DiagnosticsPanel: View {
         case "neural":
             parts.append("Neural, aiming for \(model.frameGenTarget) fps")
             parts.append("guard \(model.motionGuardLevel)")
+            if model.stillGuardLevel != "off" { parts.append("still \(model.stillGuardLevel)") }
         case "lookahead":
             parts.append("Lookahead (experimental)")
         default:

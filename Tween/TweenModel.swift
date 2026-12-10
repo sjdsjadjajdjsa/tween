@@ -209,6 +209,16 @@ final class TweenModel {
     var motionGuardLevel = "low" {
         didSet { Self.defaults.set(motionGuardLevel, forKey: Keys.motionGuard); applyMotionGuard() }
     }
+    /// Still guard strength: "off" (default), "low", "medium" or "high". What stayed put between the two real
+    /// frames (the phone, the map, notifications, the crosshair) is copied from the real frame into the new
+    /// one, so it can't shake. Runs inside the wait before each new frame: no added delay.
+    var stillGuardLevel = "off" {
+        didSet {
+            guard stillGuardLevel != oldValue else { return }
+            Self.defaults.set(stillGuardLevel, forKey: Keys.stillGuard)
+            renderer?.setStillGuard(StillGuard.params(level: stillGuardLevel))
+        }
+    }
 
     /// Real-time pacing (render thread on a time-constraint policy). Read from defaults and watched, so it can be
     /// flipped while Tween runs: `defaults write io.github.sjdsjadjajdjsa.tween realtimePacing -bool NO`.
@@ -316,6 +326,7 @@ final class TweenModel {
         static let look = "lookPreset"
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
+        static let stillGuard = "stillGuardLevel"
         static let reopenMini = "reopenMini"
         static let fillDrops = "fillDrops", realtimePacing = "realtimePacing", adaptivePacing = "adaptivePacing", neuralSize = "neuralSize"
     }
@@ -412,6 +423,7 @@ final class TweenModel {
         case nil: frameGenTarget = "60"
         }
         motionGuardLevel = Self.guardLevel(d.string(forKey: Keys.motionGuard))
+        stillGuardLevel = ["low", "medium", "high"].contains(d.string(forKey: Keys.stillGuard) ?? "") ? d.string(forKey: Keys.stillGuard)! : "off"
         fillDrops = d.object(forKey: Keys.fillDrops) as? Bool ?? true
         realtimePacing = d.object(forKey: Keys.realtimePacing) as? Bool ?? true
         realtimeWatch = d.observe(\.realtimePacing, options: [.new]) { [weak self] defaults, _ in
@@ -424,6 +436,7 @@ final class TweenModel {
             DispatchQueue.main.async { if self?.adaptivePacing != on { self?.adaptivePacing = on } }
         }
         applyMotionGuard()
+        renderer?.setStillGuard(StillGuard.params(level: stillGuardLevel))
         // Pushed again explicitly: the didSets above ran before these were all loaded.
         renderer?.instant = instant
         renderer?.fillDrops = fillDrops
@@ -603,10 +616,12 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ drops=%@ rt=%@ ap=%@ busy=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f scale=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ still=%@ drops=%@ rt=%@ ap=%@ busy=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f scale=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
-                          instant ? "on" : "off", frameGenLabel, motionGuardLevel, fillDrops ? "on" : "off", realtimePacing ? "on" : "off", adaptivePacing ? "on" : "off", macBusy ? "yes" : "no",
+                          instant ? "on" : "off", frameGenLabel, motionGuardLevel,
+                          stillGuardLevel == "off" ? "off" : String(format: "%@:%.0f%%/%.2fms", stillGuardLevel, (renderer?.stillShare ?? 0) * 100, renderer?.stillMs ?? 0),
+                          fillDrops ? "on" : "off", realtimePacing ? "on" : "off", adaptivePacing ? "on" : "off", macBusy ? "yes" : "no",
                           fullscreen ? "yes" : "no", isMini ? "yes" : "no", isComparing ? "on" : "off", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
                           renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, renderer?.scaleMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,

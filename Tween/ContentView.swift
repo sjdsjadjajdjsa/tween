@@ -420,6 +420,13 @@ struct FrameGenPanel: View {
                         .help("In very fast camera turns, thin details like hair can glitch in the new frame. The guard skips the new frame there. Low: only really fast spins. Medium: fast turns. High: more turns, and the frame after too, so it feels choppier. No extra delay at any level.")
                 }
                 PanelSeparator()
+                PanelLine("Still guard") {
+                    PanelSegments(selection: $model.stillGuardLevel,
+                                  options: [("Off", "off"), ("Low", "low"), ("Med", "medium"), ("High", "high")])
+                        .disabled(model.frameGenMethod != "neural")
+                        .help("Keeps things that don't move (your phone, the map, notifications, the crosshair) steady in the new frames by copying them from the real frame. Low: big still areas like the phone and map. Medium: HUD text and icons too. High: small marks like the crosshair, but something thin moving fast past still detail can flicker. No extra delay.")
+                }
+                PanelSeparator()
                 PanelToggle("Smooth frame drops",
                             help: "For games that dip below 30: fills a dropped frame's longer gap instead of leaving a hole.",
                             isOn: $model.fillDrops)

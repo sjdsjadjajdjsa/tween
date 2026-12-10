@@ -35,6 +35,7 @@ enum SettingKey {
             "deband": false,
             "lookPreset": "neutral",
             "motionGuardLevel": "low",
+            "stillGuardLevel": "off",
             "instant": true,
             "sharpen": 0.0,
             "volume": 1.0,

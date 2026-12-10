@@ -842,5 +842,100 @@ section("a launch is never mini") {
 }
 
 UserDefaults.standard.removePersistentDomain(forName: domain)
+
+section("the Still guard steadies what stayed put and leaves what moves to the model") {
+    guard CommandLine.arguments.count > 1, let device = MTLCreateSystemDefaultDevice(),
+          let library = try? device.makeLibrary(URL: URL(fileURLWithPath: CommandLine.arguments[1])),
+          let queue = device.makeCommandQueue(),
+          let still = StillGuard(device: device, queue: queue, library: library) else { check(false, "shaders could not be loaded"); return }
+    // A textured background panning 12 px a frame, a still phone panel with "text", a still 6x6 crosshair dot,
+    // and in a flat strip a 4 px bar moving 20 px a frame.
+    func bg(_ x: Int, _ y: Int) -> UInt8 {
+        var h = UInt32(truncatingIfNeeded: x &* 73856093 ^ y &* 19349663)
+        h = (h ^ (h >> 13)) &* 0x5bd1e995
+        return UInt8(40 + Int((h ^ (h >> 15)) % 160))
+    }
+    func phone(_ x: Int, _ y: Int) -> UInt8 { (x / 6 + y / 9) % 2 == 0 ? 220 : 60 }
+    let inPhone = { (x: Int, y: Int) in x >= 1300 && x < 1700 && y >= 200 && y < 900 }
+    let inDot = { (x: Int, y: Int) in x >= 957 && x < 963 && y >= 537 && y < 543 }
+    let inStrip = { (y: Int) in y >= 960 && y < 1060 }
+    /// Frame `t` of the scene; `hudShift` moves the phone and the dot, as a shaky generated frame would.
+    func scene(pan: Int, bar: Int, hudShift: Int = 0) -> CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &buffer)
+        let b = buffer!
+        CVPixelBufferLockBaseAddress(b, [])
+        let y = CVPixelBufferGetBaseAddressOfPlane(b, 0)!.assumingMemoryBound(to: UInt8.self)
+        let row = CVPixelBufferGetBytesPerRowOfPlane(b, 0)
+        for j in 0..<1080 {
+            for i in 0..<1920 {
+                let v: UInt8
+                if inDot(i - hudShift, j) { v = 235 }
+                else if inPhone(i - hudShift, j) { v = phone(i - hudShift, j) }
+                else if inStrip(j) { v = (i >= bar && i < bar + 4) ? 30 : 100 }
+                else { v = bg(i - pan, j) }
+                y[j * row + i] = v
+            }
+        }
+        let c = CVPixelBufferGetBaseAddressOfPlane(b, 1)!.assumingMemoryBound(to: UInt8.self)
+        let crow = CVPixelBufferGetBytesPerRowOfPlane(b, 1)
+        for j in 0..<540 { for i in 0..<1920 { c[j * crow + i] = 128 } }
+        CVPixelBufferUnlockBaseAddress(b, [])
+        return b
+    }
+    func luma(_ b: CVPixelBuffer, _ x: Int, _ y: Int) -> Int {
+        CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        let p = CVPixelBufferGetBaseAddressOfPlane(b, 0)!.assumingMemoryBound(to: UInt8.self)
+        return Int(p[y * CVPixelBufferGetBytesPerRowOfPlane(b, 0) + x])
+    }
+    /// Share of moving-background pixels the guard changed (it should leave them all to the model).
+    func backgroundTouched(_ out: CVPixelBuffer, _ model: CVPixelBuffer) -> Double {
+        var changed = 0, total = 0
+        for y in stride(from: 100, to: 450, by: 3) {
+            for x in stride(from: 100, to: 900, by: 3) {
+                total += 1
+                if abs(luma(out, x, y) - luma(model, x, y)) > 2 { changed += 1 }
+            }
+        }
+        return Double(changed) / Double(total)
+    }
+    let frames = (0..<3).map { scene(pan: 12 * $0, bar: 400 + 20 * $0) }
+    for level in ["low", "medium", "high"] {
+        let params = StillGuard.params(level: level)!
+        still.reset()
+        var out = frames[0], model = frames[0]
+        for k in 1..<3 {
+            // The model's frame: background and bar halfway, the phone and dot shaken 3 px.
+            model = scene(pan: 12 * k - 6, bar: 400 + 20 * k - 10, hudShift: 3)
+            out = scene(pan: 12 * k - 6, bar: 400 + 20 * k - 10, hudShift: 3)
+            // Medium runs the way play does: queued, not waited for; a later command buffer on the same
+            // queue (the draw, here an empty one) finishes after it.
+            check(still.apply(to: out, previous: frames[k - 1], current: frames[k], pair: (Double(k - 1), Double(k)),
+                              params: params, wait: level != "medium"), "\(level): runs")
+        }
+        let after = queue.makeCommandBuffer()!
+        after.commit()
+        after.waitUntilCompleted()
+        let cur = frames[2]
+        var phoneFixed = 0, phoneTotal = 0
+        for y in stride(from: 300, to: 800, by: 5) {
+            for x in stride(from: 1350, to: 1650, by: 5) {
+                phoneTotal += 1
+                if abs(luma(out, x, y) - luma(cur, x, y)) <= 2 { phoneFixed += 1 }
+            }
+        }
+        check(Double(phoneFixed) / Double(phoneTotal) > 0.98, "\(level): the phone is steady (\(phoneFixed)/\(phoneTotal) pixels from the real frame)")
+        let touched = backgroundTouched(out, model)
+        check(touched < 0.002, "\(level): the moving background is left to the model (\(String(format: "%.2f", touched * 100))% touched)")
+        check(luma(out, 431, 1000) == 30, "\(level): the bar moving across the flat strip keeps its in-between position")
+        let dotFixed = (958...961).allSatisfy { x in (538...541).allSatisfy { y in abs(luma(out, x, y) - 235) <= 2 } }
+        if level == "high" { check(dotFixed, "high: the crosshair dot is steady") }
+        if level == "low" { check(!dotFixed, "low: leaves a crosshair-sized mark to the model (it is for big still areas)") }
+        print("      \(level): \(String(format: "%.2f", still.lastMs)) ms on the thread, \(String(format: "%.2f", still.gpuMs)) ms GPU")
+        check(still.gpuMs < 1.5, "\(level): light on the GPU (\(String(format: "%.2f", still.gpuMs)) ms)")
+    }
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)

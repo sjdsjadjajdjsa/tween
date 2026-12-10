@@ -364,3 +364,139 @@ kernel void tween_resample(texture2d<float, access::sample> src [[texture(0)]],
     }
     dst.write(c, gid);
 }
+
+// MARK: - Still guard
+// What stayed put between the two real frames (the phone, the map, a notification, the crosshair) is copied
+// from the real frame into the generated one, so the model's guesswork can't make it shake.
+// Pass 1 (once per real pair): per pixel, how long it has stayed the same (history, in pairs), and per 8x8
+// block the largest change. Pass 2: each block's largest change over its neighbours (`radius` blocks), so a
+// block only counts as still when nothing near it moved either. Pass 3 (per generated frame): blend.
+
+struct StillParams {
+    float blockThreshold;   // a block is still below this change (0...1), fully moving at twice it
+    int radius;             // neighbour blocks that must be still too
+    float pixelThreshold;   // per-pixel version, for small things (the crosshair); 0 = off
+    float structure;        // per-pixel only where the real frame has detail, never on flat areas
+    int persistence;        // ... and only after staying the same for this many pairs in a row
+    int minStill;           // ... with at least this many of its 3x3 neighbours still as well
+};
+
+kernel void tween_still_pixels(texture2d<float, access::read> prevY [[texture(0)]],
+                               texture2d<float, access::read> curY [[texture(1)]],
+                               texture2d<float, access::read> prevC [[texture(2)]],
+                               texture2d<float, access::read> curC [[texture(3)]],
+                               texture2d<uint, access::read> historyIn [[texture(4)]],
+                               texture2d<uint, access::write> historyOut [[texture(5)]],
+                               constant StillParams &p [[buffer(0)]],
+                               uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= curY.get_width() || gid.y >= curY.get_height()) { return; }
+    float dy = abs(curY.read(gid).r - prevY.read(gid).r);
+    float2 dc = abs(curC.read(gid / 2).rg - prevC.read(gid / 2).rg);
+    float d = max(dy, max(dc.x, dc.y));
+    uint h = historyIn.read(gid).r;
+    historyOut.write(uint4(d < p.pixelThreshold ? min(h + 1, 250u) : 0u), gid);
+}
+
+kernel void tween_still_blocks(texture2d<float, access::read> prevY [[texture(0)]],
+                               texture2d<float, access::read> curY [[texture(1)]],
+                               texture2d<float, access::read> prevC [[texture(2)]],
+                               texture2d<float, access::read> curC [[texture(3)]],
+                               texture2d<float, access::write> blocks [[texture(4)]],
+                               uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= blocks.get_width() || gid.y >= blocks.get_height()) { return; }
+    uint2 size = uint2(curY.get_width(), curY.get_height());
+    float d = 0, lo = 1, hi = 0;
+    for (uint y = 0; y < 8; y++) {
+        for (uint x = 0; x < 8; x++) {
+            uint2 q = min(gid * 8 + uint2(x, y), size - 1);
+            float v = curY.read(q).r;
+            d = max(d, abs(v - prevY.read(q).r));
+            lo = min(lo, v); hi = max(hi, v);
+        }
+    }
+    uint2 csize = uint2(curC.get_width(), curC.get_height());
+    for (uint y = 0; y < 4; y++) {
+        for (uint x = 0; x < 4; x++) {
+            uint2 q = min(gid * 4 + uint2(x, y), csize - 1);
+            float2 c = abs(curC.read(q).rg - prevC.read(q).rg);
+            d = max(d, max(c.x, c.y));
+        }
+    }
+    blocks.write(float4(d, hi - lo, 0, 0), gid);   // r: largest change, g: detail in the real frame
+}
+
+kernel void tween_still_spread(texture2d<float, access::read> blocks [[texture(0)]],
+                               texture2d<float, access::write> spread [[texture(1)]],
+                               constant StillParams &p [[buffer(0)]],
+                               device atomic_uint *stillBlocks [[buffer(1)]],
+                               uint2 gid [[thread_position_in_grid]]) {
+    int2 size = int2(blocks.get_width(), blocks.get_height());
+    if (int(gid.x) >= size.x || int(gid.y) >= size.y) { return; }
+    float d = 0;
+    for (int y = -p.radius; y <= p.radius; y++) {
+        for (int x = -p.radius; x <= p.radius; x++) {
+            int2 q = clamp(int2(gid) + int2(x, y), int2(0), size - 1);
+            d = max(d, blocks.read(uint2(q)).r);
+        }
+    }
+    spread.write(float4(d), gid);
+    if (d < p.blockThreshold) { atomic_fetch_add_explicit(stillBlocks, 1, memory_order_relaxed); }
+}
+
+// How much of the real frame a generated pixel takes (0 = the model's, 1 = the real one).
+static inline float tween_still_weight(float2 uv, texture2d<float, access::sample> spread,
+                                       texture2d<float, access::sample> blocks,
+                                       texture2d<uint, access::read> history, texture2d<float, access::read> curY,
+                                       constant StillParams &p) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    float w = 1.0 - smoothstep(p.blockThreshold, 2.0 * p.blockThreshold, spread.sample(s, uv).r);
+    if (p.pixelThreshold > 0 && w < 1.0) {
+        int2 size = int2(curY.get_width(), curY.get_height());
+        int2 c = clamp(int2(uv * float2(size)), int2(0), size - 1);
+        if (int(history.read(uint2(c)).r) >= p.persistence) {
+            int still = 0;
+            for (int y = -1; y <= 1; y++) {
+                for (int x = -1; x <= 1; x++) {
+                    uint2 q = uint2(clamp(c + int2(x, y), int2(0), size - 1));
+                    still += int(history.read(q).r) >= p.persistence ? 1 : 0;
+                }
+            }
+            // Detail is judged over the 8x8 area, so a small flat mark (the inside of a dot) counts, while a
+            // flat stretch of sky never does: there a thin thing passing through keeps its in-between position.
+            if (still >= p.minStill) { w = max(w, smoothstep(p.structure, 2.0 * p.structure, blocks.sample(s, uv).g)); }
+        }
+    }
+    return w;
+}
+
+// One thread per chroma sample of the generated frame: its four luma pixels and the chroma between them.
+kernel void tween_still_apply(texture2d<float, access::read_write> midY [[texture(0)]],
+                              texture2d<float, access::read_write> midC [[texture(1)]],
+                              texture2d<float, access::sample> curY [[texture(2)]],
+                              texture2d<float, access::sample> curC [[texture(3)]],
+                              texture2d<float, access::sample> spread [[texture(4)]],
+                              texture2d<uint, access::read> history [[texture(5)]],
+                              texture2d<float, access::read> curYRead [[texture(6)]],
+                              texture2d<float, access::sample> blocks [[texture(7)]],
+                              constant StillParams &p [[buffer(0)]],
+                              uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= midC.get_width() || gid.y >= midC.get_height()) { return; }
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    float2 lumaSize = float2(midY.get_width(), midY.get_height());
+    float wc = 0;
+    for (uint y = 0; y < 2; y++) {
+        for (uint x = 0; x < 2; x++) {
+            uint2 l = gid * 2 + uint2(x, y);
+            if (l.x >= uint(lumaSize.x) || l.y >= uint(lumaSize.y)) { continue; }
+            float2 uv = (float2(l) + 0.5) / lumaSize;
+            float w = tween_still_weight(uv, spread, blocks, history, curYRead, p);
+            wc = max(wc, w);
+            if (w > 0.001) { midY.write(float4(mix(midY.read(l).r, curY.sample(s, uv).r, w)), l); }
+        }
+    }
+    if (wc > 0.001) {
+        float2 uv = (float2(gid) + 0.5) / float2(midC.get_width(), midC.get_height());
+        float2 c = mix(midC.read(gid).rg, curC.sample(s, uv).rg, wc);
+        midC.write(float4(c, 0, 0), gid);
+    }
+}

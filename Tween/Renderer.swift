@@ -81,6 +81,20 @@ final class Renderer: NSObject {
     /// No look at all: the original side of Compare and Record Compare.
     static let untouched = ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0)
     private var motionGuardSetting: MotionGuard?
+    /// Still guard (nil = off): what stayed put between the real frames is copied into the generated ones.
+    private let stillGuard: StillGuard?
+    private var stillGuardSetting: StillGuard.Params?
+    func setStillGuard(_ setting: StillGuard.Params?) {
+        frameGenLock.lock(); stillGuardSetting = setting; frameGenLock.unlock()
+    }
+    private var stillGuardParams: StillGuard.Params? {
+        frameGenLock.lock(); defer { frameGenLock.unlock() }
+        return stillGuardSetting
+    }
+    /// Share of the picture the Still guard kept from the real frame on the last gap, and its time (ms). Diagnostics.
+    private(set) var stillShare = 0.0
+    private(set) var stillMs = 0.0
+
     func setMotionGuard(_ setting: MotionGuard?) {
         frameGenLock.lock(); motionGuardSetting = setting; frameGenLock.unlock()
         updateMotionGrids()
@@ -156,13 +170,15 @@ final class Renderer: NSObject {
               let warp = pipeline("tween_fragment_warp"),
               let lut = ColourLUT(device: device, queue: queue, library: library) else { return nil }
         return Renderer(device: device, queue: queue, yuy2: yuy2, nv12: nv12, rgb: rgb, warp: warp,
-                        resampler: Resampler(device: device, queue: queue, library: library), lut: lut)
+                        resampler: Resampler(device: device, queue: queue, library: library), lut: lut,
+                        stillGuard: StillGuard(device: device, queue: queue, library: library))
     }
 
     private init(device: MTLDevice, queue: MTLCommandQueue,
                  yuy2: MTLRenderPipelineState, nv12: MTLRenderPipelineState, rgb: MTLRenderPipelineState,
-                 warp: MTLRenderPipelineState, resampler: Resampler?, lut: ColourLUT) {
+                 warp: MTLRenderPipelineState, resampler: Resampler?, lut: ColourLUT, stillGuard: StillGuard?) {
         self.resampler = resampler
+        self.stillGuard = stillGuard
         self.lut = lut
         self.device = device
         self.queue = queue
@@ -562,6 +578,7 @@ final class Renderer: NSObject {
         guard draws % 120 == 0, let cache = textureCache else { return }
         CVMetalTextureCacheFlush(cache, 0)
         resampler?.flush()
+        stillGuard?.flush()
     }
 
     /// Shows a real frame. With frame generation on, first makes and shows the frame(s) between the previous
@@ -647,6 +664,8 @@ final class Renderer: NSObject {
                 let modelPrev = wanted > 0 && !skipMid && !tooFast ? modelInput(prev.buffer, arrival: prev.arrivalTime, for: interpolator) : nil
                 let modelCur = modelPrev == nil ? nil : modelInput(frame.buffer, arrival: frame.arrivalTime, for: interpolator)
                 if wanted > 0 && !skipMid && !tooFast, modelCur == nil { reason = "scale" }
+                let stillParams = stillGuardParams
+                if stillParams == nil { stillShare = 0; stillMs = 0 }
                 if let modelPrev, let modelCur {
                     for index in 1...wanted {
                         // Best effort: make a frame only if its moment has not already gone by. Timing the
@@ -665,8 +684,24 @@ final class Renderer: NSObject {
                         wakeMs = interpolator.lastWakeMs
                         if recentMidMs.count > 12 { recentMidMs.removeFirst() }
                         modelMs = recentMidMs.sorted()[recentMidMs.count / 2]
+                        // Still guard: before the pacing sleep, so its fraction of a millisecond comes out of
+                        // the wait. Against the full-size real frames, whatever size the model worked at.
+                        var workDone = now
+                        if let still = stillParams, let stillGuard {
+                            // Queued ahead of the draw on the same queue, so the GPU runs it first without this
+                            // thread waiting; only the recorder, on its own queue, needs it finished up front.
+                            if stillGuard.apply(to: mid, previous: prev.buffer, current: frame.buffer,
+                                                pair: (prev.arrivalTime, frame.arrivalTime), params: still,
+                                                wait: recorder != nil) {
+                                stillShare = stillGuard.stillShare
+                                stillMs = stillGuard.gpuMs
+                            } else {
+                                stillMs = -1   // couldn't run (a frame format it doesn't handle): shows in live.log
+                            }
+                            workDone = CACurrentMediaTime()
+                        }
                         if adaptive && index == 1 {
-                            gapLead = pacer.recordWork(now - showBegan, slot: slot, slots: slots)
+                            gapLead = pacer.recordWork(workDone - showBegan, slot: slot, slots: slots)
                         }
                         // Sleep to the slot *minus* the time the draw itself costs, so the frame is presented
                         // at the slot rather than a few milliseconds after it (that late-by-a-draw pattern is
