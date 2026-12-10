@@ -34,6 +34,11 @@ Lip sync, Live Text, Share after recording and the vertical Compare clip come fr
 - **Lighter on the CPU.** Tween uses about 39 % of one core with Neural on. The goal is to find where that goes: the render thread's waits, the per-frame grids and the stats timer.
 - **Lookahead**: work out why `shown=0` appeared in long stretches of its first ride, then tune the prediction on real gameplay.
 
+## Tried and not built
+
+- **Apple's AI denoise** (VideoToolbox temporal noise filter): it wants two future frames (~33 ms of delay), or ~8 ms per frame without them, to clean a console picture that has almost no noise.
+- **RIFE** as a second frame-gen engine (MIT, converted to Core ML): correct, but 14 ms per frame at 1024x576 on the GPU against 4 ms for Apple's model at the same size.
+
 ## Not planned
 
 Streaming to Twitch and similar sites, scenes, mixers and mic filters: they add weight to a viewer that is meant to stay small. **Upscaling** is out because Apple's low-latency scaler refuses a 1080p source. **Remote Play and other streaming sources** are out because Tween is a capture-card viewer.

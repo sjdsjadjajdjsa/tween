@@ -15,7 +15,7 @@ Read this first. It sums up everything decided so far, so a new session can pick
 3. **Real-time pacing + Mac busy hint**: shipped (f20cbaf). See "Real-time pacing and the Mac busy hint". In CJ's 5:41 PM launch the hint read `busy=yes` in ~250 lines: the model sat at 15.5-16.3 ms (against 10-13 in earlier sessions) with the Claude app (~27 % CPU) and Vorssaint (~11 %) running alongside. A 104 s fullscreen stretch ran at 53 shown with spacing p95 49 ms, and CJ felt it as laggy. Real-time pacing on or off made no difference there.
 4. **Apple AI denoise** (`VTTemporalNoiseFilter`): probed and **not built**. See "AI denoise probe".
 5. **Half-size Neural**: shipped as **Size: Full / Fast**. See "Neural size Full / Fast".
-6. **RIFE as Core ML**: next, with a licence check first.
+6. **RIFE as Core ML**: licence checked (MIT), converted and measured, **not built into Tween**: ~3.4x slower than Apple's model at the same size. See "RIFE probe".
 - Also today (other session): grouped glass panels, the Clear water intro, new README stills (f5b5e81, dc14f58, 02a0813).
 
 ## Neural size Full / Fast (2026-12-09; item 5, shipped)
@@ -25,6 +25,15 @@ Read this first. It sums up everything decided so far, so a new session can pick
 - **Switch:** Frame Gen → **Size** Full / Fast (`neuralSize`, default full; changing it reloads the session). `live.log`: `framegen=neural-60-fast`, `scale=` ms (0.5-1.2 in play).
 - **Same-launch real play (6:14 PM, window):** Full 104 s: model 15.9, delay 36.9, present 4.2, p95 22.8, 60 shown. Fast 64 s: model **5.5**, delay **36.3**, present 3.7, p95 22.9, 60 shown. CJ: "looks fine", and every Frame Gen setting "felt pretty good". Spacing p95 didn't move, so what's left of it isn't the model. Full stays the default until CJ says otherwise.
 - Tests: the scaler on the GPU (luma/chroma land right at 720p, down-and-up leaves a ramp unchanged, quick), size settings.
+
+## RIFE probe (2026-12-09; item 6, not built)
+
+- **Licence:** `hzwer/Practical-RIFE` and `hzwer/ECCV2022-RIFE` are **MIT**. The README says the model weights on its Drive links are under the same MIT licence. Not GPL, so usable with a credit line.
+- **Work folder, outside the repo:** `~/Projects/tween-rife`. It holds a Python 3.12 venv (made with uv; the system Python 3.15 has no torch wheels), torch 2.7.0 (the newest coremltools 9.0 is tested with), the source clone in `src/`, RIFE **4.25 lite** weights in `weights/` (loaded with `weights_only=True`), `convert.py` and `check.py`.
+- **Conversion traps:** the `jit.trace` check fails on `warplayer`'s grid cache (use `check_trace=False`). Core ML rejects sizes computed from tensor shapes (`'int' op` errors), so `convert.py` re-implements `IFNet.forward` with two separate inputs, a constant t=0.5, `interpolate` with fixed sizes and a cache-free `warp`. The size must be a multiple of 64: 1024x576.
+- **Correct:** on a picture moved 12 px, the output is off from the true 6 px middle by 0.0012 (a plain blend: 0.025).
+- **Speed (Python `predict`, Tween running):** GPU **14.2 ms**, ANE 227 ms (grid_sample can't run there), ALL 97 ms. Apple's model at 1024x576 is **4.2 ms**, and Tween's Fast (720p) is 5.5. On top of that, RIFE needs NV12 → planar float RGB in and back out. So it can't beat Apple's model on this Mac at any size. At 1080p it would be ~45-50 ms.
+- **Verdict:** not wired in. Only worth reopening if a much lighter RIFE variant appears, or for an offline (non-live) quality comparison.
 
 ## AI denoise probe (2026-12-09; item 4, not built)
 
