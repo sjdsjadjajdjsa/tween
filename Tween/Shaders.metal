@@ -218,3 +218,25 @@ kernel void record_kernel(texture2d<float> leftY [[texture(0)]], texture2d<float
     float cb = (rgb.b - y) / 1.8556, cr = (rgb.r - y) / 1.5748;
     outC.write(float4(128.0 / 255.0 + cb * (224.0 / 255.0), 128.0 / 255.0 + cr * (224.0 / 255.0), 0, 0), gid);
 }
+
+// Fast Neural: one NV12 plane (Y as r8, CbCr as rg8) resampled to another size, so the model can run at 720p.
+// Going down, four bilinear taps a quarter of an output pixel apart average the source like a box filter
+// (one tap at 1.5x would skip source pixels and shimmer); going up, one bilinear tap.
+kernel void tween_resample(texture2d<float, access::sample> src [[texture(0)]],
+                           texture2d<float, access::write> dst [[texture(1)]],
+                           uint2 gid [[thread_position_in_grid]]) {
+    uint2 size = uint2(dst.get_width(), dst.get_height());
+    if (gid.x >= size.x || gid.y >= size.y) { return; }
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    float2 texel = 1.0 / float2(size);
+    float2 uv = (float2(gid) + 0.5) * texel;
+    float4 c;
+    if (src.get_width() > size.x) {
+        float2 q = texel * 0.25;
+        c = 0.25 * (src.sample(s, uv + float2(-q.x, -q.y)) + src.sample(s, uv + float2(q.x, -q.y))
+                  + src.sample(s, uv + float2(-q.x, q.y)) + src.sample(s, uv + float2(q.x, q.y)));
+    } else {
+        c = src.sample(s, uv);
+    }
+    dst.write(c, gid);
+}

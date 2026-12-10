@@ -565,6 +565,61 @@ section("Mac busy: slow model for 3 s sets it, 5 s calm clears it, no flicker") 
     check(!MacBusyWatch().busy, "starts clear")
 }
 
+section("Fast Neural: the GPU scaler keeps the picture, down to 720p and back") {
+    guard CommandLine.arguments.count > 1, let device = MTLCreateSystemDefaultDevice(),
+          let library = try? device.makeLibrary(URL: URL(fileURLWithPath: CommandLine.arguments[1])),
+          let queue = device.makeCommandQueue(),
+          let scaler = Resampler(device: device, queue: queue, library: library) else { check(false, "scaler could not be set up"); return }
+    // A horizontal ramp in luma, a vertical one in chroma.
+    let source = nv12Frame { i, _ in UInt8(32 + i * 192 / 1919) }
+    CVPixelBufferLockBaseAddress(source, [])
+    let c = CVPixelBufferGetBaseAddressOfPlane(source, 1)!.assumingMemoryBound(to: UInt8.self)
+    let cRow = CVPixelBufferGetBytesPerRowOfPlane(source, 1)
+    for j in 0..<540 { for i in 0..<960 { c[j * cRow + 2 * i] = UInt8(64 + j * 128 / 539); c[j * cRow + 2 * i + 1] = 128 } }
+    CVPixelBufferUnlockBaseAddress(source, [])
+    guard let small = scaler.resample(source, width: 1280, height: 720) else { check(false, "no 720p frame"); return }
+    check(CVPixelBufferGetWidth(small) == 1280 && CVPixelBufferGetHeight(small) == 720, "720p out")
+    check(CVPixelBufferGetPixelFormatType(small) == CVPixelBufferGetPixelFormatType(source), "same NV12 format, so the model takes it")
+    CVPixelBufferLockBaseAddress(small, .readOnly)
+    let sy = CVPixelBufferGetBaseAddressOfPlane(small, 0)!.assumingMemoryBound(to: UInt8.self)
+    let syRow = CVPixelBufferGetBytesPerRowOfPlane(small, 0)
+    let sc = CVPixelBufferGetBaseAddressOfPlane(small, 1)!.assumingMemoryBound(to: UInt8.self)
+    let scRow = CVPixelBufferGetBytesPerRowOfPlane(small, 1)
+    var worstY = 0, worstC = 0
+    for x in stride(from: 4, to: 1276, by: 7) {
+        let want = 32 + (Double(x) + 0.5) * 1.5 * 192 / 1919
+        worstY = max(worstY, abs(Int(sy[360 * syRow + x]) - Int(want.rounded())))
+    }
+    for y in stride(from: 4, to: 356, by: 5) {
+        let want = 64 + (Double(y) + 0.5) * 1.5 * 128 / 539
+        worstC = max(worstC, abs(Int(sc[y * scRow + 2 * 320]) - Int(want.rounded())))
+        worstC = max(worstC, abs(Int(sc[y * scRow + 2 * 320 + 1]) - 128))
+    }
+    CVPixelBufferUnlockBaseAddress(small, .readOnly)
+    check(worstY <= 2, "luma ramp lands where it should at 720p (worst \(worstY)/255)")
+    check(worstC <= 2, "chroma lands where it should at 720p (worst \(worstC)/255)")
+    guard let back = scaler.resample(small, width: 1920, height: 1080) else { check(false, "no 1080p frame back"); return }
+    CVPixelBufferLockBaseAddress(back, .readOnly); CVPixelBufferLockBaseAddress(source, .readOnly)
+    let by = CVPixelBufferGetBaseAddressOfPlane(back, 0)!.assumingMemoryBound(to: UInt8.self)
+    let oy = CVPixelBufferGetBaseAddressOfPlane(source, 0)!.assumingMemoryBound(to: UInt8.self)
+    var worstBack = 0
+    for x in stride(from: 8, to: 1912, by: 13) {
+        worstBack = max(worstBack, abs(Int(by[540 * CVPixelBufferGetBytesPerRowOfPlane(back, 0) + x]) - Int(oy[540 * CVPixelBufferGetBytesPerRowOfPlane(source, 0) + x])))
+    }
+    CVPixelBufferUnlockBaseAddress(back, .readOnly); CVPixelBufferUnlockBaseAddress(source, .readOnly)
+    check(worstBack <= 2, "down and back up again, a smooth ramp is unchanged (worst \(worstBack)/255)")
+    check(scaler.lastMs < 20, "scaling is quick (\(String(format: "%.2f", scaler.lastMs)) ms)")
+
+    freshDefaults()
+    check(relaunch().neuralSize == "full", "Full by default")
+    let model = relaunch(); model.neuralSize = "fast"
+    check(relaunch().neuralSize == "fast", "Fast survives a relaunch")
+    UserDefaults.standard.set("tiny", forKey: "neuralSize")
+    check(relaunch().neuralSize == "full", "an unknown size reads Full")
+    check(TweenModel.neuralDimensions("fast") == (1280, 720) && TweenModel.neuralDimensions("full") == (1920, 1080),
+          "Fast is 720p (Apple's model refuses 960x540), Full is 1080p")
+}
+
 section("a launch is never mini") {
     freshDefaults()
     check(!relaunch().isMini, "Tween opens full size")

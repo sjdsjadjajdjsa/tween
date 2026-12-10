@@ -151,12 +151,14 @@ final class Renderer: NSObject {
               let nv12 = pipeline("tween_fragment_nv12"),
               let rgb = pipeline("tween_fragment_rgb"),
               let warp = pipeline("tween_fragment_warp") else { return nil }
-        return Renderer(device: device, queue: queue, yuy2: yuy2, nv12: nv12, rgb: rgb, warp: warp)
+        return Renderer(device: device, queue: queue, yuy2: yuy2, nv12: nv12, rgb: rgb, warp: warp,
+                        resampler: Resampler(device: device, queue: queue, library: library))
     }
 
     private init(device: MTLDevice, queue: MTLCommandQueue,
                  yuy2: MTLRenderPipelineState, nv12: MTLRenderPipelineState, rgb: MTLRenderPipelineState,
-                 warp: MTLRenderPipelineState) {
+                 warp: MTLRenderPipelineState, resampler: Resampler?) {
+        self.resampler = resampler
         self.device = device
         self.queue = queue
         self.yuy2Pipeline = yuy2
@@ -344,9 +346,48 @@ final class Renderer: NSObject {
     }
 
     /// The Neural model, when it is the selected method - a measurement needs it.
+    /// Fast Neural's GPU scaler (nil only if its shader is missing).
+    private let resampler: Resampler?
+    /// Render thread only: the last two frames scaled for the model, so each real frame is scaled once
+    /// (it is the "current" of one gap and the "previous" of the next). Keyed by arrival time, not by the
+    /// buffer: the card reuses its buffers, and holding them here would starve its pool.
+    private var scaledInputs: [(arrival: CFTimeInterval, small: CVPixelBuffer)] = []
+    /// Time to scale one frame for Fast Neural, ms (0 at full size). Diagnostics.
+    private(set) var scaleMs = 0.0
+
+    /// `buffer` at the model's size: itself at full size, a GPU-scaled copy for Fast.
+    private func modelInput(_ buffer: CVPixelBuffer, arrival: CFTimeInterval, for interpolator: NeuralInterpolator) -> CVPixelBuffer? {
+        if CVPixelBufferGetWidth(buffer) == interpolator.width && CVPixelBufferGetHeight(buffer) == interpolator.height {
+            scaleMs = 0
+            return buffer
+        }
+        if let hit = scaledInputs.first(where: { $0.arrival == arrival }) { return hit.small }
+        guard let small = resampler?.resample(buffer, width: interpolator.width, height: interpolator.height) else { return nil }
+        scaleMs = resampler?.lastMs ?? 0
+        scaledInputs.append((arrival, small))
+        if scaledInputs.count > 2 { scaledInputs.removeFirst() }
+        return small
+    }
+
     private var neuralInterpolator: NeuralInterpolator? {
         if case .neural(let interpolator)? = frameGen?.method { return interpolator }
         return nil
+    }
+
+    /// The model's frame between two real ones at full size: for Fast, made at 720p and scaled back up, so the
+    /// score includes what the smaller size loses.
+    private func qualityMidpoint(_ first: CVPixelBuffer, _ last: CVPixelBuffer) -> CVPixelBuffer? {
+        guard let model = neuralInterpolator else { return nil }
+        let w = CVPixelBufferGetWidth(first), h = CVPixelBufferGetHeight(first)
+        if model.width == w && model.height == h {
+            return model.midpoint(previous: first, previousTime: 0, current: last, currentTime: 0, phase: 0.5)
+        }
+        guard let resampler,
+              let a = resampler.resample(first, width: model.width, height: model.height),
+              let b = resampler.resample(last, width: model.width, height: model.height),
+              let mid = model.midpoint(previous: a, previousTime: 0, current: b, currentTime: 0, phase: 0.5)
+        else { return nil }
+        return resampler.resample(mid, width: w, height: h)
     }
 
     func measureQuality(samples: Int = 8, done: @escaping (Double?) -> Void) {
@@ -393,8 +434,7 @@ final class Renderer: NSObject {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             var mse: Double?
-            if let generated = (self.neuralInterpolator?.midpoint(previous: first, previousTime: 0,
-                                                                   current: last, currentTime: 0, phase: 0.5)) {
+            if let generated = self.qualityMidpoint(first, last) {
                 mse = Self.lumaMSE(generated, middle)
             }
             DispatchQueue.main.async {
@@ -504,6 +544,7 @@ final class Renderer: NSObject {
         draws &+= 1
         guard draws % 120 == 0, let cache = textureCache else { return }
         CVMetalTextureCacheFlush(cache, 0)
+        resampler?.flush()
     }
 
     /// Shows a real frame. With frame generation on, first makes and shows the frame(s) between the previous
@@ -519,7 +560,7 @@ final class Renderer: NSObject {
         if frame.isNew && isMeasuringQuality { collectForQuality(frame.buffer) }
         // A measurement pauses generation so the frames it looks at are the card's own, undistributed.
         guard let fg = frameGen, frame.isNew, !isMeasuringQuality else {
-            if frameGen == nil { lastReal = nil; lastPair = nil }   // nothing to compare: hold no buffers
+            if frameGen == nil { lastReal = nil; lastPair = nil; scaledInputs.removeAll() }   // nothing to compare: hold no buffers
             draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime)
             recorder?.append(left: frame.buffer, right: frame.buffer, time: frame.arrivalTime)
             return
@@ -582,7 +623,11 @@ final class Renderer: NSObject {
                 var reason = "none"
                 var made = 0
                 var lastDrawn: DrawTiming?
-                if wanted > 0 && !skipMid && !tooFast {
+                // Fast Neural: the model works on 720p copies made on the GPU; full size passes straight through.
+                let modelPrev = wanted > 0 && !skipMid && !tooFast ? modelInput(prev.buffer, arrival: prev.arrivalTime, for: interpolator) : nil
+                let modelCur = modelPrev == nil ? nil : modelInput(frame.buffer, arrival: frame.arrivalTime, for: interpolator)
+                if wanted > 0 && !skipMid && !tooFast, modelCur == nil { reason = "scale" }
+                if let modelPrev, let modelCur {
                     for index in 1...wanted {
                         // Best effort: make a frame only if its moment has not already gone by. Timing the
                         // call against the slot up front used to reject nearly every gap - the render thread
@@ -591,8 +636,8 @@ final class Renderer: NSObject {
                         let deadline = frame.arrivalTime + Double(index) * slot
                         if CACurrentMediaTime() > deadline { reason = "pre\(index)"; break }
                         let callBegan = CACurrentMediaTime()
-                        guard let mid = interpolator.midpoint(previous: prev.buffer, previousTime: prev.arrivalTime,
-                                                              current: frame.buffer, currentTime: frame.arrivalTime,
+                        guard let mid = interpolator.midpoint(previous: modelPrev, previousTime: prev.arrivalTime,
+                                                              current: modelCur, currentTime: frame.arrivalTime,
                                                               phase: Double(index) / Double(slots)) else { reason = "nil\(index)"; break }
                         recentMidMs.append((CACurrentMediaTime() - callBegan) * 1000)
                         engineMs = interpolator.lastEngineMs

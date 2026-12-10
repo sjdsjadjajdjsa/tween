@@ -159,6 +159,21 @@ final class TweenModel {
     var frameGenTarget = "60" {
         didSet { Self.defaults.set(frameGenTarget, forKey: Keys.frameGenTarget); applyFrameGen() }
     }
+    /// Neural's working size: "full" (1080p, the model at 12-16 ms in play) or "fast" (720p copies scaled on the GPU,
+    /// ~5 ms, generated frames a little softer). Fast is the headroom for a busy Mac.
+    var neuralSize = "full" {
+        didSet {
+            guard neuralSize != oldValue else { return }
+            Self.defaults.set(neuralSize, forKey: Keys.neuralSize)
+            // A different size is a different model session: load the new one (tens of ms when cached).
+            interpolator?.stop()
+            interpolator = nil
+            applyFrameGen()
+        }
+    }
+    static func neuralDimensions(_ size: String) -> (width: Int, height: Int) {
+        size == "fast" ? (1280, 720) : (1920, 1080)
+    }
     /// Motion guard strength: "off", "gentle" (default: only really fast spins) or "strong" (fast turns too).
     /// Skips the generated frame when the camera moves too fast for it, where thin details like hair glitch.
     /// Adds no delay at any strength.
@@ -261,7 +276,7 @@ final class TweenModel {
         static let frameGenMethod = "frameGenMethod", frameGenTarget = "frameGenTarget"
         static let motionGuard = "motionGuardLevel"
         static let reopenMini = "reopenMini"
-        static let fillDrops = "fillDrops", realtimePacing = "realtimePacing"
+        static let fillDrops = "fillDrops", realtimePacing = "realtimePacing", neuralSize = "neuralSize"
     }
 
     /// A short note that fades out, e.g. after saving a screenshot.
@@ -296,7 +311,7 @@ final class TweenModel {
     private var frameGenLabel: String {
         if isMini { return "off" }   // paused: the picture is the card's own frames
         switch frameGenMethod {
-        case "neural": return "neural-\(frameGenTarget)"
+        case "neural": return "neural-\(frameGenTarget)" + (neuralSize == "fast" ? "-fast" : "")
         case "lookahead": return "lookahead"
         default: return "off"
         }
@@ -339,6 +354,9 @@ final class TweenModel {
         nightStrength = d.string(forKey: Keys.nightStrength).flatMap(NightStrength.init(rawValue:))?.rawValue ?? "medium"
         debandStrength = d.string(forKey: Keys.debandStrength).flatMap(DebandStrength.init(rawValue:))?.rawValue ?? "medium"
         lipSyncOffsetMs = min(max(d.double(forKey: Keys.lipSyncOffset), -40), 40)
+        // Before the method, so Neural loads at the remembered size the first time.
+        let storedSize = d.string(forKey: Keys.neuralSize)
+        neuralSize = storedSize == "fast" ? "fast" : "full"
         frameGenMethod = d.string(forKey: Keys.frameGenMethod) ?? "neural"
         // Older builds stored "sixty" / "double"; carry those forward instead of resetting the choice.
         switch d.string(forKey: Keys.frameGenTarget) {
@@ -445,7 +463,8 @@ final class TweenModel {
             return
         }
         frameGenStatus = "Warming up…"
-        let starting = NeuralInterpolator()
+        let dims = Self.neuralDimensions(neuralSize)
+        let starting = NeuralInterpolator(width: dims.width, height: dims.height)
         interpolator = starting
         let began = CACurrentMediaTime()
         starting.start { [weak self] state in
@@ -521,13 +540,13 @@ final class TweenModel {
         // Where the time went on the generated gaps since the last line ("" when frame gen was idle).
         let gen = renderer?.genLog.flush() ?? ""
         let size = renderer?.layer.drawableSize ?? .zero
-        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ drops=%@ rt=%@ busy=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
+        let line = String(format: "%@ signal=%.0f game=%.0f shown=%.0f gen=%.0f guard=%.0f delay=%.1f stamp=%.1f instant=%@ framegen=%@ mguard=%@ drops=%@ rt=%@ busy=%@ fullscreen=%@ mini=%@ cmp=%@ rec=%@ win=%@ audio=%@ out=%@ note=%@ model=%.1f scale=%.1f loc=%.1f eng=%.1f wake=%.1f cad=%.1f/%.1f drawable=%.0fx%.0f%@\n",
                           Date().formatted(date: .omitted, time: .standard),
                           s.signalFPS, s.gameFPS, s.shownFPS, s.generatedFPS, s.guardedFPS, s.latencyMs, s.stampMs,
                           instant ? "on" : "off", frameGenLabel, motionGuardLevel, fillDrops ? "on" : "off", realtimePacing ? "on" : "off", macBusy ? "yes" : "no",
                           fullscreen ? "yes" : "no", isMini ? "yes" : "no", isComparing ? "on" : "off", renderer?.isRecording == true ? "on" : "off",
                           renderer?.isOnScreen == true ? "on" : "off", capture.audioStatus, outputDevice.isEmpty ? "-" : outputDevice,
-                          renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,
+                          renderer?.lastNote ?? "-", renderer?.modelMs ?? 0, renderer?.scaleMs ?? 0, (renderer?.lastLocalShare ?? 0) * 100, renderer?.engineMs ?? 0, renderer?.wakeMs ?? 0, s.cadenceMs, s.cadenceP95Ms,
                           size.width, size.height, gen.isEmpty ? "" : " " + gen)
         appendLine(line)
     }

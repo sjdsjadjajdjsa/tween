@@ -44,6 +44,7 @@ enum SettingKey {
             "debandStrength": "medium",
             "lipSyncOffsetMs": 0.0,
             "fillDrops": true,
+            "neuralSize": "full",
         ])
     }
 }

@@ -14,9 +14,17 @@ Read this first. It sums up everything decided so far, so a new session can pick
 2. **Strength controls** (night mode, deband, lip sync fine-tune) and a UI tidy: shipped (6384f36). See "Strength controls and UI tidy".
 3. **Real-time pacing + Mac busy hint**: shipped (f20cbaf). See "Real-time pacing and the Mac busy hint". In CJ's 5:41 PM launch the hint read `busy=yes` in ~250 lines: the model sat at 15.5-16.3 ms (against 10-13 in earlier sessions) with the Claude app (~27 % CPU) and Vorssaint (~11 %) running alongside. A 104 s fullscreen stretch ran at 53 shown with spacing p95 49 ms, and CJ felt it as laggy. Real-time pacing on or off made no difference there.
 4. **Apple AI denoise** (`VTTemporalNoiseFilter`): probed and **not built**. See "AI denoise probe".
-5. **Half-size Neural**: next, at CJ's call. It is the fix for item 3's busy-Mac lag.
-6. **RIFE as Core ML**: after that, with a licence check first.
+5. **Half-size Neural**: shipped as **Size: Full / Fast**. See "Neural size Full / Fast".
+6. **RIFE as Core ML**: next, with a licence check first.
 - Also today (other session): grouped glass panels, the Clear water intro, new README stills (f5b5e81, dc14f58, 02a0813).
+
+## Neural size Full / Fast (2026-12-09; item 5, shipped)
+
+- **Probe (Tween running alongside, one call per 33 ms):** Apple's model costs 16.0 ms at 1920x1080, **5.3 at 1280x720**, 4.2 at 1024x576 and 4.0 at 960x544. It **refuses 960x540 and 1600x900** (-19740 / -50). Loads in 15-70 ms when cached. 720p was picked for detail.
+- **How:** `Resampler.swift` + `tween_resample` (Shaders.metal) scale each NV12 plane on the GPU (4 bilinear taps going down, 1 going up) into IOSurface buffers from a pool. That is the fix for the first attempt, which tried to CPU-lock the card's buffers on the render thread. `Renderer.modelInput` scales each real frame once and caches the last two **by arrival time**, never by buffer (the card reuses its buffers, and holding them would starve its pool). The generated 720p frame is drawn, recorded and compared as-is: every shader samples by normalized coordinates. PSNR on Fast scales the mid back to 1080p, so the score includes the loss.
+- **Switch:** Frame Gen → **Size** Full / Fast (`neuralSize`, default full; changing it reloads the session). `live.log`: `framegen=neural-60-fast`, `scale=` ms (0.5-1.2 in play).
+- **Same-launch real play (6:14 PM, window):** Full 104 s: model 15.9, delay 36.9, present 4.2, p95 22.8, 60 shown. Fast 64 s: model **5.5**, delay **36.3**, present 3.7, p95 22.9, 60 shown. CJ: "looks fine", and every Frame Gen setting "felt pretty good". Spacing p95 didn't move, so what's left of it isn't the model. Full stays the default until CJ says otherwise.
+- Tests: the scaler on the GPU (luma/chroma land right at 720p, down-and-up leaves a ramp unchanged, quick), size settings.
 
 ## AI denoise probe (2026-12-09; item 4, not built)
 

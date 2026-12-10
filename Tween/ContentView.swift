@@ -319,7 +319,7 @@ private struct StatsPill: View {
                     // Plain text in the pill (only up while the pointer is at the top): nothing new over the picture.
                     Label("Mac busy", systemImage: "gauge.with.dots.needle.67percent")
                         .foregroundStyle(.orange)
-                        .help("Neural's model is slower than usual because the Mac is busy with something else, so some smooth frames arrive late. Closing heavy apps helps.")
+                        .help("Neural's model is slower than usual because the Mac is busy with something else, so some smooth frames arrive late. Closing heavy apps helps, or set Frame Gen → Size to Fast.")
                 }
                 if !model.hasAudio {
                     Label("No sound", systemImage: "speaker.slash").foregroundStyle(.secondary)
@@ -373,6 +373,11 @@ private struct FrameGenPanel: View {
                     PanelSegments(selection: $model.frameGenTarget, options: [("60", "60"), ("90 beta", "90")])
                         .disabled(!on)
                 }
+                PanelLine("Size") {
+                    PanelSegments(selection: $model.neuralSize, options: [("Full", "full"), ("Fast", "fast")])
+                        .disabled(model.frameGenMethod != "neural")
+                        .help("Full: Neural works on the whole 1080p picture. Fast: on a 720p copy, about three times quicker, so a busy Mac still keeps up. Real frames stay full 1080p either way.")
+                }
                 // What the method and target do, right under them.
                 Group {
                     if !model.frameGenStatus.isEmpty {
@@ -385,6 +390,9 @@ private struct FrameGenPanel: View {
                         PanelNote(model.frameGenTarget == "90"
                                   ? "Beta, best effort: about 75 fps on a calm scene, and about 4 ms more delay. Does nothing on a 60 fps game."
                                   : "Smooths 30 fps games to 60; 60 fps games are left alone. Adds about one game frame of delay.")
+                        if model.frameGenMethod == "neural" && model.neuralSize == "fast" {
+                            PanelNote("Fast: smooth frames are made at 720p, so they're a little softer. Real frames stay 1080p.")
+                        }
                     } else {
                         PanelNote("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.")
                     }

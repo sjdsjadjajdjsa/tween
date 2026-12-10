@@ -9,6 +9,7 @@ Tween's one rule: **nothing ships that adds delay, stutter or a noticeable CPU o
 
 ## Shipped
 
+- **Neural size Full / Fast** (2026-12-09): Fast makes the in-between frames at 720p, scaled in Metal. Same-launch real play: model 5.5 ms vs 15.9, delay 36.3 vs 36.9 ms, 60 shown both. CJ: "looks fine". This replaces the "perfectly even 60" engine item.
 - **Real-time pacing and the Mac busy hint** (2026-12-09), each with a switch in Settings → Features. Same-launch real play: spacing p95 23.9 ms with real-time pacing on and 25.1 with it off, at 37.3 / 37.5 ms delay and 60 shown.
 - **New look** (2026-12-09): the loading screen's drops are clear water on a deep blue-black sky (smooth joins, no stray glints), and every panel and Settings uses one grouped layout with each note under its control. Panels that are too tall for the window now scroll instead of pushing the picture down. Real play: commit → screen 4.6 ms with the new panels against 4.5 before, delay unchanged.
 - **Strength controls** (2026-12-09): Night mode and Deband at Low / Medium / High (Medium is the original), and a ±40 ms lip sync fine-tune on top of Auto. At Medium and Auto nothing changes. CJ: "look pretty good". The one launch with them showed 41.7 ms against 39.7 the launch before, with identical settings and shader work, so a same-launch on/off A/B is still owed.
@@ -30,7 +31,6 @@ Lip sync, Live Text, Share after recording and the vertical Compare clip come fr
 
 ## Engine work
 
-- **A perfectly even 60.** During play Apple's model needs 12-15 ms of a 16.7 ms slot, which leaves about 3 ms to spare. Running the model at half size would fix that. It needs the frames scaled in Metal, because the capture thread's buffers can't be locked on the render thread.
 - **Lighter on the CPU.** Tween uses about 39 % of one core with Neural on. The goal is to find where that goes: the render thread's waits, the per-frame grids and the stats timer.
 - **Lookahead**: work out why `shown=0` appeared in long stretches of its first ride, then tune the prediction on real gameplay.
 
