@@ -137,6 +137,9 @@ section("motion estimator finds a camera pan") {
     let pan = MotionEstimator.estimate(previous: texturedGrid(), current: texturedGrid(shiftX: 3))!
     check(abs(pan.pixels - 3 * MotionEstimator.cell) < 0.01, "3-cell pan should be 72 px, read \(pan.pixels)")
     check(pan.error < 1, "a clean pan should line up, error \(pan.error)")
+    let diag = MotionEstimator.estimate(previous: texturedGrid(), current: texturedGrid(shiftX: -5, shiftY: 4))!
+    check(abs(diag.pixels - hypot(5.0, 4.0) * MotionEstimator.cell) < 0.01, "diagonal pan matches exact shift, read \(diag.pixels)")
+    check(diag.error < 1, "diagonal pan should line up, error \(diag.error)")
     check(MotionEstimator.estimate(previous: [1, 2, 3], current: texturedGrid()) == nil, "bad grids are refused")
 }
 
@@ -157,12 +160,17 @@ func nv12Frame(_ value: (Int, Int) -> UInt8) -> CVPixelBuffer {
 
 section("repeats are told from new frames") {
     let detector = DuplicateDetector()
+    detector.wantsMotion = true
     let a = nv12Frame { i, j in UInt8((i + j) % 200 + 16) }
     let b = nv12Frame { i, j in UInt8((i + j + 9) % 200 + 16) }
-    _ = detector.isNewFrame(a)
+    check(detector.isNewFrame(a), "first frame is new")
+    check(detector.lastMotionGrid != nil, "new frame builds motion grid when wanted")
     check(!detector.isNewFrame(a), "the same picture again is a repeat")
+    check(detector.lastMotionGrid == nil, "repeat skips building motion grid")
     check(detector.isNewFrame(b), "a different picture is new")
+    check(detector.lastMotionGrid != nil, "next new frame builds motion grid")
     check(!detector.isNewFrame(b), "and its repeat is a repeat")
+    check(detector.lastMotionGrid == nil, "and its repeat skips motion grid")
 }
 
 // MARK: - Recording colour (needs the compiled shaders, passed by test.sh)

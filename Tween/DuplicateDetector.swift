@@ -5,8 +5,26 @@ import CoreVideo
 /// the gaps are. Reads a sparse grid of brightness values straight from the capture
 /// buffer, no copy of the frame.
 final class DuplicateDetector {
-    private var previous: [UInt8] = []
     private let columns = 96, rows = 54
+    private var previous: [UInt8] = []
+    private var current: [UInt8] = []
+    private var hasPrevious = false
+    /// Cached byte offsets for the sampling grid so the 60 Hz capture path avoids divisions and allocations.
+    private var cachedKey = (width: 0, height: 0, bytesPerRow: 0, stride: 0, offset: 0)
+    private var rowOffsets: [Int] = []
+    private var colOffsets: [Int] = []
+
+    private func updateOffsets(width: Int, height: Int, bytesPerRow: Int, stride: Int, offset: Int) {
+        let key = (width, height, bytesPerRow, stride, offset)
+        guard key != cachedKey else { return }
+        cachedKey = key
+        rowOffsets = (0..<rows).map { ($0 * height / rows + height / (rows * 2)) * bytesPerRow }
+        colOffsets = (0..<columns).map { ($0 * width / columns + width / (columns * 2)) * stride + offset }
+        let count = columns * rows
+        if previous.count != count { previous = [UInt8](repeating: 0, count: count) }
+        if current.count != count { current = [UInt8](repeating: 0, count: count) }
+        hasPrevious = false
+    }
 
     func isNewFrame(_ buffer: CVPixelBuffer) -> Bool {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
@@ -27,29 +45,50 @@ final class DuplicateDetector {
         default: stride = 1; offset = 0
         }
 
+        updateOffsets(width: width, height: height, bytesPerRow: bytesPerRow, stride: stride, offset: offset)
         let bytes = base.assumingMemoryBound(to: UInt8.self)
-        lastMotionGrid = wantsMotion
+        let count = columns * rows
+        let hadPrevious = hasPrevious
+        let needMean = wantsMean
+        var total = 0
+        var meanSum = 0
+
+        current.withUnsafeMutableBufferPointer { cur in
+            previous.withUnsafeBufferPointer { prev in
+                var idx = 0
+                for gy in 0..<rows {
+                    let rowBase = bytes + rowOffsets[gy]
+                    for gx in 0..<columns {
+                        let v = rowBase[colOffsets[gx]]
+                        cur[idx] = v
+                        if hadPrevious { total &+= abs(Int(v) - Int(prev[idx])) }
+                        if needMean { meanSum &+= Int(v) }
+                        idx &+= 1
+                    }
+                }
+            }
+        }
+        swap(&previous, &current)
+        hasPrevious = true
+
+        let isNew: Bool
+        if hadPrevious {
+            if needMean { lastMean = Double(meanSum) / Double(count) }
+            let diff = Double(total) / Double(count)
+            recordForDiagnostics(diff)
+            isNew = diff > threshold
+        } else {
+            if needMean { lastMean = Double(meanSum) / Double(count) }
+            isNew = true
+        }
+
+        // Only build the 80x45 motion grid for new game frames: duplicates are skipped by frame generation,
+        // so skipping them here cuts motion-grid IOSurface reads in half on 30 fps games.
+        lastMotionGrid = (isNew && wantsMotion)
             ? MotionEstimator.grid(base: bytes, bytesPerRow: bytesPerRow, width: width, height: height,
                                    stride: stride, offset: offset)
             : nil
-        var sample = [UInt8]()
-        sample.reserveCapacity(columns * rows)
-        for gy in 0..<rows {
-            let y = gy * height / rows + height / (rows * 2)
-            for gx in 0..<columns {
-                let x = gx * width / columns + width / (columns * 2)
-                sample.append(bytes[y * bytesPerRow + x * stride + offset])
-            }
-        }
-        defer { previous = sample }
-        guard previous.count == sample.count else { return true }
-
-        var total = 0
-        for i in 0..<sample.count { total += abs(Int(sample[i]) - Int(previous[i])) }
-        if wantsMean { lastMean = Double(sample.reduce(0) { $0 + Int($1) }) / Double(sample.count) }
-        let diff = Double(total) / Double(sample.count)
-        recordForDiagnostics(diff)
-        return diff > threshold
+        return isNew
     }
 
     /// Set only while the loopback test runs: also keep the frame's mean brightness.

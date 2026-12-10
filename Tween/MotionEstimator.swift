@@ -29,48 +29,93 @@ enum MotionEstimator {
         let cw = width / columns, ch = height / rows
         // 4×4 points spread evenly over each cell, averaged: smooths fine detail so it can't fool the match.
         let sx = max(1, cw / 4), sy = max(1, ch / 4)
-        for gy in 0..<rows {
-            for gx in 0..<columns {
-                var sum = 0
-                for j in 0..<4 {
-                    let row = (gy * ch + sy / 2 + j * sy) * bytesPerRow
-                    for i in 0..<4 {
-                        sum += Int(base[row + (gx * cw + sx / 2 + i * sx) * stride + offset])
-                    }
+        let sxStride = sx * stride
+        let syRow = sy * bytesPerRow
+        out.withUnsafeMutableBufferPointer { dst in
+            for gy in 0..<rows {
+                let r0 = (gy * ch + sy / 2) * bytesPerRow + offset
+                let r1 = r0 + syRow
+                let r2 = r1 + syRow
+                let r3 = r2 + syRow
+                let dstRow = gy * columns
+                for gx in 0..<columns {
+                    let c0 = (gx * cw + sx / 2) * stride
+                    let c1 = c0 + sxStride
+                    let c2 = c1 + sxStride
+                    let c3 = c2 + sxStride
+                    let sum = Int(base[r0 + c0]) &+ Int(base[r0 + c1]) &+ Int(base[r0 + c2]) &+ Int(base[r0 + c3])
+                            &+ Int(base[r1 + c0]) &+ Int(base[r1 + c1]) &+ Int(base[r1 + c2]) &+ Int(base[r1 + c3])
+                            &+ Int(base[r2 + c0]) &+ Int(base[r2 + c1]) &+ Int(base[r2 + c2]) &+ Int(base[r2 + c3])
+                            &+ Int(base[r3 + c0]) &+ Int(base[r3 + c1]) &+ Int(base[r3 + c2]) &+ Int(base[r3 + c3])
+                    dst[dstRow + gx] = UInt8(sum >> 4)
                 }
-                out[gy * columns + gx] = UInt8(sum / 16)
             }
         }
         return out
     }
 
+    /// Sums |a[i] - b[i]| over `count` bytes using 16-wide SIMD.
+    @inline(__always)
+    private static func rowSAD(_ a: UnsafePointer<UInt8>, _ b: UnsafePointer<UInt8>, count: Int) -> Int {
+        var sum = 0
+        var i = 0
+        let rawA = UnsafeRawPointer(a)
+        let rawB = UnsafeRawPointer(b)
+        while i + 16 <= count {
+            let va = rawA.loadUnaligned(fromByteOffset: i, as: SIMD16<UInt8>.self)
+            let vb = rawB.loadUnaligned(fromByteOffset: i, as: SIMD16<UInt8>.self)
+            let diff = pointwiseMax(va, vb) &- pointwiseMin(va, vb)
+            let lo = SIMD8<UInt16>(truncatingIfNeeded: diff.lowHalf)
+            let hi = SIMD8<UInt16>(truncatingIfNeeded: diff.highHalf)
+            sum &+= Int((lo &+ hi).wrappedSum())
+            i &+= 16
+        }
+        while i < count {
+            sum &+= abs(Int(a[i]) - Int(b[i]))
+            i &+= 1
+        }
+        return sum
+    }
+
     /// How far the picture moved from `previous` to `current`.
+    /// Checks (0, 0) first to establish a tight bound, then uses exact early-exit + 16-wide SIMD so the
+    /// result is mathematically identical to an exhaustive search at a fraction of the CPU cost.
     static func estimate(previous: [UInt8], current: [UInt8]) -> Motion? {
         guard previous.count == columns * rows, current.count == previous.count else { return nil }
         var best = Double.infinity, bestX = 0, bestY = 0
-        previous.withUnsafeBufferPointer { p in
-            current.withUnsafeBufferPointer { c in
+        previous.withUnsafeBufferPointer { pBuf in
+            current.withUnsafeBufferPointer { cBuf in
+                guard let p = pBuf.baseAddress, let c = cBuf.baseAddress else { return }
+
+                @inline(__always)
+                func evaluate(dx: Int, dy: Int) {
+                    let xs = max(0, dx), xe = min(columns, columns + dx)
+                    let ys = max(0, dy), ye = min(rows, rows + dy)
+                    let width = xe - xs, height = ye - ys
+                    let n = width * height
+                    guard n > 0 else { return }
+                    let penalty = 0.02 * Double(abs(dx) + abs(dy))
+                    // Exact upper bound: once partial sum reaches `limit`, this shift cannot beat `best`.
+                    let maxAllowed = best.isFinite ? (best - penalty) * Double(n) : Double.infinity
+                    if maxAllowed <= 0 { return }
+                    let limit = maxAllowed.isFinite ? Int(maxAllowed.rounded(.up)) : Int.max
+                    var sum = 0
+                    var y = ys
+                    while y < ye {
+                        sum &+= rowSAD(c + y * columns + xs, p + (y - dy) * columns + xs - dx, count: width)
+                        if sum >= limit { return }
+                        y &+= 1
+                    }
+                    let score = Double(sum) / Double(n) + penalty
+                    if score < best { best = score; bestX = dx; bestY = dy }
+                }
+
+                // Most gaps have little or no camera motion: checking (0, 0) first makes early-exit prune
+                // almost every distant shift after just a few rows.
+                evaluate(dx: 0, dy: 0)
                 for dy in -reachY...reachY {
-                    for dx in -reachX...reachX {
-                        // Compare current(x, y) with previous(x - dx, y - dy) where both exist.
-                        let xs = max(0, dx), xe = min(columns, columns + dx)
-                        let ys = max(0, dy), ye = min(rows, rows + dy)
-                        var sum = 0, n = 0
-                        var y = ys
-                        while y < ye {
-                            let rowC = y * columns, rowP = (y - dy) * columns - dx
-                            var x = xs
-                            while x < xe {
-                                sum &+= abs(Int(c[rowC + x]) - Int(p[rowP + x]))
-                                x += 1
-                            }
-                            n += xe - xs
-                            y += 1
-                        }
-                        guard n > 0 else { continue }
-                        // A slight preference for small moves, so a flat scene doesn't look like a fast pan.
-                        let score = Double(sum) / Double(n) + 0.02 * Double(abs(dx) + abs(dy))
-                        if score < best { best = score; bestX = dx; bestY = dy }
+                    for dx in -reachX...reachX where !(dx == 0 && dy == 0) {
+                        evaluate(dx: dx, dy: dy)
                     }
                 }
             }
@@ -89,11 +134,11 @@ enum MotionEstimator {
                     let rowC = y * columns, rowP = (y - bestY) * columns - bestX
                     var x = xs
                     while x < xe {
-                        if abs(Int(c[rowC + x]) - Int(p[rowP + x])) > 20 { bad += 1 }
-                        counted += 1
-                        x += 1
+                        if abs(Int(c[rowC + x]) - Int(p[rowP + x])) > 20 { bad &+= 1 }
+                        counted &+= 1
+                        x &+= 1
                     }
-                    y += 1
+                    y &+= 1
                 }
             }
         }
