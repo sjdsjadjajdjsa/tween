@@ -55,6 +55,13 @@ final class AudioOut {
     private var holdOffsetMs = 0.0
     /// Audio thread only.
     private var shaper = SoundShaper(sampleRate: Float(sampleRate))
+    /// Capture audio queue only: reused scratch header for CMSampleBuffer's AudioBufferList (zero allocs/packet).
+    private var ablScratch: UnsafeMutableRawPointer?
+    private var ablCapacity = 0
+
+    deinit {
+        ablScratch?.deallocate()
+    }
 
     init() {
         // Plugging in headphones or switching the output device stops the engine on its own. Mark it stopped,
@@ -116,31 +123,42 @@ final class AudioOut {
 
     /// One buffer from the card, in step with the video. Called on the capture session's audio queue.
     func play(_ sample: CMSampleBuffer) {
-        guard let pcm = planes(from: sample) else { return }
-        ringLock.lock()
-        for frame in 0..<pcm.frames {
-            if available == Self.ringFrames {
-                readIndex = (readIndex + 1) % Self.ringFrames   // drop the oldest: latency wins over continuity
-                available -= 1
-                droppedFrames += 1
+        let handled = withPlanes(from: sample) { left, right, frames in
+            ringLock.lock()
+            // If this packet would overflow the ring, drop the oldest frames in one step (latency wins).
+            let overflow = available + frames - Self.ringFrames
+            if overflow > 0 {
+                let drop = min(overflow, available)
+                readIndex = (readIndex + drop) % Self.ringFrames
+                available -= drop
+                droppedFrames += drop
             }
-            let write = (readIndex + available) % Self.ringFrames
-            ring[write * 2] = pcm.left[frame]
-            ring[write * 2 + 1] = pcm.right[frame]
-            available += 1
-            writtenFrames += 1
+            let start = max(0, frames - Self.ringFrames)
+            let count = frames - start
+            var write = (readIndex + available) % Self.ringFrames
+            ring.withUnsafeMutableBufferPointer { dst in
+                for i in start..<frames {
+                    let pos = write &* 2
+                    dst[pos] = left[i]
+                    dst[pos &+ 1] = right[i]
+                    write &+= 1
+                    if write == Self.ringFrames { write = 0 }
+                }
+            }
+            available += count
+            writtenFrames += count
+            // Keep the queue short: a burst or a hiccup leaves a backlog behind for good, since producer and
+            // consumer run at the same rate. Trimming to ~15 ms costs a few dropped samples and keeps the delay flat.
+            let held = Int(holdFrames)
+            if available > held + Self.targetFrames {
+                let excess = available - held - Self.targetFrames / 2
+                readIndex = (readIndex + excess) % Self.ringFrames
+                available -= excess
+                droppedFrames += excess
+            }
+            ringLock.unlock()
         }
-        // Keep the queue short: a burst or a hiccup leaves a backlog behind for good, since producer and
-        // consumer run at the same rate. Trimming to ~15 ms costs a few dropped samples and keeps the delay flat.
-        let held = Int(holdFrames)
-        if available > held + Self.targetFrames {
-            let excess = available - held - Self.targetFrames / 2
-            readIndex = (readIndex + excess) % Self.ringFrames
-            available -= excess
-            droppedFrames += excess
-        }
-        ringLock.unlock()
-        startIfNeeded()
+        if handled { startIfNeeded() }
     }
 
     func stop() {
@@ -264,33 +282,39 @@ final class AudioOut {
     // MARK: - Sample buffer
 
     /// The capture output delivers Float32, planar, 48 kHz stereo: two planes of `frames` samples.
-    private func planes(from sample: CMSampleBuffer) -> (left: [Float], right: [Float], frames: Int)? {
+    /// Reads directly from the retained block buffer using a reused header buffer (no heap allocations per packet).
+    private func withPlanes(from sample: CMSampleBuffer,
+                            _ body: (UnsafePointer<Float>, UnsafePointer<Float>, Int) -> Void) -> Bool {
         let frames = CMSampleBufferGetNumSamples(sample)
-        guard frames > 0 else { return nil }
+        guard frames > 0 else { return false }
         var needed = 0
         var block: CMBlockBuffer?
         guard CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
             sample, bufferListSizeNeededOut: &needed, bufferListOut: nil, bufferListSize: 0,
             blockBufferAllocator: nil, blockBufferMemoryAllocator: nil,
             flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
-            blockBufferOut: &block) == noErr, needed > 0 else { return nil }
+            blockBufferOut: &block) == noErr, needed > 0 else { return false }
 
-        let raw = UnsafeMutableRawPointer.allocate(byteCount: needed, alignment: 16)
-        defer { raw.deallocate() }
+        if needed > ablCapacity {
+            ablScratch?.deallocate()
+            ablScratch = UnsafeMutableRawPointer.allocate(byteCount: needed, alignment: 16)
+            ablCapacity = needed
+        }
+        guard let raw = ablScratch else { return false }
         let list = raw.assumingMemoryBound(to: AudioBufferList.self)
         guard CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
             sample, bufferListSizeNeededOut: nil, bufferListOut: list, bufferListSize: needed,
             blockBufferAllocator: nil, blockBufferMemoryAllocator: nil,
             flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
-            blockBufferOut: &block) == noErr else { return nil }
+            blockBufferOut: &block) == noErr else { return false }
 
         let source = UnsafeMutableAudioBufferListPointer(list)
         guard source.count >= 2,
               let l = source[0].mData?.assumingMemoryBound(to: Float.self),
-              let r = source[1].mData?.assumingMemoryBound(to: Float.self) else { return nil }
-        let left = Array(UnsafeBufferPointer(start: l, count: frames))
-        let right = Array(UnsafeBufferPointer(start: r, count: frames))
-        return (left, right, frames)
+              let r = source[1].mData?.assumingMemoryBound(to: Float.self) else { return false }
+        body(l, r, frames)
+        withExtendedLifetime(block) {}
+        return true
     }
 }
 
