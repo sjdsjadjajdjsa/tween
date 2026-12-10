@@ -8,6 +8,14 @@ cd "$(dirname "$0")/.." || exit 1
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
+# Xcode's own `metal` shortcut can lose track of the downloaded Metal Toolchain (it did after a restart on
+# 2026-12-09, though the toolchain was installed and worked). Naming the toolchain sends the build to it directly.
+if [[ -z ${TOOLCHAINS:-} ]] && \
+   ! "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/metal" --version >/dev/null 2>&1; then
+    metal_id=$(xcodebuild -showComponent MetalToolchain -json 2>/dev/null | sed -n 's/.*"toolchainIdentifier" : "\(.*\)".*/\1/p')
+    [[ -n $metal_id ]] && export TOOLCHAINS=$metal_id
+fi
+
 # The signing team is yours, not the project's: it lives in scripts/local.env (git-ignored) if set.
 team_args=()
 local_env="$(cd "$(dirname "$0")" && pwd)/local.env"

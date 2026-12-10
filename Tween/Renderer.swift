@@ -33,13 +33,6 @@ final class Renderer: NSObject {
     private var latest: CVPixelBuffer?
     private var renderThread: Thread?
     private var firstPresentSent = false
-    /// Reused per-frame descriptor (render thread only) to avoid heap churn at 60+ fps.
-    private let renderPass: MTLRenderPassDescriptor = {
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-        return pass
-    }()
 
     /// Called once, on any thread, when the very first frame is on screen.
     var onFirstPresent: (() -> Void)?
@@ -1218,8 +1211,14 @@ final class Renderer: NSObject {
 
         // When the 16:9 picture covers the entire drawable (the normal case), skip the tile clear.
         let fillsDrawable = scale.x >= 0.999 && scale.y >= 0.999
+        // A fresh descriptor every frame (about a microsecond). A reused one kept the last drawable's texture
+        // alive after it was presented, which Apple says never to do: Core Animation frees drawables on the
+        // main thread, and Tween crashed there once, on 2026-12-09 (objc_release in CA::Transaction::commit).
+        let renderPass = MTLRenderPassDescriptor()
         renderPass.colorAttachments[0].texture = drawable.texture
         renderPass.colorAttachments[0].loadAction = fillsDrawable ? .dontCare : .clear
+        renderPass.colorAttachments[0].storeAction = .store
+        renderPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
 
         let encodeBegan = CACurrentMediaTime()
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: renderPass) else { return nil }
