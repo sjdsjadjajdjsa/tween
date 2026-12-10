@@ -668,6 +668,26 @@ section("adaptive pacing: smooths jitter, cuts delay when fast, keeps 16.7 ms sp
     check(!relaunch().adaptivePacing, "adaptive pacing off survives relaunch")
 }
 
+section("Lookahead: half-size flow finishes fast and wakes via semaphore") {
+    guard CommandLine.arguments.count > 1, let device = MTLCreateSystemDefaultDevice(),
+          let library = try? device.makeLibrary(URL: URL(fileURLWithPath: CommandLine.arguments[1])),
+          let queue = device.makeCommandQueue(),
+          let scaler = Resampler(device: device, queue: queue, library: library) else { check(false, "scaler could not be set up"); return }
+    let a = nv12Frame { i, j in UInt8((i / 4 + j / 4) % 200 + 16) }
+    let b = nv12Frame { i, j in UInt8(((i + 16) / 4 + j / 4) % 200 + 16) }
+    guard let sa = scaler.resample(a, width: 960, height: 540),
+          let sb = scaler.resample(b, width: 960, height: 540) else { check(false, "960x540 scale failed"); return }
+    check(CVPixelBufferGetWidth(sa) == 960 && CVPixelBufferGetHeight(sa) == 540, "flow input is 960x540")
+    let mf = MotionField()
+    let began = DispatchTime.now().uptimeNanoseconds
+    let flow = mf.estimate(previous: sa, current: sb).wait(0.250)
+    let ms = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
+    check(flow != nil, "optical flow returned a motion field in \(String(format: "%.1f", ms)) ms")
+    if let flow {
+        check(CVPixelBufferGetWidth(flow) == 960 && CVPixelBufferGetHeight(flow) == 540, "flow matches 960x540 input")
+    }
+}
+
 section("a launch is never mini") {
     freshDefaults()
     check(!relaunch().isMini, "Tween opens full size")

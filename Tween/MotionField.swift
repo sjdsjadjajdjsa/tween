@@ -11,23 +11,34 @@ final class MotionField {
     /// The field, or nothing, filled in on the flow queue.
     final class Pending {
         private let lock = NSLock()
+        private let done = DispatchSemaphore(value: 0)
         private var buffer: CVPixelBuffer?
         private var finished = false
 
         fileprivate func set(_ field: CVPixelBuffer?) {
-            lock.lock(); buffer = field; finished = true; lock.unlock()
+            lock.lock()
+            let first = !finished
+            buffer = field
+            finished = true
+            lock.unlock()
+            if first { done.signal() }
         }
 
         /// The field if it is ready within `timeout` seconds, otherwise nil (the caller moves on).
+        /// Uses a semaphore instead of polling so the render thread sleeps with zero CPU and wakes at once.
         func wait(_ timeout: TimeInterval) -> CVPixelBuffer? {
-            let deadline = CACurrentMediaTime() + timeout
-            while CACurrentMediaTime() < deadline {
-                lock.lock(); let done = finished; lock.unlock()
-                if done { break }
-                usleep(300)
+            lock.lock()
+            if finished {
+                let b = buffer
+                lock.unlock()
+                return b
+            }
+            lock.unlock()
+            if timeout > 0 {
+                _ = done.wait(timeout: .now() + timeout)
             }
             lock.lock(); defer { lock.unlock() }
-            return buffer
+            return finished ? buffer : nil
         }
     }
 

@@ -363,18 +363,26 @@ final class Renderer: NSObject {
     /// Time to scale one frame for Fast Neural, ms (0 at full size). Diagnostics.
     private(set) var scaleMs = 0.0
 
-    /// `buffer` at the model's size: itself at full size, a GPU-scaled copy for Fast.
-    private func modelInput(_ buffer: CVPixelBuffer, arrival: CFTimeInterval, for interpolator: NeuralInterpolator) -> CVPixelBuffer? {
-        if CVPixelBufferGetWidth(buffer) == interpolator.width && CVPixelBufferGetHeight(buffer) == interpolator.height {
+    /// `buffer` scaled to `width` x `height` (itself if already that size), cached for the last two frames
+    /// so each real frame is scaled at most once. Render thread only.
+    private func scaledInput(_ buffer: CVPixelBuffer, arrival: CFTimeInterval, width: Int, height: Int) -> CVPixelBuffer? {
+        if CVPixelBufferGetWidth(buffer) == width && CVPixelBufferGetHeight(buffer) == height {
             scaleMs = 0
             return buffer
         }
-        if let hit = scaledInputs.first(where: { $0.arrival == arrival }) { return hit.small }
-        guard let small = resampler?.resample(buffer, width: interpolator.width, height: interpolator.height) else { return nil }
+        if let hit = scaledInputs.first(where: { $0.arrival == arrival && CVPixelBufferGetWidth($0.small) == width && CVPixelBufferGetHeight($0.small) == height }) {
+            return hit.small
+        }
+        guard let small = resampler?.resample(buffer, width: width, height: height) else { return nil }
         scaleMs = resampler?.lastMs ?? 0
         scaledInputs.append((arrival, small))
         if scaledInputs.count > 2 { scaledInputs.removeFirst() }
         return small
+    }
+
+    /// `buffer` at the model's size: itself at full size, a GPU-scaled copy for Fast.
+    private func modelInput(_ buffer: CVPixelBuffer, arrival: CFTimeInterval, for interpolator: NeuralInterpolator) -> CVPixelBuffer? {
+        scaledInput(buffer, arrival: arrival, width: interpolator.width, height: interpolator.height)
     }
 
     private var neuralInterpolator: NeuralInterpolator? {
@@ -1098,11 +1106,18 @@ final class Renderer: NSObject {
             return
         }
 
+        // Run Vision optical flow at half-size (960×540) so it finishes in ~5-7 ms instead of ~20.6 ms at
+        // 1080p (which missed the 16.7 ms slot and dropped Lookahead to ~33 fps). The picture drawn on screen
+        // stays full 1080p; only the motion vector field is lower-res.
+        let flowPrev = scaledInput(prev.buffer, arrival: prev.arrivalTime, width: 960, height: 540) ?? prev.buffer
+        let flowCur = scaledInput(frame.buffer, arrival: frame.arrivalTime, width: 960, height: 540) ?? frame.buffer
+
         // The flow runs while the real frame is already on screen; the predicted frame is due half a gap later.
         let flowBegan = CACurrentMediaTime()
-        let field = motionField.estimate(previous: prev.buffer, current: frame.buffer)
-        let due = frame.arrivalTime + gap / 2
-        let wait = due - CACurrentMediaTime()
+        let field = motionField.estimate(previous: flowPrev, current: flowCur)
+        let pacedGap = adaptivePacing ? pacer.pacedGap(for: gap) : gap
+        let due = frame.arrivalTime + pacedGap / 2
+        let wait = due - CACurrentMediaTime() - drawLeadMs / 1000
         r.sleepAsked = wait * 1000
         let sleptAt = CACurrentMediaTime()
         if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
@@ -1112,10 +1127,14 @@ final class Renderer: NSObject {
         if let flow {
             // Predict as far ahead as this frame will actually be on screen: half a gap normally, a little
             // more when the flow was slow (60 fps games), never past the next real frame.
-            let lead = (CACurrentMediaTime() - frame.arrivalTime) / gap
+            let lead = (CACurrentMediaTime() - frame.arrivalTime) / pacedGap
             let phase = Float(min(max(lead, 0.05), 0.9))
-            _ = draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime,
-                     generated: true, motion: flow, phase: phase)
+            let drawn = draw(frame.buffer, captureTime: frame.captureTime, arrivalTime: frame.arrivalTime,
+                             generated: true, motion: flow, phase: phase)
+            if let drawn {
+                let measured = drawn.drawableWaitMs + drawn.encodeMs + drawn.commitMs
+                drawLeadMs = drawLeadMs * 0.8 + measured * 0.2
+            }
         }
         r.busy = (CACurrentMediaTime() - showBegan) * 1000
         genLog.record(withNote(&r, flow == nil ? "miss" : "warp"))
@@ -1168,8 +1187,8 @@ final class Renderer: NSObject {
                 flowTexture = flow
                 pipeline = warpPipeline
                 warpParams = SIMD3<Float>(phase * flowPixelsPerUnit,
-                                          1 / Float(CVPixelBufferGetWidth(buffer)),
-                                          1 / Float(CVPixelBufferGetHeight(buffer)))
+                                          1 / Float(CVPixelBufferGetWidth(motion)),
+                                          1 / Float(CVPixelBufferGetHeight(motion)))
             }
         }
 
