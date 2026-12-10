@@ -404,12 +404,15 @@ struct FrameGenPanel: View {
         }
     }
 
+    /// The size in the Ready line: the one picked, and for Auto also what it is using right now.
     private var sizeName: String {
+        let using: String
         switch model.activeNeuralSize {
-        case "balanced": return "Balanced"
-        case "fast": return "Fast"
-        default: return "Full"
+        case "balanced": using = "Balanced"
+        case "fast": using = "Fast"
+        default: using = "Full"
         }
+        return model.neuralSize == "auto" ? "Auto (\(using) for now)" : using
     }
 
     var body: some View {
