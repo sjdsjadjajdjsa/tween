@@ -277,6 +277,19 @@ final class TweenModel {
 
     /// "" when frame gen is running or off; otherwise what it's doing ("Warming up…") or why it can't run.
     var frameGenStatus = ""
+    /// True for a couple of seconds after the model finishes warming up, so a Method or Size change visibly
+    /// lands ("Ready") instead of the note just going quiet.
+    var frameGenJustReady = false
+    @ObservationIgnored private var readyFlash: Task<Void, Never>?
+    private func flashReady() {
+        readyFlash?.cancel()
+        frameGenJustReady = true
+        readyFlash = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            self?.frameGenJustReady = false
+        }
+    }
     var generatedFPS: Double = 0
 
     /// A recording (Record or Record Compare) is running since this moment.
@@ -558,6 +571,8 @@ final class TweenModel {
             frameGenStatus = "This Mac doesn't support Neural frame generation."
             return
         }
+        readyFlash?.cancel()
+        frameGenJustReady = false
         frameGenStatus = "Warming up…"
         let dims = Self.neuralDimensions(activeNeuralSize)
         let starting = NeuralInterpolator(width: dims.width, height: dims.height)
@@ -569,6 +584,7 @@ final class TweenModel {
                 switch state {
                 case .ready:
                     self.frameGenStatus = ""
+                    self.flashReady()
                     let target = Renderer.FrameGenTarget(rawValue: Int(self.frameGenTarget) ?? 60) ?? .fps60
                     renderer.setFrameGen(.neural(starting), target: target)
                     self.appendLine(String(format: "%@ neural: model ready in %.0f ms\n",

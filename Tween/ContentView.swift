@@ -381,22 +381,34 @@ struct FrameGenPanel: View {
 
     private var on: Bool { model.frameGenMethod != "off" }
 
-    private var note: (text: String, icon: String?) {
-        if !model.frameGenStatus.isEmpty {
-            return (model.frameGenStatus, model.frameGenStatus == "Warming up…" ? "hourglass" : "exclamationmark.triangle")
+    /// The line under Method, Target and Size. Warming up, then a short "Ready", say a change landed; a problem
+    /// is red, so a setting that didn't take is never silent.
+    private var note: (text: String, icon: String?, tint: Color?) {
+        if model.frameGenStatus == "Warming up…" { return ("Warming up…", "hourglass", nil) }
+        if !model.frameGenStatus.isEmpty { return (model.frameGenStatus, "exclamationmark.triangle.fill", .red) }
+        if model.frameGenJustReady && model.frameGenMethod == "neural" {
+            return ("Ready: Neural at \(sizeName) is making the new frames.", "checkmark.circle.fill", .green)
         }
         switch model.frameGenMethod {
         case "lookahead":
-            return ("Beta: ~5 ms instead of ~37, by predicting the next picture. The HUD and fast characters can smear; Neural is cleaner.", nil)
+            return ("Beta: ~5 ms instead of ~37, by predicting the next picture. The HUD and fast characters can smear; Neural is cleaner.", nil, nil)
         case "off":
-            return ("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.", nil)
+            return ("Neural uses Apple's frame interpolation model to add a new frame between every two real ones.", nil, nil)
         default:
             var text = model.frameGenTarget == "90"
                 ? "Beta, best effort: about 75 fps on a calm scene, and about 4 ms more delay. Does nothing on a 60 fps game."
                 : "Smooths 30 fps games to 60; 60 fps games are left alone. Adds about one game frame of delay."
             // Only when Auto has stepped down: the rest is in the Size tooltip.
             if model.neuralSize == "auto" && model.autoStepActive { text += " Auto is using Balanced for now, to keep up." }
-            return (text, nil)
+            return (text, nil, nil)
+        }
+    }
+
+    private var sizeName: String {
+        switch model.activeNeuralSize {
+        case "balanced": return "Balanced"
+        case "fast": return "Fast"
+        default: return "Full"
         }
     }
 
@@ -420,8 +432,12 @@ struct FrameGenPanel: View {
                 // What the method and target do, right under them: one line of text that cross-fades when it
                 // changes (two notes swapping would both take space for a moment and make the panel jump).
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    if let icon = note.icon { Image(systemName: icon).transition(.opacity) }
-                    Text(note.text).contentTransition(.opacity)
+                    if let icon = note.icon {
+                        Image(systemName: icon).foregroundStyle(note.tint ?? .secondary).transition(.opacity)
+                    }
+                    Text(note.text)
+                        .foregroundStyle(note.tint == .red ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
+                        .contentTransition(.opacity)
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
