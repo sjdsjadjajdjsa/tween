@@ -367,7 +367,7 @@ struct FrameGenPanel: View {
             PanelGroup {
                 PanelLine("Method") {
                     PanelSegments(selection: $model.frameGenMethod,
-                                  options: [("Off", "off"), ("Neural", "neural"), ("Lookahead beta", "lookahead")])
+                                  options: [("Off", "off"), ("Neural", "neural"), ("Lookahead", "lookahead")])
                 }
                 PanelLine("Target") {
                     PanelSegments(selection: $model.frameGenTarget, options: [("60", "60"), ("90 beta", "90")])
@@ -457,7 +457,7 @@ struct PicturePanel: View {
                     .labelsHidden()
                     .controlSize(.small)
                     .frame(width: PanelMetrics.controlWidth)
-                    .help("Colour, sharpening and deband in one click. Moving a slider below switches to Custom.")
+                    .help("Colour and deband in one click. Moving a slider below switches to Custom.")
                 }
             }
 

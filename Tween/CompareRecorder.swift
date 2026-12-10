@@ -45,7 +45,7 @@ final class CompareRecorder {
     private let queue: MTLCommandQueue
     private let pipeline: MTLComputePipelineState
     /// The screen's colour look and sharpening, read for every frame so the file matches what is shown.
-    private let look: () -> (colour: Renderer.ColourUniforms, sharpen: Float)
+    private let look: () -> (colour: Renderer.ColourUniforms, sharpen: Float, lut: MTLTexture)
     /// Divider and labels, Record Compare only (a plain clip has none, so it doesn't pay for the 8 MB).
     private let overlay: MTLTexture?
     private var cache: CVMetalTextureCache?
@@ -61,7 +61,7 @@ final class CompareRecorder {
     private let queuedLock = NSLock()
 
     init?(device: MTLDevice, withAudio: Bool, kind: Kind = .compare,
-          look: @escaping () -> (colour: Renderer.ColourUniforms, sharpen: Float)) {
+          look: @escaping () -> (colour: Renderer.ColourUniforms, sharpen: Float, lut: MTLTexture)) {
         self.kind = kind
         self.look = look
         (width, height) = kind.size
@@ -171,6 +171,7 @@ final class CompareRecorder {
             var colour = shown.colour
             encoder.setBytes(&params, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
             encoder.setBytes(&colour, length: MemoryLayout<Renderer.ColourUniforms>.stride, index: 1)
+            encoder.setTexture(shown.lut, index: 7)
             // One thread per 2x2 block: four luma samples and the one chroma sample they share.
             encoder.dispatchThreads(MTLSize(width: width / 2, height: height / 2, depth: 1),
                                     threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))

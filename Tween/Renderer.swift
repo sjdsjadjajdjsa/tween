@@ -158,15 +158,17 @@ final class Renderer: NSObject {
         guard let yuy2 = pipeline("tween_fragment_yuy2"),
               let nv12 = pipeline("tween_fragment_nv12"),
               let rgb = pipeline("tween_fragment_rgb"),
-              let warp = pipeline("tween_fragment_warp") else { return nil }
+              let warp = pipeline("tween_fragment_warp"),
+              let lut = ColourLUT(device: device, queue: queue, library: library) else { return nil }
         return Renderer(device: device, queue: queue, yuy2: yuy2, nv12: nv12, rgb: rgb, warp: warp,
-                        resampler: Resampler(device: device, queue: queue, library: library))
+                        resampler: Resampler(device: device, queue: queue, library: library), lut: lut)
     }
 
     private init(device: MTLDevice, queue: MTLCommandQueue,
                  yuy2: MTLRenderPipelineState, nv12: MTLRenderPipelineState, rgb: MTLRenderPipelineState,
-                 warp: MTLRenderPipelineState, resampler: Resampler?) {
+                 warp: MTLRenderPipelineState, resampler: Resampler?, lut: ColourLUT) {
         self.resampler = resampler
+        self.lut = lut
         self.device = device
         self.queue = queue
         self.yuy2Pipeline = yuy2
@@ -187,6 +189,8 @@ final class Renderer: NSObject {
         layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
     }
 
+    /// The colour look as a table, rebuilt when it changes (see ColourLUT).
+    let lut: ColourLUT
     private let lookLock = NSLock()
     private var sharpenLevel: Float = 0
     /// Colour look: saturation 1 = neutral, vibrance/contrast/temperature 0 = neutral.
@@ -206,7 +210,9 @@ final class Renderer: NSObject {
                                     contrast: min(max(contrast, -1), 1),
                                     temperature: min(max(temperature, -1), 1),
                                     dither: min(max(dither, 0), 2))
+        let look = colourLook
         lookLock.unlock()
+        lut.update(look)
     }
 
     private var colour: ColourUniforms {
@@ -220,9 +226,9 @@ final class Renderer: NSObject {
     }
 
     /// The colour look and sharpening the screen uses right now, so a recording can match it. Any thread.
-    var shownLook: (colour: ColourUniforms, sharpen: Float) {
+    var shownLook: (colour: ColourUniforms, sharpen: Float, lut: MTLTexture) {
         lookLock.lock(); defer { lookLock.unlock() }
-        return (colourLook, sharpenLevel)
+        return (colourLook, sharpenLevel, lut.texture)
     }
 
     /// Instant: show each frame the moment it's drawn instead of waiting for the screen's next refresh.
@@ -1058,6 +1064,7 @@ final class Renderer: NSObject {
         encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
         encoder.setFragmentBytes(&sharpenAmount, length: MemoryLayout<Float>.stride, index: 1)
         encoder.setFragmentBytes(&colour, length: MemoryLayout<ColourUniforms>.stride, index: 2)
+        encoder.setFragmentTexture(lut.texture, index: 3)
         let height = Int(size.height)
         for (y, c, x, w) in [(realY, realC, 0, split), (genY, genC, split, Int(size.width) - split)] where w > 0 {
             encoder.setScissorRect(MTLScissorRect(x: x, y: 0, width: w, height: height))
@@ -1216,6 +1223,7 @@ final class Renderer: NSObject {
         encoder.setFragmentBytes(&sharpenAmount, length: MemoryLayout<Float>.stride, index: 1)
         var colour = self.colour
         encoder.setFragmentBytes(&colour, length: MemoryLayout<ColourUniforms>.stride, index: 2)
+        encoder.setFragmentTexture(lut.texture, index: 3)
         encoder.setFragmentTexture(CVMetalTextureGetTexture(tex0), index: 0)
         if let tex1 { encoder.setFragmentTexture(CVMetalTextureGetTexture(tex1), index: 1) }
         if let flowTexture {

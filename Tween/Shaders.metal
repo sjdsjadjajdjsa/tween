@@ -48,28 +48,124 @@ static inline float tween_noise(float2 uv) {
     return n - 0.5;
 }
 
+// OKLab (Björn Ottosson, public domain maths): lightness and colour kept apart, so colour can be raised
+// without the picture getting brighter or a red turning orange. Works on linear light.
+static inline float3 tween_oklab(float3 lin) {
+    float l = dot(lin, float3(0.4122214708, 0.5363325363, 0.0514459929));
+    float m = dot(lin, float3(0.2119034982, 0.6806995451, 0.1073969566));
+    float s = dot(lin, float3(0.0883024619, 0.2817188376, 0.6299787005));
+    float3 c = pow(max(float3(l, m, s), 0.0), 1.0 / 3.0);
+    return float3(dot(c, float3(0.2104542553, 0.7936177850, -0.0040720468)),
+                  dot(c, float3(1.9779984951, -2.4285922050, 0.4505937099)),
+                  dot(c, float3(0.0259040371, 0.7827717662, -0.8086757660)));
+}
+
+static inline float3 tween_linear_from_oklab(float3 lab) {
+    float3 c = float3(lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z,
+                      lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z,
+                      lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z);
+    c = c * c * c;
+    return float3(dot(c, float3(4.0767416621, -3.3077115913, 0.2309699292)),
+                  dot(c, float3(-1.2684380046, 2.6097574011, -0.3413193965)),
+                  dot(c, float3(-0.0041960863, -0.7034186147, 1.7076147010)));
+}
+
 // `pixel` is the screen (or recording) pixel the colour lands on: the dither must vary across the picture,
 // or a flat band gets the same offset everywhere and keeps its steps.
-static inline float3 tween_grade(float3 rgb, float2 pixel, constant ColourParams &c) {
-    if (c.temperature != 0.0) {
-        rgb.r *= 1.0 + 0.15 * c.temperature;
-        rgb.b *= 1.0 - 0.15 * c.temperature;
+//
+// The grade (2026-12-09 rework), built to keep the game's own colours and only push them the way asked:
+// - Warmth is a white balance in linear light, rescaled so brightness doesn't change.
+// - Contrast is an S-curve on OKLab lightness: black stays black and white stays white, nothing clips.
+// - Saturation and vibrance scale OKLab chroma, so hue and lightness stay put. Vibrance lifts dull colours
+//   most and leaves already-strong ones and skin tones mostly alone, so faces don't go orange.
+// - A colour pushed outside what the screen can show is pulled back toward grey of the same lightness
+//   instead of being clipped, which is what turned bright reds orange and skies cyan.
+// Neutral settings skip all of it. This is the exact maths; per pixel, the picture reads it from a LUT
+// (`tween_build_lut`), built once when a setting changes, because running it per pixel costs ~0.5 ms a frame.
+static inline float3 tween_grade_colour(float3 rgb, ColourParams c) {
+    bool grading = c.temperature != 0.0 || c.contrast != 0.0 || c.saturation != 1.0 || c.vibrance != 0.0;
+    if (grading) {
+        float3 lin = pow(max(rgb, 0.0), 2.2);
+        if (c.temperature != 0.0) {
+            float y = dot(lin, float3(0.2126, 0.7152, 0.0722));
+            lin *= float3(1.0 + 0.12 * c.temperature, 1.0, 1.0 - 0.12 * c.temperature);
+            float y2 = dot(lin, float3(0.2126, 0.7152, 0.0722));
+            lin *= y2 > 1e-5 ? y / y2 : 1.0;
+        }
+        float3 lab = tween_oklab(lin);
+        float originalL = lab.x;
+        float chroma = length(lab.yz);
+        if (c.contrast != 0.0) {
+            // Eased off on intense colours (neon, signs): lifting their lightness leaves no room for their
+            // colour, and they come out paler instead of punchier.
+            float amount = c.contrast * (1.0 - 0.8 * smoothstep(0.12, 0.25, chroma));
+            // The S-curve turns around mid-grey (OKLab lightness ~0.6, a 50 % grey on screen), so the picture
+            // gets punchier without getting brighter or darker overall.
+            const float k = 1.357;   // log(0.5) / log(0.6): moves 0.6 to 0.5, where the curve turns
+            float u = pow(saturate(lab.x), k);
+            float curve = u * u * (3.0 - 2.0 * u);
+            u = amount > 0.0 ? mix(u, curve, amount) : mix(u, 2.0 * u - curve, -amount);
+            lab.x = pow(saturate(u), 1.0 / k);
+        }
+        float gain = c.saturation;
+        if (c.vibrance != 0.0 && chroma > 1e-5) {
+            // Skin sits around 55° in OKLab's a/b plane: vibrance does a third as much there.
+            float skin = smoothstep(0.80, 0.95, dot(lab.yz / chroma, float2(0.574, 0.819)));
+            gain += c.vibrance * (1.0 - smoothstep(0.0, 0.20, chroma)) * (1.0 - 0.65 * skin);
+        }
+        gain = max(gain, 0.0);
+        lin = tween_linear_from_oklab(float3(lab.x, lab.yz * gain));
+        // Past what the screen can show: find the most colour that still fits, at the same hue and lightness
+        // (a short search, only for those pixels). Never less colour than the game's own when raising it.
+        if (any(lin > 1.003) || any(lin < -0.003)) {
+            float lo = min(gain, 1.0);
+            float3 test = tween_linear_from_oklab(float3(lab.x, lab.yz * lo));
+            // Contrast moved this colour's lightness to where its own colour no longer fits (bright cyan, neon):
+            // keep its colour and take back as little of the lightness change as needed.
+            if (any(test > 1.003) || any(test < -0.003)) {   // some slack: float maths lands a hair past the edge
+                float keep = 0.0, move = 1.0;
+                for (int i = 0; i < 5; i++) {
+                    float t = 0.5 * (keep + move);
+                    float3 m = tween_linear_from_oklab(float3(mix(originalL, lab.x, t), lab.yz * lo));
+                    if (any(m > 1.003) || any(m < -0.003)) { move = t; } else { keep = t; }
+                }
+                lab.x = mix(originalL, lab.x, keep);
+            }
+            float hi = gain;
+            for (int i = 0; i < 6; i++) {
+                float mid = 0.5 * (lo + hi);
+                float3 m = tween_linear_from_oklab(float3(lab.x, lab.yz * mid));
+                if (any(m > 1.0) || any(m < 0.0)) { hi = mid; } else { lo = mid; }
+            }
+            lin = tween_linear_from_oklab(float3(lab.x, lab.yz * lo));
+        }
+        rgb = pow(saturate(lin), 1.0 / 2.2);
     }
-    if (c.contrast != 0.0) {
-        rgb = saturate((rgb - 0.5) * (1.0 + c.contrast) + 0.5);
-    }
-    float saturation = c.saturation;
-    if (c.vibrance != 0.0) {
-        // Vibrance favours the pixels that have little colour to begin with, so skin and sky gain without
-        // the whole picture turning neon.
-        float highest = max(max(rgb.r, rgb.g), rgb.b);
-        float lowest = min(min(rgb.r, rgb.g), rgb.b);
-        float existing = highest <= 0.0001 ? 0.0 : (highest - lowest) / highest;
-        saturation += c.vibrance * (1.0 - existing);
-    }
-    if (saturation != 1.0) {
-        float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-        rgb = mix(float3(luma), rgb, saturation);
+    return saturate(rgb);
+}
+
+// 33 points a side: the grade is smooth, so the GPU's own blending between points matches it to well
+// under one 8-bit step.
+constant float kLutSize = 33.0;
+
+kernel void tween_build_lut(texture3d<float, access::write> lut [[texture(0)]],
+                            constant ColourParams &c [[buffer(0)]],
+                            uint3 gid [[thread_position_in_grid]]) {
+    if (any(gid >= uint3(uint(kLutSize)))) { return; }
+    float3 rgb = float3(gid) / (kLutSize - 1.0);
+    lut.write(float4(tween_grade_colour(rgb, c), 1.0), gid);
+}
+
+static inline bool tween_grading(constant ColourParams &c) {
+    return c.temperature != 0.0 || c.contrast != 0.0 || c.saturation != 1.0 || c.vibrance != 0.0;
+}
+
+// The grade as the picture gets it: one LUT read (skipped when neutral), then the deband dither.
+static inline float3 tween_grade(float3 rgb, float2 pixel, constant ColourParams &c, texture3d<float> lut) {
+    rgb = saturate(rgb);
+    if (tween_grading(c)) {
+        constexpr sampler ls(filter::linear, address::clamp_to_edge);
+        rgb = lut.sample(ls, rgb * ((kLutSize - 1.0) / kLutSize) + 0.5 / kLutSize).rgb;
     }
     if (c.dither > 0.0) {
         rgb = saturate(rgb + tween_noise(pixel) * (c.dither / 255.0));
@@ -88,37 +184,16 @@ static inline half tween_sharpen_half(texture2d<half> luma, sampler s, float2 uv
     return saturate(y + amount * (4.0h * y - around));
 }
 
-static inline half3 tween_grade_half(half3 rgb, float2 pixel, constant ColourParams &c) {
-    if (c.temperature != 0.0) {
-        half t = half(c.temperature);
-        rgb.r *= 1.0h + 0.15h * t;
-        rgb.b *= 1.0h - 0.15h * t;
-    }
-    if (c.contrast != 0.0) {
-        rgb = saturate((rgb - 0.5h) * (1.0h + half(c.contrast)) + 0.5h);
-    }
-    half saturation = half(c.saturation);
-    if (c.vibrance != 0.0) {
-        half highest = max(max(rgb.r, rgb.g), rgb.b);
-        half lowest = min(min(rgb.r, rgb.g), rgb.b);
-        half existing = highest <= 0.0001h ? 0.0h : (highest - lowest) / highest;
-        saturation += half(c.vibrance) * (1.0h - existing);
-    }
-    if (saturation != 1.0h) {
-        half luma = dot(rgb, half3(0.2126h, 0.7152h, 0.0722h));
-        rgb = mix(half3(luma), rgb, saturation);
-    }
-    if (c.dither > 0.0) {
-        rgb = saturate(rgb + half(tween_noise(pixel) * (c.dither / 255.0)));
-    }
-    return saturate(rgb);
+static inline half3 tween_grade_half(half3 rgb, float2 pixel, constant ColourParams &c, texture3d<float> lut) {
+    return half3(tween_grade(float3(rgb), pixel, c, lut));
 }
 
 fragment half4 tween_fragment_nv12(VOut in [[stage_in]],
                                    texture2d<half> luma [[texture(0)]],
                                    texture2d<half> chroma [[texture(1)]],
                                    constant float &sharpen [[buffer(1)]],
-                                   constant ColourParams &colour [[buffer(2)]]) {
+                                   constant ColourParams &colour [[buffer(2)]],
+                                   texture3d<float> lut [[texture(3)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     half y = tween_sharpen_half(luma, s, in.uv, half(sharpen));
     half2 cbcr = chroma.sample(s, in.uv).rg;
@@ -127,7 +202,7 @@ fragment half4 tween_fragment_nv12(VOut in [[stage_in]],
     half3 rgb = half3(y + 1.5748h * cbcr.y,
                       y - 0.1873h * cbcr.x - 0.4681h * cbcr.y,
                       y + 1.8556h * cbcr.x);
-    rgb = tween_grade_half(rgb, in.position.xy, colour);
+    rgb = tween_grade_half(rgb, in.position.xy, colour, lut);
     return half4(saturate(rgb), 1.0h);
 }
 
@@ -140,7 +215,8 @@ fragment float4 tween_fragment_warp(VOut in [[stage_in]],
                                     texture2d<float> motion [[texture(2)]],
                                     constant float3 &params [[buffer(0)]],     // phase * px per flow unit, 1/W, 1/H
                                     constant float &sharpen [[buffer(1)]],
-                                    constant ColourParams &colour [[buffer(2)]]) {
+                                    constant ColourParams &colour [[buffer(2)]],
+                                    texture3d<float> lut [[texture(3)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
     float2 vector = motion.sample(nearest, in.uv).rg;
@@ -152,7 +228,7 @@ fragment float4 tween_fragment_warp(VOut in [[stage_in]],
     float3 rgb = float3(y + 1.5748 * cbcr.y,
                         y - 0.1873 * cbcr.x - 0.4681 * cbcr.y,
                         y + 1.8556 * cbcr.x);
-    rgb = tween_grade(rgb, in.position.xy, colour);
+    rgb = tween_grade(rgb, in.position.xy, colour, lut);
     return float4(saturate(rgb), 1);
 }
 
@@ -174,7 +250,8 @@ fragment float4 tween_fragment_yuy2(VOut in [[stage_in]], texture2d<float> frame
 // Fallback if a card only hands over ready-made RGB frames.
 fragment float4 tween_fragment_rgb(VOut in [[stage_in]], texture2d<float> frame [[texture(0)]],
                                    constant float &sharpen [[buffer(1)]],
-                                   constant ColourParams &colour [[buffer(2)]]) {
+                                   constant ColourParams &colour [[buffer(2)]],
+                                   texture3d<float> lut [[texture(3)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float3 rgb = frame.sample(s, in.uv).rgb;
     if (sharpen > 0.001) {
@@ -185,7 +262,7 @@ fragment float4 tween_fragment_rgb(VOut in [[stage_in]], texture2d<float> frame 
                       + frame.sample(s, in.uv + float2( texel.x, 0.0)).rgb;
         rgb = saturate(rgb + sharpen * (4.0 * rgb - around));
     }
-    rgb = tween_grade(rgb, in.position.xy, colour);
+    rgb = tween_grade(rgb, in.position.xy, colour, lut);
     return float4(rgb, 1);
 }
 
@@ -194,11 +271,11 @@ fragment float4 tween_fragment_rgb(VOut in [[stage_in]], texture2d<float> frame 
 // One pixel of the card's NV12 as the screen shows it: brightness sharpened, the block's shared colour
 // sample, graded. `cbcr` is read once per 2x2 block, exactly at its own sample, so nothing is blurred.
 static inline float3 tween_shown(texture2d<float> luma, sampler s, float2 uv, float2 pixel, float2 cbcr,
-                                 float sharpen, constant ColourParams &colour) {
+                                 float sharpen, constant ColourParams &colour, texture3d<float> lut) {
     float y = (tween_sharpen(luma, s, uv, sharpen) - 16.0 / 255.0) * (255.0 / 219.0);
     float2 c = (cbcr - 128.0 / 255.0) * (255.0 / 224.0);
     float3 rgb = float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x);
-    return tween_grade(saturate(rgb), pixel, colour);
+    return tween_grade(saturate(rgb), pixel, colour, lut);
 }
 
 // Where an output pixel reads from in its 1920x1080 source. Side by side and plain: the same place.
@@ -222,6 +299,7 @@ kernel void record_kernel(texture2d<float> leftY [[texture(0)]], texture2d<float
                           texture2d<float, access::write> outC [[texture(6)]],
                           constant float2 &params [[buffer(0)]],
                           constant ColourParams &colour [[buffer(1)]],
+                          texture3d<float> lut [[texture(7)]],
                           uint2 gid [[thread_position_in_grid]]) {
     uint2 size = uint2(outY.get_width(), outY.get_height());
     if (gid.x * 2 >= size.x || gid.y * 2 >= size.y) { return; }
@@ -239,8 +317,8 @@ kernel void record_kernel(texture2d<float> leftY [[texture(0)]], texture2d<float
             uint2 px = gid * 2 + uint2(i, j);
             float2 uv = (float2(px) + 0.5) / float2(size);
             float2 src = record_source(uv, stacked, left);
-            float3 rgb = left ? tween_shown(leftY, s, src, float2(px), cbcr, params.y, colour)
-                              : tween_shown(rightY, s, src, float2(px), cbcr, params.y, colour);
+            float3 rgb = left ? tween_shown(leftY, s, src, float2(px), cbcr, params.y, colour, lut)
+                              : tween_shown(rightY, s, src, float2(px), cbcr, params.y, colour, lut);
             if (compare) {
                 float4 o = overlay.sample(s, uv);
                 rgb = rgb * (1.0 - o.a) + o.rgb;

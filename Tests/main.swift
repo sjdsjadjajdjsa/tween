@@ -63,10 +63,41 @@ section("moving a slider makes the Look custom, and only then") {
     check(relaunch().lookPreset == "custom", "a real custom look should also survive a relaunch")
     let custom = relaunch()
     check(abs(custom.contrast - 0.5) < 0.0001, "custom contrast should survive a relaunch")
-    custom.contrast = 0.10                                          // back to Vivid's own value
+    custom.contrast = TweenModel.looks["vivid"]!.contrast           // back to Vivid's own value
     check(custom.lookPreset == "vivid", "values back on Vivid should read Vivid, read \(custom.lookPreset)")
     custom.sharpen = 0.9
-    check(custom.lookPreset == "custom", "sharpen is part of the Look")
+    check(custom.lookPreset == "vivid", "Sharpen (in the Frame Gen panel) leaves the Look alone")
+    custom.lookPreset = "warm"
+    check(abs(custom.sharpen - 0.9) < 0.0001, "picking a Look leaves Sharpen alone")
+    // CJ's case: Vivid's colours with Sharpen moved, saved as "custom" by the old rule, reads Vivid again.
+    UserDefaults.standard.set("custom", forKey: "lookPreset")
+    UserDefaults.standard.set(0.05, forKey: "sharpen")
+    check(relaunch().lookPreset == "warm", "a stored custom that matches a preset reads as that preset")
+}
+
+section("Looks saved with the old preset values move to the new ones") {
+    freshDefaults()
+    // CJ's saved state: "custom" with the old Vivid colours (Sharpen had been moved).
+    let d = UserDefaults.standard
+    d.set("custom", forKey: "lookPreset")
+    d.set(1.15, forKey: "saturation"); d.set(0.35, forKey: "vibrance"); d.set(0.10, forKey: "contrast")
+    d.set(0.0, forKey: "temperature"); d.set(true, forKey: "deband"); d.set(0.05, forKey: "sharpen")
+    let a = relaunch()
+    let vivid = TweenModel.looks["vivid"]!
+    check(a.lookPreset == "vivid", "old Vivid values read as Vivid, read \(a.lookPreset)")
+    check(abs(a.contrast - vivid.contrast) < 0.0001 && abs(a.vibrance - vivid.vibrance) < 0.0001,
+          "and take the new Vivid values")
+    check(abs(a.sharpen - 0.05) < 0.0001, "Sharpen untouched")
+    check(relaunch().lookPreset == "vivid", "still Vivid after another launch")
+    // A named Look saved with old values.
+    d.set("warm", forKey: "lookPreset"); d.set(1.05, forKey: "saturation"); d.set(0.20, forKey: "vibrance")
+    d.set(0.05, forKey: "contrast"); d.set(0.35, forKey: "temperature")
+    let w = relaunch()
+    check(w.lookPreset == "warm" && abs(w.temperature - TweenModel.looks["warm"]!.temperature) < 0.0001,
+          "a saved Warm gets the new Warm values")
+    // A real custom look stays custom.
+    d.set("custom", forKey: "lookPreset"); d.set(1.4, forKey: "saturation")
+    check(relaunch().lookPreset == "custom", "a real custom look stays custom")
 }
 
 section("every remembered setting round-trips") {
@@ -175,6 +206,82 @@ section("repeats are told from new frames") {
 
 // MARK: - Recording colour (needs the compiled shaders, passed by test.sh)
 
+section("the colour presets keep greys grey and mid-grey's brightness, and grade through the LUT") {
+    guard CommandLine.arguments.count > 1, let device = MTLCreateSystemDefaultDevice(),
+          let library = try? device.makeLibrary(URL: URL(fileURLWithPath: CommandLine.arguments[1])),
+          let function = library.makeFunction(name: "record_kernel"),
+          let pipeline = try? device.makeComputePipelineState(function: function),
+          let queue = device.makeCommandQueue(),
+          let lut = ColourLUT(device: device, queue: queue, library: library) else { check(false, "shaders could not be loaded"); return }
+    var cache: CVMetalTextureCache?
+    CVMetalTextureCacheCreate(nil, nil, device, nil, &cache)
+    func texture(_ b: CVPixelBuffer, _ plane: Int, _ format: MTLPixelFormat, write: Bool = false) -> MTLTexture {
+        var t: CVMetalTexture?
+        let usage: MTLTextureUsage = write ? [.shaderRead, .shaderWrite] : .shaderRead
+        CVMetalTextureCacheCreateTextureFromImage(nil, cache!, b, [kCVMetalTextureUsage: usage.rawValue] as CFDictionary,
+            format, CVPixelBufferGetWidthOfPlane(b, plane), CVPixelBufferGetHeightOfPlane(b, plane), plane, &t)
+        return CVMetalTextureGetTexture(t!)!
+    }
+    /// One flat NV12 colour through the recording kernel with a look: the (Y, Cb, Cr) that comes out.
+    func graded(y: UInt8, cb: UInt8, cr: UInt8, _ look: Renderer.ColourUniforms) -> (Int, Int, Int) {
+        let source = nv12Frame { _, _ in y }
+        CVPixelBufferLockBaseAddress(source, [])
+        let c = CVPixelBufferGetBaseAddressOfPlane(source, 1)!.assumingMemoryBound(to: UInt8.self)
+        let row = CVPixelBufferGetBytesPerRowOfPlane(source, 1)
+        for j in 0..<540 { for i in 0..<960 { c[j * row + 2 * i] = cb; c[j * row + 2 * i + 1] = cr } }
+        CVPixelBufferUnlockBaseAddress(source, [])
+        var output: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &output)
+        lut.update(look)
+        let commands = queue.makeCommandBuffer()!, encoder = commands.makeComputeCommandEncoder()!
+        encoder.setComputePipelineState(pipeline)
+        let ty = texture(source, 0, .r8Unorm), tc = texture(source, 1, .rg8Unorm)
+        for (i, t) in [ty, tc, ty, tc, ty].enumerated() { encoder.setTexture(t, index: i) }
+        encoder.setTexture(texture(output!, 0, .r8Unorm, write: true), index: 5)
+        encoder.setTexture(texture(output!, 1, .rg8Unorm, write: true), index: 6)
+        encoder.setTexture(lut.texture, index: 7)
+        var params = SIMD2<Float>(0, 0), colour = look
+        encoder.setBytes(&params, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+        encoder.setBytes(&colour, length: MemoryLayout<Renderer.ColourUniforms>.stride, index: 1)
+        encoder.dispatchThreads(MTLSize(width: 960, height: 540, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        encoder.endEncoding(); commands.commit(); commands.waitUntilCompleted()
+        CVPixelBufferLockBaseAddress(output!, .readOnly)
+        let oy = CVPixelBufferGetBaseAddressOfPlane(output!, 0)!.assumingMemoryBound(to: UInt8.self)
+        let oc = CVPixelBufferGetBaseAddressOfPlane(output!, 1)!.assumingMemoryBound(to: UInt8.self)
+        let yRow = CVPixelBufferGetBytesPerRowOfPlane(output!, 0), cRow = CVPixelBufferGetBytesPerRowOfPlane(output!, 1)
+        let result = (Int(oy[540 * yRow + 960]), Int(oc[270 * cRow + 960]), Int(oc[270 * cRow + 961]))
+        CVPixelBufferUnlockBaseAddress(output!, .readOnly)
+        return result
+    }
+    func uniforms(_ name: String) -> Renderer.ColourUniforms {
+        let l = TweenModel.looks[name]!
+        return .init(saturation: Float(l.saturation), vibrance: Float(l.vibrance), contrast: Float(l.contrast),
+                     temperature: Float(l.temperature), dither: 0)
+    }
+    for name in ["vivid", "cinematic"] {
+        var worstTint = 0
+        for y in stride(from: 30, through: 230, by: 40) {
+            let g = graded(y: UInt8(y), cb: 128, cr: 128, uniforms(name))
+            worstTint = max(worstTint, abs(g.1 - 128), abs(g.2 - 128))
+        }
+        check(worstTint <= 2, "\(name): greys stay grey (worst tint \(worstTint))")
+        // Mid-grey on screen (luma 126 = 50 %) keeps its brightness: contrast turns around it.
+        let mid = graded(y: 126, cb: 128, cr: 128, uniforms(name))
+        check(abs(mid.0 - 126) <= 3, "\(name): mid-grey keeps its brightness (\(mid.0))")
+    }
+    // Warm warms a grey: less blue, more red.
+    let warm = graded(y: 126, cb: 128, cr: 128, uniforms("warm"))
+    check(warm.1 < 127 && warm.2 > 129, "Warm makes a grey warmer (Cb \(warm.1), Cr \(warm.2))")
+    // Vivid raises a dull colour, keeping its direction (hue): a muted blue-green gets stronger, not another hue.
+    let dull = (cb: 140, cr: 118)
+    let v = graded(y: 120, cb: UInt8(dull.cb), cr: UInt8(dull.cr), uniforms("vivid"))
+    let before = (Double(dull.cb - 128), Double(dull.cr - 128)), after = (Double(v.1 - 128), Double(v.2 - 128))
+    let angle = abs(atan2(after.1, after.0) - atan2(before.1, before.0)) * 180 / .pi
+    check(hypot(after.0, after.1) > hypot(before.0, before.1) * 1.1, "Vivid strengthens a dull colour")
+    check(angle < 6, "and keeps its hue (moved \(String(format: "%.1f", angle))°)")
+}
+
 section("recording keeps the picture's colour") {
     guard CommandLine.arguments.count > 1, let device = MTLCreateSystemDefaultDevice(),
           let library = try? device.makeLibrary(URL: URL(fileURLWithPath: CommandLine.arguments[1])),
@@ -211,6 +318,7 @@ section("recording keeps the picture's colour") {
     var neutral = Renderer.ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0)
     encoder.setBytes(&params, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
     encoder.setBytes(&neutral, length: MemoryLayout<Renderer.ColourUniforms>.stride, index: 1)
+    encoder.setTexture(ColourLUT(device: device, queue: queue, library: library)!.texture, index: 7)
     encoder.dispatchThreads(MTLSize(width: 960, height: 540, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
     encoder.endEncoding(); commands.commit(); commands.waitUntilCompleted()
     CVPixelBufferLockBaseAddress(source, .readOnly); CVPixelBufferLockBaseAddress(output!, .readOnly)
@@ -389,6 +497,7 @@ section("vertical compare: 9:16, original on top, the middle of the frame, not s
     var neutral = Renderer.ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0)
     encoder.setBytes(&params, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
     encoder.setBytes(&neutral, length: MemoryLayout<Renderer.ColourUniforms>.stride, index: 1)
+    encoder.setTexture(ColourLUT(device: device, queue: queue, library: library)!.texture, index: 7)
     encoder.dispatchThreads(MTLSize(width: 540, height: 960, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
     encoder.endEncoding(); commands.commit(); commands.waitUntilCompleted()
     CVPixelBufferLockBaseAddress(output!, .readOnly)

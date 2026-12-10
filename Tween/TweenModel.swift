@@ -66,28 +66,39 @@ final class TweenModel {
         Self.defaults.set(name, forKey: Keys.look)
     }
 
-    private struct Look: Equatable {
-        var saturation, vibrance, contrast, temperature, sharpen: Double
+    /// A Look is colour and deband. Sharpen is not part of it (2026-12-09): it lives in the Frame Gen panel, so
+    /// moving it there turned the Picture panel's Look to "Custom" with no change in the Picture panel.
+    struct Look: Equatable {
+        var saturation, vibrance, contrast, temperature: Double
         var deband: Bool
 
         /// Same picture, allowing for the rounding a slider and UserDefaults can add.
         func matches(_ other: Look) -> Bool {
             deband == other.deband
                 && [saturation - other.saturation, vibrance - other.vibrance, contrast - other.contrast,
-                    temperature - other.temperature, sharpen - other.sharpen].allSatisfy { abs($0) < 0.001 }
+                    temperature - other.temperature].allSatisfy { abs($0) < 0.001 }
         }
     }
 
-    private static let looks: [String: Look] = [
-        "neutral":   Look(saturation: 1.0, vibrance: 0, contrast: 0, temperature: 0, sharpen: 0, deband: false),
-        "vivid":     Look(saturation: 1.15, vibrance: 0.35, contrast: 0.10, temperature: 0, sharpen: 0.25, deband: true),
-        "cinematic": Look(saturation: 0.95, vibrance: 0.10, contrast: 0.18, temperature: -0.15, sharpen: 0.15, deband: true),
-        "warm":      Look(saturation: 1.05, vibrance: 0.20, contrast: 0.05, temperature: 0.35, sharpen: 0.10, deband: true),
+    /// Tuned for the OKLab grade (2026-12-09): saturation and vibrance keep hue and lightness, contrast is an
+    /// S-curve (about half as strong per step as the old straight line), and colours that would clip are fitted
+    /// instead. So the numbers differ from the old ones for a similar strength, with true colours.
+    static let looks: [String: Look] = [
+        "neutral":   Look(saturation: 1.0, vibrance: 0, contrast: 0, temperature: 0, deband: false),
+        "vivid":     Look(saturation: 1.12, vibrance: 0.55, contrast: 0.20, temperature: 0, deband: true),
+        "cinematic": Look(saturation: 0.92, vibrance: 0.05, contrast: 0.40, temperature: -0.15, deband: true),
+        "warm":      Look(saturation: 1.0, vibrance: 0.15, contrast: 0.10, temperature: 0.70, deband: true),
+    ]
+    /// The presets' values before that rework, so a Look saved with them still reads as its preset and moves
+    /// to the new values instead of showing as Custom.
+    private static let oldLooks: [String: Look] = [
+        "vivid":     Look(saturation: 1.15, vibrance: 0.35, contrast: 0.10, temperature: 0, deband: true),
+        "cinematic": Look(saturation: 0.95, vibrance: 0.10, contrast: 0.18, temperature: -0.15, deband: true),
+        "warm":      Look(saturation: 1.05, vibrance: 0.20, contrast: 0.05, temperature: 0.35, deband: true),
     ]
 
     private var currentLook: Look {
-        Look(saturation: saturation, vibrance: vibrance, contrast: contrast, temperature: temperature,
-             sharpen: sharpen, deband: deband)
+        Look(saturation: saturation, vibrance: vibrance, contrast: contrast, temperature: temperature, deband: deband)
     }
 
     func applyLook(_ name: String) {
@@ -95,7 +106,7 @@ final class TweenModel {
         defer { applyingLook = false }
         let look = Self.looks[name] ?? Self.looks["neutral"]!
         saturation = look.saturation; vibrance = look.vibrance; contrast = look.contrast
-        temperature = look.temperature; sharpen = look.sharpen; deband = look.deband
+        temperature = look.temperature; deband = look.deband
     }
 
     func applyColour() {
@@ -110,7 +121,7 @@ final class TweenModel {
 
     /// Picture sharpening, 0...1 (0 = off). Brightness only, in the display shader.
     var sharpen: Double = 0 {
-        didSet { renderer?.setSharpen(Float(sharpen)); Self.defaults.set(sharpen, forKey: Keys.sharpen); markCustom() }
+        didSet { renderer?.setSharpen(Float(sharpen)); Self.defaults.set(sharpen, forKey: Keys.sharpen) }
     }
     var volume: Double = 1.0 {
         didSet { applyVolume(); Self.defaults.set(volume, forKey: Keys.volume) }
@@ -371,12 +382,17 @@ final class TweenModel {
         temperature = d.object(forKey: Keys.temperature) as? Double ?? 0
         deband = d.bool(forKey: Keys.deband)
         lookPreset = d.string(forKey: Keys.look) ?? "neutral"
-        // Undo what that bug saved: "custom" whose values are exactly a preset is that preset.
-        if lookPreset == "custom", let name = Self.looks.first(where: { $0.value.matches(currentLook) })?.key {
+        // Undo what old bugs saved: "custom" whose values are exactly a preset (today's or the old values)
+        // is that preset.
+        if lookPreset == "custom",
+           let name = Self.looks.first(where: { $0.value.matches(currentLook) })?.key
+                ?? Self.oldLooks.first(where: { $0.value.matches(currentLook) })?.key {
             lookPreset = name
             d.set(name, forKey: Keys.look)
         }
         applyingLook = false
+        // A named Look always shows its current values, so a retune of the presets reaches saved settings.
+        if lookPreset != "custom", let look = Self.looks[lookPreset], !look.matches(currentLook) { applyLook(lookPreset) }
         volume = d.object(forKey: Keys.volume) as? Double ?? 1.0
         muted = d.bool(forKey: Keys.muted)
         lipSync = d.object(forKey: Keys.lipSync) as? Bool ?? true
@@ -665,9 +681,11 @@ final class TweenModel {
             showToast(isComparing ? "Go back to live first" : "No picture to record yet")
             return
         }
-        guard let renderer, let recorder = CompareRecorder(device: renderer.device, withAudio: hasAudio, kind: kind,
-                                                                  look: { [weak renderer] in
-            renderer?.shownLook ?? (Renderer.ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0), 0)
+        guard let renderer else { showToast("Couldn't start recording"); return }
+        let fallbackLUT = renderer.lut.texture   // never read: a neutral look skips the table
+        guard let recorder = CompareRecorder(device: renderer.device, withAudio: hasAudio, kind: kind,
+                                             look: { [weak renderer] in
+            renderer?.shownLook ?? (Renderer.ColourUniforms(saturation: 1, vibrance: 0, contrast: 0, temperature: 0, dither: 0), 0, fallbackLUT)
         }) else {
             showToast("Couldn't start recording")
             return

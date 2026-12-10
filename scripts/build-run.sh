@@ -33,7 +33,9 @@ fi
 # Keep a real copy in /Applications, so Tween is always the same app wherever it is opened from.
 if [[ -w /Applications ]]; then
     rm -rf /Applications/Tween.app
-    ditto "$app" /Applications/Tween.app && app=/Applications/Tween.app
+    # ...and only there: the build's own copy is removed, so Spotlight finds one Tween, not two.
+    # The next build puts it back in seconds (the compiled code is kept).
+    ditto "$app" /Applications/Tween.app && rm -rf "$app" && app=/Applications/Tween.app
 fi
 
 if [[ ${1:-} == --no-run ]]; then
