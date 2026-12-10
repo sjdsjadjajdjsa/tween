@@ -57,16 +57,19 @@ final class MotionField {
         busy = true
         busyLock.unlock()
         queue.async { [self] in
-            defer { busyLock.lock(); busy = false; busyLock.unlock() }
+            let result: CVPixelBuffer?
             let request = VNGenerateOpticalFlowRequest(targetedCVPixelBuffer: previous, options: [:])
             request.computationAccuracy = .low   // 14 ms here, ~16 at .medium: not worth 2 ms
             request.outputPixelFormat = kCVPixelFormatType_TwoComponent32Float
             do {
                 try VNImageRequestHandler(cvPixelBuffer: current, options: [:]).perform([request])
-                pending.set((request.results?.first as? VNPixelBufferObservation)?.pixelBuffer)
+                result = (request.results?.first as? VNPixelBufferObservation)?.pixelBuffer
             } catch {
-                pending.set(nil)
+                result = nil
             }
+            // Clear `busy` BEFORE waking the waiter, so the next immediate call never sees a stale busy flag.
+            busyLock.lock(); busy = false; busyLock.unlock()
+            pending.set(result)
         }
         return pending
     }

@@ -1106,9 +1106,9 @@ final class Renderer: NSObject {
             return
         }
 
-        // Run Vision optical flow at half-size (960×540) so it finishes in ~5-7 ms instead of ~20.6 ms at
-        // 1080p (which missed the 16.7 ms slot and dropped Lookahead to ~33 fps). The picture drawn on screen
-        // stays full 1080p; only the motion vector field is lower-res.
+        // Run Vision optical flow at half-size (960×540): smaller inputs hit the same ~17 ms fixed Vision
+        // overhead, so half-size keeps motion detail while cutting GPU/bandwidth work. The picture drawn on
+        // screen stays full 1080p.
         let flowPrev = scaledInput(prev.buffer, arrival: prev.arrivalTime, width: 960, height: 540) ?? prev.buffer
         let flowCur = scaledInput(frame.buffer, arrival: frame.arrivalTime, width: 960, height: 540) ?? frame.buffer
 
@@ -1122,7 +1122,9 @@ final class Renderer: NSObject {
         let sleptAt = CACurrentMediaTime()
         if wait > 0 { usleep(useconds_t(wait * 1_000_000)) }
         r.slp = (CACurrentMediaTime() - sleptAt) * 1000
-        let flow = field.wait(0.004)
+        // Vision optical flow has ~17-20 ms fixed latency on this Mac; waiting up to 8 ms past the midpoint
+        // (still ~8 ms before the next real frame) catches it instead of timing out at 19.7 ms and dropping to 30 fps.
+        let flow = field.wait(0.008)
         r.mid = (CACurrentMediaTime() - flowBegan) * 1000
         if let flow {
             // Predict as far ahead as this frame will actually be on screen: half a gap normally, a little
