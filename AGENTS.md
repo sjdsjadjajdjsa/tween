@@ -75,7 +75,7 @@ CJ ran Gemini 4 Neon in OpenCode on the branch `gemini-optimize`, starting from 
 
 ## Where things stood earlier (2026-12-09, v1.1 shipped)
 
-**State:** repo is **public**; release **v1.1** is Latest with `Tween-1.1.dmg` and a 12-second Record Compare clip (`tween-compare.mp4`, correct split). v1.1 = v1.0 + **Record** (⌃⌘R), the Record Compare squeeze fix, and the motion-guard stutter fix; Instant Replay was built and removed the same day. README leads with `reel.gif` (the opening of CJ's L.L.L edit, silent - **the full edit is never uploaded: it carries a copyrighted song**) and `compare.jpg`. CJ's edit toolkit lives outside the repo in `~/Projects/tween-edit` (`make.sh`, `plan.py`, `edit.metal`).
+**State (2026-12-11):** release **v1.3** (build 4) is Latest with `Tween-1.3.dmg`, published right after CJ posted the 1.3 trailer on X (the trailers live in `~/Projects/tween-promo`, `plan13.py`; never upload them anywhere: the song is copyrighted). Older state: repo is **public**; release **v1.1** was Latest with `Tween-1.1.dmg` and a 12-second Record Compare clip (`tween-compare.mp4`, correct split). v1.1 = v1.0 + **Record** (⌃⌘R), the Record Compare squeeze fix, and the motion-guard stutter fix; Instant Replay was built and removed the same day. README leads with `reel.gif` (the opening of CJ's L.L.L edit, silent - **the full edit is never uploaded: it carries a copyrighted song**) and `compare.jpg`. CJ's edit toolkit lives outside the repo in `~/Projects/tween-edit` (`make.sh`, `plan.py`, `edit.metal`).
 
 **Shipped since the notes below were written:**
 - **Live Text, Shortcuts, Share after recording, Vertical Compare clips, Loopback test**, plus a switch per feature in Settings → Features. See "Five features and the switches".
