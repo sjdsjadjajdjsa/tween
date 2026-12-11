@@ -7,9 +7,39 @@
 
 Read this first. It sums up everything decided so far, so a new session can pick up without the old chat.
 
-## Where things stand (2026-12-09 evening, after v1.2)
+## Pick up here (2026-12-11, after v1.3)
 
-**Pick up here.** main is clean and pushed. Plan file: CJ's approved six-item plan (bottom bar, strength controls, Mac busy, AI denoise, half-size Neural, RIFE). Done so far:
+**Tween 1.3 is released** (Latest on GitHub, `Tween-1.3.dmg`, build 4), and its trailer is posted on X. main is clean and pushed; all 1127 checks pass. CJ paused the project here and plans to pick it up in a **different coding tool**, so this section is written for a fresh agent with no chat history. The rest of this file is the full record, newest first; search it before proposing anything (`grep -n -i "<idea>" AGENTS.md`), because several ideas were already built and removed.
+
+**What 1.3 shipped** (release notes on the v1.3 page): redesigned Liquid Glass panels and accent colours, a first-launch tutorial, the status pill (Smooth / Mac busy / Uneven / Game dipping / Overloaded), Size Auto + Balanced, Motion guard levels, Still guard, one in-between frame per dropped game frame, Frame Gen Reset, Sound looks + Dialogue boost, the OKLab grade + Pop look + Colour pop, and the stability work from the Gemini pass.
+
+**How CJ works (from past sessions; these rules are his, follow them):**
+- **No added cost.** Every change that touches the picture or timing gets a same-launch real-play A/B against Off (compare `Diagnostics/live.log`, window in front). If it adds delay or stutter, CJ wants it **removed**, not kept as an option.
+- **Never quit, relaunch or reinstall Tween without asking**, even after an install was approved: he may be mid-game, and the capture card has one user. Verify through `live.log` and `defaults`, not restarts. Never steal focus or activate the window while he plays, and keep heavy work `nice`'d.
+- **No screenshot or screen-recording runs** of his screen unless he asks. If he does: say exactly what will happen first, one short step at a time, check for his messages between steps, and stop the moment he says stop. He often steers from his iPad while fullscreen, and messages sent while a long command runs can't reach the agent. Only clean pictures ever go on GitHub.
+- **Read him literally**, restate a request in one line when it could be read two ways, and check before telling him something exists. Short, plain answers. Ask before publishing a release or posting anything.
+- Code he shares from friends' repos is meant to be built into Tween, not run beside it. Never use GPL code (PushFPS and Veyra are GPL: ideas only).
+
+**Everyday commands:**
+- Tests: `zsh scripts/test.sh`. Install into /Applications and relaunch: `zsh scripts/build-run.sh` (**ask CJ first**). DMG: `zsh scripts/package.sh` → `dist/Tween-X.dmg` (it briefly opens a Finder window to lay out the DMG). Release: bump `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `project.pbxproj`, package, `gh release create vX dist/Tween-X.dmg --notes-file …`; the in-app updater reads GitHub's latest release.
+- Logs: `Diagnostics/live.log` (every 2 s), `gen.csv`, `python3 scripts/session-report.py --last 2` for an A/B. Live switches without a restart: `defaults write io.github.sjdsjadjajdjsa.tween adaptivePacing -bool false` (also `realtimePacing`, and `trailerTake -string panels|accents|tutorial|reset|pill|sound|picture|settings` to play one UI moment for a recording).
+
+**Open, in rough order (none is urgent):**
+1. **README stills**: the More, Settings and Diagnostics pictures still show the pre-1.3 look. Retake only when CJ wants to, and only clean frames.
+2. **A/Bs still owed**: `adaptivePacing` off vs on (same launch, same camera spin), and the Strength controls launch that read 41.7 vs 39.7 ms.
+3. **Game dipping threshold**: right after a take it showed "Game dipping" with the game at 28-30 fps (~4 % long gaps). That was most likely real, but if CJ sees it while play feels smooth, raise `GameDipWatch.setShare` (0.06) to ~0.08.
+4. **Still guard** is not yet tuned on the real card's frames; **picture presets** were tuned on a synthetic chart and want CJ's real GTA screenshots.
+5. The audit items under "Audit, reported and not fixed" below, and `ROADMAP.md`.
+6. CJ's own /Applications Tween is the pre-release build labelled 1.2: Settings → Check for Updates moves it to 1.3 (his call).
+
+**Outside this repo:**
+- `~/Projects/tween-promo` (not a git repo): both promo videos. The 1.3 trailers come from `plan13.py` → `render13.sh` / `render13-vertical.sh` → `~/Movies/Tween/Tween 1.3 Trailer.mp4` and `… Vertical.mp4` (the vertical one isn't posted yet). Footage and CJ's rules for it: `FOOTAGE-1.3.md`. **Never upload either trailer anywhere** (the song is copyrighted); CJ posts them himself.
+- `~/Projects/tween-edit`: CJ's own edit toolkit (`make.sh`).
+- `CLAUDE.md` is only a pointer to this file. Claude Code also kept a private memory outside the repo; everything in it that matters is in the rules above.
+
+## Where things stood (2026-12-09 evening, after v1.2)
+
+**History.** main is clean and pushed. Plan file: CJ's approved six-item plan (bottom bar, strength controls, Mac busy, AI denoise, half-size Neural, RIFE). Done so far:
 1. **Bottom bar More button**: shipped (2412e7a). See "Bottom bar More button".
 2. **Strength controls** (night mode, deband, lip sync fine-tune) and a UI tidy: shipped (6384f36). See "Strength controls and UI tidy".
 3. **Real-time pacing + Mac busy hint**: shipped (f20cbaf). See "Real-time pacing and the Mac busy hint". In CJ's 5:41 PM launch the hint read `busy=yes` in ~250 lines: the model sat at 15.5-16.3 ms (against 10-13 in earlier sessions) with the Claude app (~27 % CPU) and Vorssaint (~11 %) running alongside. A 104 s fullscreen stretch ran at 53 shown with spacing p95 49 ms, and CJ felt it as laggy. Real-time pacing on or off made no difference there.
