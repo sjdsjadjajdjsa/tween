@@ -1108,5 +1108,12 @@ section("every launch opens as a normal window") {
           "on a smaller screen it still fits, at 16:9")
 }
 
+section("Reduce Transparency turns the panels solid; otherwise the Panels setting decides") {
+    check(!PanelStyle.isSolid("glass", reduceTransparency: false), "glass stays glass")
+    check(PanelStyle.isSolid("solid", reduceTransparency: false), "solid stays solid")
+    check(PanelStyle.isSolid("glass", reduceTransparency: true), "Reduce Transparency makes glass solid")
+    check(PanelStyle.isSolid("solid", reduceTransparency: true), "and solid stays solid with it")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)

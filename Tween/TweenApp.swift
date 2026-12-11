@@ -17,6 +17,7 @@ struct TweenApp: App {
         // second capture of it. `Window` (not `WindowGroup`) has no File → New Window and no ⌘N.
         Window("Tween", id: "main") {
             ContentView(model: model)
+                .tint(Theme.accent)
                 .onAppear { current.apply() }
                 .onChange(of: appearance) { current.apply() }
         }

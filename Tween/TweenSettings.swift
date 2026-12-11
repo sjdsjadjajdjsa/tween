@@ -103,6 +103,19 @@ enum PanelStyle: String, CaseIterable, Identifiable {
     case glass, solid
     var id: String { rawValue }
     var title: String { self == .glass ? "Liquid Glass" : "Solid" }
+
+    /// What the panels actually draw: Solid when picked, and also whenever macOS Reduce Transparency is on,
+    /// so the accessibility setting is honoured without anyone having to find Tween's own switch.
+    static func isSolid(_ stored: String, reduceTransparency: Bool) -> Bool {
+        reduceTransparency || stored == PanelStyle.solid.rawValue
+    }
+}
+
+/// Tween's one accent: a calm water blue from the clear-water intro, deep enough that a switch's white knob
+/// stands out on it and an on switch can't be mistaken for an off one over glass. Set once on the window
+/// (`.tint`), so switches, prominent buttons and the delay chart all share it instead of the system blue.
+enum Theme {
+    static let accent = Color(red: 0.20, green: 0.55, blue: 0.76)
 }
 
 struct SettingsCard: View {
@@ -159,7 +172,7 @@ struct SettingsCard: View {
                 PanelLine("Panels") {
                     PanelSegments(selection: $panelStyle, options: PanelStyle.allCases.map { ($0.title, $0.rawValue) })
                 }
-                PanelNote("Only the panels change: the picture and its delay stay the same.")
+                PanelNote("Only the panels change: the picture and its delay stay the same. Solid is used automatically while Reduce Transparency is on in System Settings → Accessibility.")
             }
 
             section("Features", "switch.2") {
@@ -415,12 +428,13 @@ struct PanelSegments<Value: Hashable>: View {
 
 private struct TweenPanel<S: InsettableShape>: ViewModifier {
     @AppStorage(SettingKey.panelStyle) private var style = PanelStyle.glass.rawValue
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let shape: S
     var tint: Color?
     var interactive = false
 
     func body(content: Content) -> some View {
-        if style == PanelStyle.solid.rawValue {
+        if PanelStyle.isSolid(style, reduceTransparency: reduceTransparency) {
             content
                 .background(Color(nsColor: .windowBackgroundColor), in: shape)
                 .overlay(shape.stroke(Color(nsColor: .separatorColor), lineWidth: 1))
@@ -428,10 +442,11 @@ private struct TweenPanel<S: InsettableShape>: ViewModifier {
         } else {
             // .interactive() is Liquid Glass's own pointer response: the specular highlight and slight
             // scale that make a surface feel like glass instead of a blur. Only on surfaces you can act on.
-            // A light dark tint keeps text readable over bright picture without turning the glass milky;
+            // A dark tint keeps text readable over bright picture (30 %: at 22 % sunny scenes turned the glass a
+            // muddy brown behind the text). Panels are only up while the pointer is on them: no delay cost.
             // the gradient rim (bright top-left, faint bottom-right) is the glass edge catching light.
             let base: Glass = interactive ? .regular.interactive() : .regular
-            let glass = base.tint(tint ?? .black.opacity(interactive ? 0.18 : 0.22))
+            let glass = base.tint(tint ?? .black.opacity(interactive ? 0.18 : 0.30))
             content
                 .glassEffect(glass, in: shape)
                 .overlay(shape.strokeBorder(
@@ -445,10 +460,11 @@ private struct TweenPanel<S: InsettableShape>: ViewModifier {
 
 private struct TweenButton: ViewModifier {
     @AppStorage(SettingKey.panelStyle) private var style = PanelStyle.glass.rawValue
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let prominent: Bool
 
     func body(content: Content) -> some View {
-        switch (style == PanelStyle.solid.rawValue, prominent) {
+        switch (PanelStyle.isSolid(style, reduceTransparency: reduceTransparency), prominent) {
         case (true, true): content.buttonStyle(.borderedProminent)
         case (true, false): content.buttonStyle(.bordered)
         case (false, true): content.buttonStyle(.glassProminent)

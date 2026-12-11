@@ -112,10 +112,11 @@ struct DiagnosticsPanel: View {
             ForEach(shown) { s in
                 AreaMark(x: .value("Seconds", s.time - now), y: .value("Delay", s.latencyMs))
                     .interpolationMethod(.monotone)
-                    .foregroundStyle(LinearGradient(colors: [Color.accentColor.opacity(0.28), Color.accentColor.opacity(0.02)],
+                    .foregroundStyle(LinearGradient(colors: [Theme.accent.opacity(0.28), Theme.accent.opacity(0.02)],
                                                     startPoint: .top, endPoint: .bottom))
                 LineMark(x: .value("Seconds", s.time - now), y: .value("Delay", s.latencyMs))
                     .interpolationMethod(.monotone)
+                    .foregroundStyle(Theme.accent)
             }
             RuleMark(y: .value("Average", mean(shown)))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
