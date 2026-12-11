@@ -24,6 +24,8 @@ struct ContentView: View {
     /// A trailer take is playing (`TrailerTake`): the pointer leaves the panels alone, the tutorial plays itself.
     @State private var takeRunning = false
     @State private var tutorialAutoplay: Double?
+    /// The panel a take wants open: anything else that closes or swaps it during the take is undone at once.
+    @State private var takeEdge: Edge?
 
     var body: some View {
         GeometryReader { geo in
@@ -184,6 +186,7 @@ struct ContentView: View {
                 case .active(let point):
                     pointerMoved(to: point, in: geo.size)
                 case .ended:
+                    guard !takeRunning else { break }
                     closeTask?.cancel()
                     openEdge = nil
                     miniHover = false
@@ -194,7 +197,10 @@ struct ContentView: View {
         // No bounce: the panels glide in and out and settle, rather than overshooting over the picture.
         .animation(.smooth(duration: 0.32), value: openEdge)
         .animation(.easeInOut(duration: 0.25), value: model.toast)
-        .onChange(of: openEdge) { if openEdge != .bottom { moreShown = false } }
+        .onChange(of: openEdge) {
+            if openEdge != .bottom { moreShown = false }
+            if takeRunning, openEdge != takeEdge { openEdge = takeEdge }
+        }
         .animation(.easeInOut(duration: 0.25), value: model.shareableClip)
         .animation(.spring(duration: 0.35, bounce: 0.15), value: model.recordingSince)
         .frame(minWidth: model.isMini ? MiniWindow.minWidth : 720, minHeight: model.isMini ? MiniWindow.minHeight : 405)
@@ -257,7 +263,7 @@ struct ContentView: View {
                      instant: model.instant, method: model.frameGenMethod)
         Task { @MainActor in
             func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
-            func show(_ edge: Edge?) { withAnimation { openEdge = edge } }
+            func show(_ edge: Edge?) { takeEdge = edge; withAnimation { openEdge = edge } }
             openEdge = nil; moreShown = false; diagnosticsShown = false; model.settingsShown = false
             NSCursor.setHiddenUntilMouseMoves(true)
             model.logEvent("take: \(name) start")
@@ -323,6 +329,7 @@ struct ContentView: View {
             if model.instant != saved.instant { model.instant = saved.instant }
             if model.frameGenMethod != saved.method { model.frameGenMethod = saved.method }
             model.logEvent("take: \(name) end")
+            takeEdge = nil
             takeRunning = false
         }
     }
