@@ -470,7 +470,13 @@ struct FrameGenPanel: View {
     }
 
     var body: some View {
-        PanelCard(title: "Frame Gen", systemImage: "sparkles") {
+        PanelCard(title: "Frame Gen", systemImage: "sparkles", accessory: {
+            Button("Reset") { model.resetFrameGen() }
+                .tweenButtonStyle()
+                .controlSize(.small)
+                .disabled(model.frameGenIsDefault)
+                .help("Back to the recommended setup: Neural, Target 60, Size Auto, Motion guard Low, Still guard Off, Smooth frame drops on, Sharpen off, Instant on.")
+        }) {
             PanelGroup {
                 PanelLine("Method") {
                     PanelSegments(selection: $model.frameGenMethod,
@@ -1159,10 +1165,19 @@ private struct EdgeColumn<Content: View>: View {
     }
 }
 
-struct PanelCard<Content: View>: View {
+struct PanelCard<Content: View, Accessory: View>: View {
     let title: String
     let systemImage: String
-    @ViewBuilder let content: Content
+    /// A small control at the right of the title (Frame Gen's Reset); nothing for the other panels.
+    let accessory: Accessory
+    let content: Content
+
+    init(title: String, systemImage: String, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.systemImage = systemImage
+        self.accessory = accessory()
+        self.content = content()
+    }
 
     /// Panels have a fixed width: when the width came from the content, the card reflowed for a frame
     /// as the pointer brought it in (it looked like it shrank before it settled).
@@ -1171,8 +1186,12 @@ struct PanelCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelMetrics.groupSpacing) {
-            Label(title, systemImage: systemImage)
-                .font(.system(.title3, design: .rounded).weight(.semibold))
+            HStack {
+                Label(title, systemImage: systemImage)
+                    .font(.system(.title3, design: .rounded).weight(.semibold))
+                Spacer(minLength: 8)
+                accessory
+            }
             content
         }
         .padding(20)
@@ -1238,5 +1257,11 @@ private struct StatusCard: View {
         }
         .padding(28)
         .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
+    }
+}
+
+extension PanelCard where Accessory == EmptyView {
+    init(title: String, systemImage: String, @ViewBuilder content: () -> Content) {
+        self.init(title: title, systemImage: systemImage, accessory: { EmptyView() }, content: content)
     }
 }

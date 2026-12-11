@@ -7,6 +7,7 @@ enum SettingKey {
     static let introSounds = "introSounds"
     static let appearance = "appearance"
     static let panelStyle = "panelStyle"
+    static let accent = "accent"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -25,6 +26,7 @@ enum SettingKey {
             introSounds: true,
             appearance: Appearance.auto.rawValue,
             panelStyle: PanelStyle.glass.rawValue,
+            accent: AccentChoice.water.rawValue,
             // The setup CJ landed on after real play: Neural, smooth to 60, low guard.
             "frameGenMethod": "neural",
             "frameGenTarget": "60",
@@ -111,12 +113,31 @@ enum PanelStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// Tween's one accent: a calm water blue from the clear-water intro, deep enough that a switch's white knob
-/// stands out on it and an on switch can't be mistaken for an off one over glass. Set on every panel
-/// (`.tint` in `tweenPanel`), so switches, segments, Done and the delay chart share it instead of the system
-/// blue; never on the window, where it filled the bottom bar's plain glass buttons solid blue.
+/// The accent, picked in Settings → Appearance. Each is muted and deep enough that a switch's white knob stands
+/// out on it, so an on switch can't be mistaken for an off one over glass. Water (the clear-water intro's blue)
+/// is the default; Mac follows the accent colour chosen in System Settings.
+enum AccentChoice: String, CaseIterable, Identifiable {
+    case water, sage, sand, rose, graphite, mac
+    var id: String { rawValue }
+    var title: String { self == .mac ? "Mac accent" : rawValue.capitalized }
+    var color: Color {
+        switch self {
+        case .water: Color(red: 0.20, green: 0.55, blue: 0.76)
+        case .sage: Color(red: 0.33, green: 0.58, blue: 0.47)
+        case .sand: Color(red: 0.74, green: 0.56, blue: 0.33)
+        case .rose: Color(red: 0.76, green: 0.40, blue: 0.50)
+        case .graphite: Color(red: 0.44, green: 0.47, blue: 0.52)
+        case .mac: Color.accentColor
+        }
+    }
+}
+
+/// Tween's accent. Set on every panel (`.tint` in `tweenPanel`), so switches, segments, Done and the delay chart
+/// share it; never on the window, where it filled the bottom bar's plain glass buttons solid blue.
 enum Theme {
-    static let accent = Color(red: 0.20, green: 0.55, blue: 0.76)
+    static var accent: Color {
+        (AccentChoice(rawValue: UserDefaults.standard.string(forKey: SettingKey.accent) ?? "") ?? .water).color
+    }
 }
 
 struct SettingsCard: View {
@@ -128,6 +149,7 @@ struct SettingsCard: View {
     @AppStorage(SettingKey.introSounds) private var introSounds = true
     @AppStorage(SettingKey.appearance) private var appearance = Appearance.auto.rawValue
     @AppStorage(SettingKey.panelStyle) private var panelStyle = PanelStyle.glass.rawValue
+    @AppStorage(SettingKey.accent) private var accent = AccentChoice.water.rawValue
     @AppStorage(Features.compare) private var compareOn = true
     @AppStorage(Features.mini) private var miniOn = true
     @AppStorage(Features.liveText) private var liveTextOn = true
@@ -174,6 +196,18 @@ struct SettingsCard: View {
                     PanelSegments(selection: $panelStyle, options: PanelStyle.allCases.map { ($0.title, $0.rawValue) })
                 }
                 PanelNote("Only the panels change: the picture and its delay stay the same. Solid is used automatically while Reduce Transparency is on in System Settings → Accessibility.")
+                PanelSeparator()
+                PanelLine("Accent") {
+                    HStack(spacing: 8) {
+                        ForEach(AccentChoice.allCases) { choice in
+                            AccentSwatch(color: choice.color, selected: accent == choice.rawValue) {
+                                accent = choice.rawValue
+                            }
+                            .help(choice.title)
+                        }
+                    }
+                }
+                PanelNote("Colours the switches and selections in every panel.")
             }
 
             section("Features", "switch.2") {
@@ -237,6 +271,7 @@ struct SettingsCard: View {
                     introSounds = true
                     appearance = Appearance.auto.rawValue
                     panelStyle = PanelStyle.glass.rawValue
+                    accent = AccentChoice.water.rawValue
                 }
                 .tweenButtonStyle()
                 .controlSize(.small)
@@ -429,6 +464,7 @@ struct PanelSegments<Value: Hashable>: View {
 
 private struct TweenPanel<S: InsettableShape>: ViewModifier {
     @AppStorage(SettingKey.panelStyle) private var style = PanelStyle.glass.rawValue
+    @AppStorage(SettingKey.accent) private var accent = AccentChoice.water.rawValue
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let shape: S
     var tint: Color?
@@ -437,7 +473,7 @@ private struct TweenPanel<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         // The accent lives on the panels' own controls (switches, segments, Done), not on the whole window:
         // set on the window it also filled every plain glass button in the bottom bar solid blue.
-        let content = content.tint(Theme.accent)
+        let content = content.tint((AccentChoice(rawValue: accent) ?? .water).color)
         if PanelStyle.isSolid(style, reduceTransparency: reduceTransparency) {
             content
                 .background(Color(nsColor: .windowBackgroundColor), in: shape)
@@ -484,5 +520,26 @@ extension Date {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
         return f.string(from: Date())
+    }
+}
+
+/// One accent in Settings: a filled dot, ringed when it's the one in use.
+private struct AccentSwatch: View {
+    let color: Color
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Circle()
+                .fill(color)
+                .frame(width: 16, height: 16)
+                .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+                .padding(3)
+                .overlay(Circle().strokeBorder(selected ? Color.primary.opacity(0.8) : .clear, lineWidth: 1.5))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -1157,3 +1157,32 @@ struct MacBusyWatch {
         return busy
     }
 }
+
+// MARK: - Frame Gen reset
+
+extension TweenModel {
+    /// The recommended Frame Gen setup, the same as a fresh install (`SettingKey.registerDefaults`).
+    static let frameGenDefaults = (method: "neural", target: "60", size: "auto", motion: "low", still: "off",
+                                   fillDrops: true, sharpen: 0.0, instant: true)
+
+    /// Whether Frame Gen is already at the recommended setup (Reset is greyed out then).
+    var frameGenIsDefault: Bool {
+        let d = Self.frameGenDefaults
+        return frameGenMethod == d.method && frameGenTarget == d.target && neuralSize == d.size
+            && motionGuardLevel == d.motion && stillGuardLevel == d.still && fillDrops == d.fillDrops
+            && sharpen < 0.005 && instant == d.instant
+    }
+
+    /// Frame Gen's Reset. Only what differs is set, so an unchanged method or size doesn't reload the model.
+    func resetFrameGen() {
+        let d = Self.frameGenDefaults
+        if neuralSize != d.size { neuralSize = d.size }
+        if frameGenTarget != d.target { frameGenTarget = d.target }
+        if motionGuardLevel != d.motion { motionGuardLevel = d.motion }
+        if stillGuardLevel != d.still { stillGuardLevel = d.still }
+        if fillDrops != d.fillDrops { fillDrops = d.fillDrops }
+        if sharpen != d.sharpen { sharpen = d.sharpen }
+        if instant != d.instant { instant = d.instant }
+        if frameGenMethod != d.method { frameGenMethod = d.method }
+    }
+}

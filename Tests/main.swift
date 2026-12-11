@@ -1115,5 +1115,19 @@ section("Reduce Transparency turns the panels solid; otherwise the Panels settin
     check(PanelStyle.isSolid("solid", reduceTransparency: true), "and solid stays solid with it")
 }
 
+section("Frame Gen Reset matches a fresh install, and accents all resolve") {
+    SettingKey.registerDefaults()
+    let reg = UserDefaults.standard.volatileDomain(forName: UserDefaults.registrationDomain)
+    let d = TweenModel.frameGenDefaults
+    check(reg["frameGenMethod"] as? String == d.method && reg["frameGenTarget"] as? String == d.target
+          && reg["neuralSize"] as? String == d.size, "Reset's method, target and size are the fresh-install ones")
+    check(reg["motionGuardLevel"] as? String == d.motion && reg["stillGuardLevel"] as? String == d.still,
+          "Reset's guards are the fresh-install ones")
+    check(reg["fillDrops"] as? Bool == d.fillDrops && reg["sharpen"] as? Double == d.sharpen
+          && reg["instant"] as? Bool == d.instant, "Reset's fill drops, sharpen and Instant are the fresh-install ones")
+    check(reg[SettingKey.accent] as? String == AccentChoice.water.rawValue, "a fresh install uses the Water accent")
+    check(AccentChoice.allCases.count == 6 && AccentChoice(rawValue: "nonsense") == nil, "six accents; unknown falls back")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)
