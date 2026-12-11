@@ -566,6 +566,8 @@ struct PicturePanel: View {
                     .labelsHidden()
                     .controlSize(.small)
                     .frame(width: PanelMetrics.controlWidth)
+                    // Plain text, not the accent: tinted, the chosen name was pale blue on glass and hard to read.
+                    .tint(.primary)
                     .help("Colour and deband in one click. Moving a slider below switches to Custom.")
                 }
             }
@@ -692,6 +694,8 @@ struct SoundPanel: View {
                         .labelsHidden()
                         .controlSize(.small)
                         .frame(width: PanelMetrics.controlWidth)
+                        // Plain text, not the accent: tinted, the chosen name was pale blue on glass and hard to read.
+                        .tint(.primary)
                         .help("Clear: crisper, a little less boom. Bass: deeper explosions and engines. Footsteps: booms and music down, steps and reloads up. No added delay.")
                     }
                     PanelSeparator()
