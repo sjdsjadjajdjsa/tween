@@ -112,8 +112,9 @@ enum PanelStyle: String, CaseIterable, Identifiable {
 }
 
 /// Tween's one accent: a calm water blue from the clear-water intro, deep enough that a switch's white knob
-/// stands out on it and an on switch can't be mistaken for an off one over glass. Set once on the window
-/// (`.tint`), so switches, prominent buttons and the delay chart all share it instead of the system blue.
+/// stands out on it and an on switch can't be mistaken for an off one over glass. Set on every panel
+/// (`.tint` in `tweenPanel`), so switches, segments, Done and the delay chart share it instead of the system
+/// blue; never on the window, where it filled the bottom bar's plain glass buttons solid blue.
 enum Theme {
     static let accent = Color(red: 0.20, green: 0.55, blue: 0.76)
 }
@@ -434,6 +435,9 @@ private struct TweenPanel<S: InsettableShape>: ViewModifier {
     var interactive = false
 
     func body(content: Content) -> some View {
+        // The accent lives on the panels' own controls (switches, segments, Done), not on the whole window:
+        // set on the window it also filled every plain glass button in the bottom bar solid blue.
+        let content = content.tint(Theme.accent)
         if PanelStyle.isSolid(style, reduceTransparency: reduceTransparency) {
             content
                 .background(Color(nsColor: .windowBackgroundColor), in: shape)

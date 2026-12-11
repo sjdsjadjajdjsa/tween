@@ -825,7 +825,7 @@ private struct ControlBar: View {
                              iconsOnly: iconsOnly, prominent: stop) {
             if compareRec { model.toggleCompareRecording() } else { model.toggleClipRecording() }
         }
-        .tint(stop ? .red : Theme.accent)
+        .tint(stop ? .red : nil)
         .disabled(!stop && (compareRec || !model.canRecordClip))
         .help("Records the picture exactly as you see it, smooth frames included, with sound. Saved to Movies → Tween. ⌃⌘R")
     }
@@ -834,7 +834,7 @@ private struct ControlBar: View {
         let clipOn = model.recordingKind == .clip, compareRec = model.recordingKind?.isCompare == true
         return ControlButton(compareRec ? "Stop" : "Record Compare", systemImage: compareRec ? "stop.fill" : "rectangle.split.2x1",
                              iconsOnly: iconsOnly, prominent: compareRec, action: pick { model.toggleCompareRecording() })
-            .tint(compareRec ? .red : Theme.accent)
+            .tint(compareRec ? .red : nil)
             .disabled(clipOn || (!compareRec && !model.canRecordCompare))
             .help(model.canRecordCompare || compareRec
                   ? "Records a split-screen video: original on one side, Neural on the other. Saved to Movies → Tween."
