@@ -182,8 +182,7 @@ struct SettingsCard: View {
                             note: "The liquid animation when Tween opens. The capture card starts underneath it either way.",
                             isOn: $introEnabled)
                 PanelSeparator()
-                PanelToggle("Intro sounds", note: "A soft chord, chimes and a splash, at Tween's own volume.", isOn: $introSounds)
-                    .disabled(!introEnabled)
+                PanelToggle("Intro and tutorial sounds", note: "A soft chord, chimes and a splash, and a bubble on each tutorial button, at Tween's own volume.", isOn: $introSounds)
             }
 
             section("Appearance", "paintpalette.fill") {

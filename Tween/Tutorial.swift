@@ -15,6 +15,7 @@ struct TutorialCard: View {
         self._step = State(initialValue: startStep)
     }
     @AppStorage(SettingKey.accent) private var accent = AccentChoice.water.rawValue
+    @State private var sound: TutorialSound?
 
     struct Step {
         let symbol: String
@@ -67,15 +68,24 @@ struct TutorialCard: View {
 
             HStack {
                 if step == 0 {
-                    Button("Skip") { onClose() }
+                    Button("Skip") { sound?.play(.skip); onClose() }
                         .tweenButtonStyle()
                 } else {
-                    Button("Back") { withAnimation(.smooth(duration: 0.3)) { step -= 1 } }
+                    Button("Back") {
+                        sound?.play(.back(step - 1))
+                        withAnimation(.smooth(duration: 0.3)) { step -= 1 }
+                    }
                         .tweenButtonStyle()
                 }
                 Spacer()
                 Button(isLast ? "Get Started" : "Next") {
-                    if isLast { onClose() } else { withAnimation(.smooth(duration: 0.3)) { step += 1 } }
+                    if isLast {
+                        sound?.play(.done)
+                        onClose()
+                    } else {
+                        sound?.play(.next(step + 1))
+                        withAnimation(.smooth(duration: 0.3)) { step += 1 }
+                    }
                 }
                 .keyboardShortcut(.defaultAction)
                 .tweenButtonStyle(prominent: true)
@@ -83,7 +93,10 @@ struct TutorialCard: View {
         }
         .padding(24)
         .frame(width: 420)
-        .onExitCommand { onClose() }   // Esc closes the tour on any step
+        .onExitCommand { sound?.play(.skip); onClose() }   // Esc closes the tour on any step
+        // The bubbles' engine is up only while the tour is: built as it appears, so the first press is instant.
+        .onAppear { if sound == nil && TutorialSound.enabled { sound = TutorialSound(volume: TutorialSound.currentVolume) } }
+        .onDisappear { sound?.finish() }
     }
 }
 

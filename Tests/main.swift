@@ -1140,5 +1140,20 @@ section("tutorial has four steps; the GitHub notification only shows when it sho
     check(!n.shouldShow(launches: 9, done: false, tutorialPending: true, roll: 0), "never with the tutorial still to come")
 }
 
+section("tutorial bubbles: clean, short, and Next climbs") {
+    let rate = 48_000.0, n = Int(0.4 * rate)
+    var peaks: [Float] = []
+    for p in TutorialSound.scale {
+        let (l, r) = TutorialSound.bubble(rate: rate, count: n, pitch: p, rising: true)
+        peaks.append(max(l.map(abs).max()!, r.map(abs).max()!))
+        check(!l.contains { $0.isNaN } && l.map(abs).max()! < 0.9, "bubble at \(Int(p)) Hz stays well under clipping")
+        let tail = l[Int(0.3 * rate)...].map(abs).max()!
+        check(tail < 0.002, "bubble at \(Int(p)) Hz has died away by 0.3 s")
+    }
+    check(zip(TutorialSound.scale, TutorialSound.scale.dropFirst()).allSatisfy { $0 < $1 }, "each Next is a higher note")
+    let (fl, fr) = TutorialSound.finale(rate: rate, count: Int(0.9 * rate))
+    check(max(fl.map(abs).max()!, fr.map(abs).max()!) < 0.95, "Get Started's two bubbles don't clip together")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)
