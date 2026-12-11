@@ -1155,5 +1155,33 @@ section("tutorial bubbles: clean, short, and Next climbs") {
     check(max(fl.map(abs).max()!, fr.map(abs).max()!) < 0.95, "Get Started's two bubbles don't clip together")
 }
 
+section("Uneven: trips on the choppy stretch CJ felt, never on normal play") {
+    // Slowest-5 % present gaps from Diagnostics/live.log, one reading per 2 s (fed as 8 ticks each).
+    let choppy: [Double] = [20.3, 20.2, 33.8, 41.6, 42.2, 43.1, 42.6, 40.9, 40.8, 42.1, 42.8, 23.5, 39.6, 40.1, 39.2,
+                            39.6, 39.8, 40.7, 39.2, 40.0, 42.0, 42.3, 27.7, 39.4, 40.9, 39.4, 39.2, 35.5, 32.5, 40.0]
+    let normal: [Double] = [21.8, 19.8, 19.0, 23.5, 23.5, 21.7, 23.5, 23.8, 24.4, 23.5, 23.5, 22.0, 23.5, 23.5, 23.5,
+                            23.5, 23.5, 25.1, 23.6, 25.4, 25.0, 25.0, 23.5, 25.7, 24.2, 23.8, 23.5, 21.4, 20.5, 23.9]
+    func run(_ values: [Double], _ w: inout PacingWatch, guarded: Double = 0) -> (first: Int?, last: Bool) {
+        var first: Int?
+        var last = false
+        for (i, v) in values.enumerated() {
+            for _ in 0..<8 { last = w.update(p95Ms: v, guardedFPS: guarded, generating: true) }
+            if last && first == nil { first = i }
+        }
+        return (first, last)
+    }
+    var a = PacingWatch()
+    let n = run(normal, &a)
+    check(n.first == nil, "normal play (19-25.7 ms) never reads Uneven")
+    var b = PacingWatch()
+    let c = run(choppy, &b)
+    check(c.first != nil && c.first! <= 4, "the choppy stretch reads Uneven within a few seconds")
+    check(c.last, "and stays Uneven through it, despite single calmer readings")
+    let back = run(Array(normal.prefix(8)), &b)
+    check(!back.last, "back to normal: clears again")
+    var g = PacingWatch()
+    check(run(choppy, &g, guarded: 3).first == nil, "not judged while the motion guard is skipping frames")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)

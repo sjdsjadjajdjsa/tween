@@ -469,6 +469,9 @@ private struct StatsPill: View {
         case .busy:
             return ("Mac busy", "gauge.with.dots.needle.67percent", .yellow,
                     "Neural's model is close to its time limit (a heavy scene, or other apps), so now and then a smooth frame can arrive late. Frame Gen → Size → Balanced gives it room.")
+        case .uneven:
+            return ("Uneven", "waveform.path", .yellow,
+                    "Frames are reaching the screen unevenly (some gaps much longer than others), so turns can look choppy. Usually other busy apps or a window that isn't fullscreen: try ⌃⌘F, close heavy apps, or Frame Gen → Size → Balanced. Size Auto steps down by itself.")
         case .overloaded:
             return ("Overloaded", "exclamationmark.triangle.fill", .red,
                     "Smooth frames are being missed right now (one in ten or more), so it feels choppier. Frame Gen → Size → Balanced or Fast, or close heavy apps.")

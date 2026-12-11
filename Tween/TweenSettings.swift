@@ -231,7 +231,7 @@ struct SettingsCard: View {
                     }
                     GridRow {
                         feature("Performance status", $busyHintOn)
-                            .help("The stats pill shows how Neural is keeping up: green Smooth, yellow Mac busy (near its time limit), red Overloaded (smooth frames being missed).")
+                            .help("The stats pill shows how Neural is keeping up: green Smooth, yellow Mac busy (near its time limit) or Uneven (frames reaching the screen unevenly), red Overloaded (smooth frames being missed).")
                         feature("Real-time pacing", $realtimeOn)
                             .help("Tween's drawing thread runs at real-time priority, so each smooth frame is shown on time instead of ~2 ms late.")
                     }

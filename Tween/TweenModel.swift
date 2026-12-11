@@ -22,11 +22,13 @@ final class TweenModel {
     /// their slot. The stats pill says so; nothing changes on its own.
     var macBusy = false
     /// The pill's always-on status while Neural runs: green Smooth, yellow Mac busy (the model is near its time
-    /// limit), red Overloaded (smooth frames are actually being missed). `.none` when there's nothing to judge.
-    enum Performance: String { case none, smooth, busy, overloaded }
+    /// limit), yellow Uneven (frames reach the screen unevenly, whatever the cause), red Overloaded (smooth frames
+    /// are actually being missed). `.none` when there's nothing to judge.
+    enum Performance: String { case none, smooth, busy, uneven, overloaded }
     var performance = Performance.none
     @ObservationIgnored private var overloadWatch = OverloadWatch()
     @ObservationIgnored private var busyWatch = MacBusyWatch()
+    @ObservationIgnored private var pacingWatch = PacingWatch()
 
     /// True once the first frame from the card is on screen (the loading screen waits for this).
     var firstFrameShown = false
@@ -655,13 +657,17 @@ final class TweenModel {
             if busy != self.macBusy { self.macBusy = busy }
             let tally = renderer.takeGenerationTally()
             let overloaded = self.overloadWatch.update(asked: tally.asked, late: tally.late)
+            // The model can be on time and the picture still choppy (2026-12-10: Claude and media analysis busy,
+            // windowed, gaps up to 44 ms while the pill said Smooth). The present gaps catch that, whatever the cause.
+            let uneven = self.pacingWatch.update(p95Ms: s.cadenceP95Ms, guardedFPS: s.guardedFPS,
+                                                 generating: generating && modelUp)
             let judging = self.state == .live && self.frameGenMethod == "neural" && !self.isMini && self.interpolator?.isReady == true
-            let performance: Performance = !judging ? .none : overloaded ? .overloaded : busy ? .busy : .smooth
+            let performance: Performance = !judging ? .none : overloaded ? .overloaded : busy ? .busy : uneven ? .uneven : .smooth
             if performance != self.performance { self.performance = performance }
             // Only judged while a model is up and making frames: right after a Size change the old model's
             // numbers still read busy, and stepping then reloaded a model that was still loading.
             let wantFast = self.autoSizeWatch.update(auto: self.neuralSize == "auto" && self.frameGenMethod == "neural",
-                                                     macBusy: busy && modelUp, generating: generating && modelUp)
+                                                     macBusy: (busy || uneven) && modelUp, generating: generating && modelUp)
             if wantFast != self.autoStepActive {
                 self.autoStepActive = wantFast
                 self.interpolator?.stop()
@@ -1135,6 +1141,32 @@ struct OverloadWatch {
         if overloaded { if share < Self.clearShare { overloaded = false } }
         else if share >= Self.setShare { overloaded = true }
         return overloaded
+    }
+}
+
+/// Decides when frames reach the screen unevenly: the slowest 5 % of gaps between presents (over the last ~100)
+/// at 26 ms or more, where a steady 60 is 16.7 and normal play reads 19-25, for 4 s in a row; clear again under
+/// 25 ms for 6 s (normal play sits around 23.5 for minutes, so it must count as even).
+/// Set against CJ's log of 2026-12-10: in ~5.7 h of play it trips only on the choppy stretch (p95 ~39 ms).
+/// Not judged while the motion guard is skipping frames, whose longer gaps are on purpose.
+/// Reads numbers the stats already keep, four times a second: nothing on the picture's path.
+struct PacingWatch {
+    static let unevenMs = 26.0, evenMs = 25.0
+    static let ticksToSet = 16, ticksToClear = 24
+    private(set) var uneven = false
+    private var run = 0
+
+    mutating func update(p95Ms: Double, guardedFPS: Double, generating: Bool) -> Bool {
+        guard generating, p95Ms.isFinite, p95Ms > 0 else { uneven = false; run = 0; return uneven }
+        if guardedFPS >= 1 { run = 0; return uneven }   // guard skips: hold the verdict, don't judge
+        if uneven {
+            run = p95Ms < Self.evenMs ? run + 1 : 0
+            if run >= Self.ticksToClear { uneven = false; run = 0 }
+        } else {
+            run = p95Ms >= Self.unevenMs ? run + 1 : 0
+            if run >= Self.ticksToSet { uneven = true; run = 0 }
+        }
+        return uneven
     }
 }
 
