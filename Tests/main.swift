@@ -1183,5 +1183,46 @@ section("Uneven: trips on the choppy stretch CJ felt, never on normal play") {
     check(run(choppy, &g, guarded: 3).first == nil, "not judged while the motion guard is skipping frames")
 }
 
+section("Game dipping: the console skipping frames is told apart from a busy Mac") {
+    // A 30 FPS game: ~33 ms gaps with capture jitter; a skipped frame makes ~50.
+    func gaps(count: Int, dropEvery: Int?) -> [Double] {
+        (0..<count).map { i in
+            if let n = dropEvery, i % n == n - 1 { return 0.050 }
+            return 0.0333 + (i % 3 == 0 ? 0.0021 : i % 3 == 1 ? -0.0019 : 0.0004)
+        }
+    }
+    func feed(_ list: [Double], _ counter: inout DropCounter, _ watch: inout GameDipWatch) -> (drops: Int, dipping: Bool, ever: Bool) {
+        var drops = 0, ever = false, dipping = false
+        var g = 0, d = 0
+        for (i, gap) in list.enumerated() {
+            if let dropped = counter.record(gap: gap) { g += 1; if dropped { d += 1; drops += 1 } }
+            if i % 8 == 7 {   // ~8 gaps per 0.25 s tick at 30 FPS
+                dipping = watch.update(gaps: g, drops: d, judging: true); g = 0; d = 0
+                ever = ever || dipping
+            }
+        }
+        return (drops, dipping, ever)
+    }
+    var c1 = DropCounter(), w1 = GameDipWatch()
+    let steady = feed(gaps(count: 900, dropEvery: nil), &c1, &w1)
+    check(steady.drops == 0 && !steady.ever, "a steady 30 never reads as the game dipping")
+    var c2 = DropCounter(), w2 = GameDipWatch()
+    let rare = feed(gaps(count: 900, dropEvery: 60), &c2, &w2)
+    check(rare.drops >= 14 && !rare.ever, "a skipped frame every 2 s (game 29.5) is not a dip")
+    var c3 = DropCounter(), w3 = GameDipWatch()
+    let trees = feed(gaps(count: 300, dropEvery: 5), &c3, &w3)
+    check(trees.dipping, "the tree areas (one gap in five skipped, game ~26) read as the game dipping")
+    let after = feed(gaps(count: 240, dropEvery: nil), &c3, &w3)
+    check(!after.dipping, "and it clears once the game is steady again")
+    var c4 = DropCounter(), w4 = GameDipWatch()
+    let mild = feed(gaps(count: 300, dropEvery: 12), &c4, &w4)
+    check(mild.dipping, "game 27-28 (about one in twelve skipped) also reads as dipping")
+    var c5 = DropCounter()
+    check(c5.record(gap: 1.5) == nil, "a pause or menu (a gap of seconds) isn't judged")
+    var w5 = GameDipWatch()
+    _ = feed(gaps(count: 300, dropEvery: 5), &c5, &w5)
+    check(!w5.update(gaps: 8, drops: 4, judging: false), "not judged while no frames are being made")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)

@@ -87,10 +87,15 @@ final class Renderer: NSObject {
     private let generationTally = NSLock()
     private var generationAsked = 0
     private var generationLate = 0
-    func takeGenerationTally() -> (asked: Int, late: Int) {
+    /// Every gap between new game frames, and those where the game itself skipped a frame (`DropCounter`):
+    /// what tells "the console is dipping" from "the Mac is busy". Render thread adds, the stats timer takes.
+    private var gameGaps = 0
+    private var gameDrops = 0
+    private var dropCounter = DropCounter()
+    func takeGenerationTally() -> (asked: Int, late: Int, gaps: Int, drops: Int) {
         generationTally.lock(); defer { generationTally.unlock() }
-        let out = (generationAsked, generationLate)
-        generationAsked = 0; generationLate = 0
+        let out = (generationAsked, generationLate, gameGaps, gameDrops)
+        generationAsked = 0; generationLate = 0; gameGaps = 0; gameDrops = 0
         return out
     }
 
@@ -626,6 +631,9 @@ final class Renderer: NSObject {
             // Neural needs ~16 ms to make a frame, so a 60 fps gap (16.7 ms) cannot be filled: it would only
             // fall behind and add delay. Lookahead handles those, because nothing waits for the model.
             let worthFilling = gap > 0.025 && gap < 0.070
+            if let dropped = dropCounter.record(gap: gap) {
+                generationTally.lock(); gameGaps += 1; if dropped { gameDrops += 1 }; generationTally.unlock()
+            }
             if worthFilling {
                 var r = GenLog.Row()
                 r.gap = gap * 1000

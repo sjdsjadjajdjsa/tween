@@ -471,7 +471,10 @@ private struct StatsPill: View {
                     "Neural's model is close to its time limit (a heavy scene, or other apps), so now and then a smooth frame can arrive late. Frame Gen → Size → Balanced gives it room.")
         case .uneven:
             return ("Uneven", "waveform.path", .yellow,
-                    "Frames are reaching the screen unevenly (some gaps much longer than others), so turns can look choppy. Usually other busy apps or a window that isn't fullscreen: try ⌃⌘F, close heavy apps, or Frame Gen → Size → Balanced. Size Auto steps down by itself.")
+                    "Frames are reaching the screen unevenly (some gaps much longer than others) while the game itself is steady, so turns can look choppy. Usually other busy apps or a window that isn't fullscreen: try ⌃⌘F, close heavy apps, or Frame Gen → Size → Balanced. Size Auto steps down by itself.")
+        case .dipping:
+            return ("Game dipping", "gamecontroller", .yellow,
+                    "The console itself is skipping frames right now (heavy scenes like dense trees), so it sends fewer than its usual 30 a second. Tween fills each skipped frame with one smooth frame; the rest can't be made up without adding delay. Nothing on the Mac needs changing.")
         case .overloaded:
             return ("Overloaded", "exclamationmark.triangle.fill", .red,
                     "Smooth frames are being missed right now (one in ten or more), so it feels choppier. Frame Gen → Size → Balanced or Fast, or close heavy apps.")

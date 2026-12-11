@@ -22,13 +22,15 @@ final class TweenModel {
     /// their slot. The stats pill says so; nothing changes on its own.
     var macBusy = false
     /// The pill's always-on status while Neural runs: green Smooth, yellow Mac busy (the model is near its time
-    /// limit), yellow Uneven (frames reach the screen unevenly, whatever the cause), red Overloaded (smooth frames
-    /// are actually being missed). `.none` when there's nothing to judge.
-    enum Performance: String { case none, smooth, busy, uneven, overloaded }
+    /// limit), yellow Uneven (frames reach the screen unevenly on the Mac's side), yellow Game dipping (the console
+    /// itself is skipping frames, which no Mac setting fixes), red Overloaded (smooth frames are actually being
+    /// missed). `.none` when there's nothing to judge.
+    enum Performance: String { case none, smooth, busy, uneven, dipping, overloaded }
     var performance = Performance.none
     @ObservationIgnored private var overloadWatch = OverloadWatch()
     @ObservationIgnored private var busyWatch = MacBusyWatch()
     @ObservationIgnored private var pacingWatch = PacingWatch()
+    @ObservationIgnored private var dipWatch = GameDipWatch()
 
     /// True once the first frame from the card is on screen (the loading screen waits for this).
     var firstFrameShown = false
@@ -662,12 +664,17 @@ final class TweenModel {
             let uneven = self.pacingWatch.update(p95Ms: s.cadenceP95Ms, guardedFPS: s.guardedFPS,
                                                  generating: generating && modelUp)
             let judging = self.state == .live && self.frameGenMethod == "neural" && !self.isMini && self.interpolator?.isReady == true
-            let performance: Performance = !judging ? .none : overloaded ? .overloaded : busy ? .busy : uneven ? .uneven : .smooth
+            // The console skipping frames makes the same uneven gaps as a busy Mac (signal steady at 60, game
+            // 22-28 near trees on Series S), but nothing on the Mac helps: say so, and keep Auto out of it.
+            let dipping = self.dipWatch.update(gaps: tally.gaps, drops: tally.drops, judging: generating && modelUp)
+            let macUneven = uneven && !dipping
+            let performance: Performance = !judging ? .none : overloaded ? .overloaded : busy ? .busy
+                : dipping ? .dipping : macUneven ? .uneven : .smooth
             if performance != self.performance { self.performance = performance }
             // Only judged while a model is up and making frames: right after a Size change the old model's
             // numbers still read busy, and stepping then reloaded a model that was still loading.
             let wantFast = self.autoSizeWatch.update(auto: self.neuralSize == "auto" && self.frameGenMethod == "neural",
-                                                     macBusy: (busy || uneven) && modelUp, generating: generating && modelUp)
+                                                     macBusy: (busy || macUneven) && modelUp, generating: generating && modelUp)
             if wantFast != self.autoStepActive {
                 self.autoStepActive = wantFast
                 self.interpolator?.stop()
@@ -1141,6 +1148,45 @@ struct OverloadWatch {
         if overloaded { if share < Self.clearShare { overloaded = false } }
         else if share >= Self.setShare { overloaded = true }
         return overloaded
+    }
+}
+
+/// Spots a frame the game itself skipped: a gap between new game frames well over the game's usual one (the
+/// median of the last 15). A 30 FPS game's gaps are ~33 ms, a skipped frame makes ~50 (two make ~67). Pauses
+/// and menus (gaps of 0.2 s or more) aren't counted at all. Returns nil for gaps it doesn't judge.
+struct DropCounter {
+    static let history = 15, dropFactor = 1.35, longestGap = 0.2
+    private var recent: [Double] = []
+
+    mutating func record(gap: Double) -> Bool? {
+        guard gap.isFinite, gap > 0.004, gap < Self.longestGap else { return nil }
+        let usual = recent.count >= 5 ? recent.sorted()[recent.count / 2] : nil
+        recent.append(gap)
+        if recent.count > Self.history { recent.removeFirst() }
+        guard let usual else { return nil }
+        return gap > usual * Self.dropFactor
+    }
+}
+
+/// Decides when the console itself is dipping: over the last 3 s, at least 6 % of the gaps between new game
+/// frames were a skipped frame (~2 a second at 30 FPS; the tree areas of 2026-12-10 ran ~20 %, steady play ~0)
+/// and at least 20 gaps were seen. Clears under 3 %. Fed four times a second.
+struct GameDipWatch {
+    static let window = 12, minimumGaps = 20
+    static let setShare = 0.06, clearShare = 0.03
+    private(set) var dipping = false
+    private var recent: [(gaps: Int, drops: Int)] = []
+
+    mutating func update(gaps: Int, drops: Int, judging: Bool) -> Bool {
+        guard judging else { recent.removeAll(); dipping = false; return false }
+        recent.append((gaps, drops))
+        if recent.count > Self.window { recent.removeFirst() }
+        let g = recent.reduce(0) { $0 + $1.gaps }, d = recent.reduce(0) { $0 + $1.drops }
+        guard g >= Self.minimumGaps else { dipping = false; return false }
+        let share = Double(d) / Double(g)
+        if dipping { if share < Self.clearShare { dipping = false } }
+        else if share >= Self.setShare { dipping = true }
+        return dipping
     }
 }
 
