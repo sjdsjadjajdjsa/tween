@@ -21,6 +21,9 @@ struct ContentView: View {
     @State private var diagnosticsShown = false
     @State private var miniHover = false
     @State private var moreShown = false
+    /// A trailer take is playing (`TrailerTake`): the pointer leaves the panels alone, the tutorial plays itself.
+    @State private var takeRunning = false
+    @State private var tutorialAutoplay: Double?
 
     var body: some View {
         GeometryReader { geo in
@@ -214,6 +217,7 @@ struct ContentView: View {
         .onChange(of: introDone) { if introDone { afterIntro() } }
         .onChange(of: model.volume) { introSound?.setVolume(model.muted ? 0 : Float(min(1, model.volume))) }
         .onChange(of: model.muted) { introSound?.setVolume(model.muted ? 0 : Float(min(1, model.volume))) }
+        .onChange(of: model.takeSerial) { runTake(model.takeRequest) }
     }
 
     /// README screenshots: a synthetic mouse can't open the hover panels, so `TWEEN_SHOT` opens them once the
@@ -237,6 +241,89 @@ struct ContentView: View {
                 while githubHovered { try? await Task.sleep(for: .seconds(1)) }
                 githubShown = false
             }
+        }
+    }
+
+    /// One trailer take (`TrailerTake`): ~8-12 s, starting and ending on the bare picture, every setting it
+    /// touches put back afterwards. One at a time.
+    private func runTake(_ name: String) {
+        guard let take = TrailerTake(rawValue: name), !takeRunning, introDone else { return }
+        takeRunning = true
+        let d = UserDefaults.standard
+        let saved = (accent: d.string(forKey: SettingKey.accent) ?? AccentChoice.water.rawValue,
+                     look: model.lookPreset, soundLook: model.soundLook, dialogue: model.dialogueBoost,
+                     guardLevel: model.motionGuardLevel, still: model.stillGuardLevel, sharpen: model.sharpen,
+                     size: model.neuralSize, target: model.frameGenTarget, fillDrops: model.fillDrops,
+                     instant: model.instant, method: model.frameGenMethod)
+        Task { @MainActor in
+            func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+            func show(_ edge: Edge?) { withAnimation { openEdge = edge } }
+            openEdge = nil; moreShown = false; diagnosticsShown = false; model.settingsShown = false
+            NSCursor.setHiddenUntilMouseMoves(true)
+            model.logEvent("take: \(name) start")
+            await wait(1.0)
+            switch take {
+            case .panels:
+                for edge in [Edge.leading, .trailing, .top, .bottom] {
+                    show(edge); await wait(edge == .leading || edge == .trailing ? 2.4 : 2.0)
+                    show(nil); await wait(0.6)
+                }
+            case .accents:
+                show(.leading); await wait(1.4)
+                let current = AccentChoice(rawValue: saved.accent) ?? .water
+                for choice in TrailerTake.accentTour(from: current) {
+                    model.logEvent("take: accent \(choice.rawValue)")
+                    withAnimation(.smooth(duration: 0.35)) { d.set(choice.rawValue, forKey: SettingKey.accent) }
+                    await wait(1.1)
+                }
+                await wait(0.6); show(nil)
+            case .tutorial:
+                tutorialAutoplay = 1.7
+                model.tutorialShown = true
+                while model.tutorialShown { await wait(0.1) }
+            case .reset:
+                show(.leading); await wait(1.4)
+                model.motionGuardLevel = "high"; await wait(0.7)
+                model.stillGuardLevel = "high"; await wait(0.7)
+                model.sharpen = 0.6; await wait(1.4)
+                model.logEvent("take: reset click")
+                withAnimation { model.resetFrameGen() }
+                await wait(2.2); show(nil)
+            case .pill:
+                show(.top); await wait(4.5); show(nil)
+            case .sound:
+                show(.trailing); await wait(1.4)
+                for look in ["clear", "bass", "footsteps"] { model.soundLook = look; await wait(1.2) }
+                model.dialogueBoost = "medium"; await wait(1.6)
+                show(nil)
+            case .picture:
+                show(.trailing); await wait(1.4)
+                for look in ["neutral", "vivid", "pop"] {
+                    model.logEvent("take: look \(look)")
+                    model.lookPreset = look; await wait(1.5)
+                }
+                await wait(0.6); show(nil)
+            case .settings:
+                withAnimation { model.settingsShown = true }
+                await wait(4.0)
+                withAnimation { model.settingsShown = false }
+            }
+            await wait(1.0)
+            // Put back whatever the take changed, quietly, with the panels closed.
+            if d.string(forKey: SettingKey.accent) != saved.accent { d.set(saved.accent, forKey: SettingKey.accent) }
+            if model.lookPreset != saved.look { model.lookPreset = saved.look }
+            if model.soundLook != saved.soundLook { model.soundLook = saved.soundLook }
+            if model.dialogueBoost != saved.dialogue { model.dialogueBoost = saved.dialogue }
+            if model.motionGuardLevel != saved.guardLevel { model.motionGuardLevel = saved.guardLevel }
+            if model.stillGuardLevel != saved.still { model.stillGuardLevel = saved.still }
+            if model.sharpen != saved.sharpen { model.sharpen = saved.sharpen }
+            if model.neuralSize != saved.size { model.neuralSize = saved.size }
+            if model.frameGenTarget != saved.target { model.frameGenTarget = saved.target }
+            if model.fillDrops != saved.fillDrops { model.fillDrops = saved.fillDrops }
+            if model.instant != saved.instant { model.instant = saved.instant }
+            if model.frameGenMethod != saved.method { model.frameGenMethod = saved.method }
+            model.logEvent("take: \(name) end")
+            takeRunning = false
         }
     }
 
@@ -264,7 +351,7 @@ struct ContentView: View {
     /// Opens the panel for the edge the pointer is near, keeps it open while the pointer is on it,
     /// and hides the pointer after a moment of stillness in the middle of the picture.
     private func pointerMoved(to p: CGPoint, in size: CGSize) {
-        guard introDone else { return }
+        guard introDone, !takeRunning else { return }
         // Mini: one small set of buttons while the pointer is on the window, and the pointer never hides
         // (it is usually on its way to another app).
         if model.isMini { if !miniHover { miniHover = true }; return }
@@ -334,10 +421,11 @@ struct ContentView: View {
             Color.black.opacity(0.32)
                 .ignoresSafeArea()
                 .transition(.opacity)
-            TutorialCard {
+            TutorialCard(onClose: {
                 Tutorial.seen = true
                 model.tutorialShown = false
-            }
+                tutorialAutoplay = nil
+            }, autoplay: tutorialAutoplay)
             .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
             .transition(.scale(scale: 0.94).combined(with: .opacity))
         }

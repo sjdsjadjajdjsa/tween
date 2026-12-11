@@ -10,9 +10,23 @@ struct TutorialCard: View {
 
     @State private var step: Int
 
-    init(onClose: @escaping () -> Void, startStep: Int = 0) {
+    /// Plays itself through, a page every `autoplay` seconds (a trailer take); nil waits for clicks as usual.
+    var autoplay: Double?
+
+    init(onClose: @escaping () -> Void, startStep: Int = 0, autoplay: Double? = nil) {
         self.onClose = onClose
         self._step = State(initialValue: startStep)
+        self.autoplay = autoplay
+    }
+
+    private func next() {
+        if isLast {
+            sound?.play(.done)
+            onClose()
+        } else {
+            sound?.play(.next(step + 1))
+            withAnimation(.smooth(duration: 0.3)) { step += 1 }
+        }
     }
     @AppStorage(SettingKey.accent) private var accent = AccentChoice.water.rawValue
     @State private var sound: TutorialSound?
@@ -78,15 +92,7 @@ struct TutorialCard: View {
                         .tweenButtonStyle()
                 }
                 Spacer()
-                Button(isLast ? "Get Started" : "Next") {
-                    if isLast {
-                        sound?.play(.done)
-                        onClose()
-                    } else {
-                        sound?.play(.next(step + 1))
-                        withAnimation(.smooth(duration: 0.3)) { step += 1 }
-                    }
-                }
+                Button(isLast ? "Get Started" : "Next") { next() }
                 .keyboardShortcut(.defaultAction)
                 .tweenButtonStyle(prominent: true)
             }
@@ -97,6 +103,14 @@ struct TutorialCard: View {
         // The bubbles' engine is up only while the tour is: built as it appears, so the first press is instant.
         .onAppear { if sound == nil && TutorialSound.enabled { sound = TutorialSound(volume: TutorialSound.currentVolume) } }
         .onDisappear { sound?.finish() }
+        .task {
+            guard let autoplay else { return }
+            for _ in 0..<Self.steps.count {
+                try? await Task.sleep(for: .seconds(autoplay))
+                if Task.isCancelled { return }
+                next()
+            }
+        }
     }
 }
 

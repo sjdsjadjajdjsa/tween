@@ -280,6 +280,15 @@ final class TweenModel {
         }
     }
     @ObservationIgnored private var adaptiveWatch: NSKeyValueObservation?
+    /// A trailer take asked for from outside (`TrailerTake`); `takeSerial` moves on each request, so the same
+    /// take can be asked for twice in a row.
+    var takeRequest = ""
+    var takeSerial = 0
+    @ObservationIgnored private var takeWatch: NSKeyValueObservation?
+    /// A line in live.log (trailer takes mark their start and end there).
+    func logEvent(_ text: String) {
+        appendLine(Date().formatted(date: .omitted, time: .standard) + " " + text + "\n")
+    }
 
     /// Smooth frame drops: when the game drops a frame, make the frames that fit instead of a hole.
     var fillDrops = true {
@@ -494,6 +503,15 @@ final class TweenModel {
         adaptiveWatch = d.observe(\.adaptivePacing, options: [.new]) { [weak self] defaults, _ in
             let on = defaults.object(forKey: Keys.adaptivePacing) as? Bool ?? true
             DispatchQueue.main.async { if self?.adaptivePacing != on { self?.adaptivePacing = on } }
+        }
+        d.removeObject(forKey: TrailerTake.key)   // never replay a request left over from a quit
+        takeWatch = d.observe(\.trailerTake, options: [.new]) { [weak self] defaults, _ in
+            guard let name = defaults.string(forKey: TrailerTake.key), TrailerTake(rawValue: name) != nil else { return }
+            DispatchQueue.main.async {
+                defaults.removeObject(forKey: TrailerTake.key)
+                self?.takeRequest = name
+                self?.takeSerial += 1
+            }
         }
         applyMotionGuard()
         renderer?.setStillGuard(StillGuard.params(level: stillGuardLevel))

@@ -1224,5 +1224,13 @@ section("Game dipping: the console skipping frames is told apart from a busy Mac
     check(!w5.update(gaps: 8, drops: 4, judging: false), "not judged while no frames are being made")
 }
 
+section("Trailer takes: accent tour shows every other choice and ends where it started") {
+    let tour = TrailerTake.accentTour(from: .water)
+    check(tour == [.sage, .sand, .rose, .graphite, .water], "from Water: Sage, Sand, Rose, Graphite, back to Water")
+    check(TrailerTake.accentTour(from: .rose).last == .rose, "from Rose: ends on Rose")
+    check(TrailerTake.accentTour(from: .mac).last == .mac && TrailerTake.accentTour(from: .mac).count == 6, "from Mac: all five, then back to Mac")
+    check(TrailerTake(rawValue: "tutorial") != nil && TrailerTake(rawValue: "nope") == nil, "only known takes start")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)
