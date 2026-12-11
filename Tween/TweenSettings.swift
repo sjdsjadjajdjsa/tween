@@ -264,6 +264,15 @@ struct SettingsCard: View {
                 PanelNote(model.updateStatus.isEmpty ? "One check of GitHub when you press it, never in the background." : model.updateStatus)
             }
 
+            PanelGroup {
+                PanelLine("Tutorial") {
+                    Button("Show") { model.settingsShown = false; model.tutorialShown = true }
+                        .tweenButtonStyle()
+                        .controlSize(.small)
+                }
+                PanelNote("A quick tour of where everything is, the one you saw on first launch.")
+            }
+
             // One button and its note; no "Reset" header above a "Reset to defaults" button, which read as two controls.
             PanelGroup {
                 Button("Reset to defaults") {

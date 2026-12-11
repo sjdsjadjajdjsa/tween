@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var closeTask: Task<Void, Never>?
     @State private var idleTask: Task<Void, Never>?
     @State private var introDone = !UserDefaults.standard.bool(forKey: SettingKey.introEnabled)
+    @State private var githubShown = false
+    @State private var githubHovered = false
     @State private var introSound: IntroSound?
     @State private var diagnosticsShown = false
     @State private var miniHover = false
@@ -114,6 +116,33 @@ struct ContentView: View {
                     settingsCard
                 }
 
+                if model.tutorialShown {
+                    tutorialCard
+                }
+
+                // Top right, like a macOS notification banner, clear of the stats pill in the middle.
+                VStack {
+                    HStack {
+                        Spacer()
+                        if githubShown && !model.isMini {
+                            GitHubNotice(onOpen: {
+                                NSWorkspace.shared.open(GitHubNudge.url)
+                                GitHubNudge.markDone()
+                                githubShown = false
+                            }, onHide: {
+                                GitHubNudge.markDone()
+                                githubShown = false
+                            })
+                            .onHover { githubHovered = $0 }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(.top, 14)
+                .padding(.trailing, 14)
+                .zIndex(4)
+
                 VStack(spacing: 10) {
                     Spacer()
                     if let clip = model.shareableClip {
@@ -172,15 +201,17 @@ struct ContentView: View {
             diagnosticsShown = false
         }
         .animation(.spring(duration: 0.35, bounce: 0.15), value: diagnosticsShown)
+        .animation(.smooth(duration: 0.32), value: model.tutorialShown)
+        .animation(.smooth(duration: 0.4), value: githubShown)
         .onAppear {
             if !introDone && UserDefaults.standard.bool(forKey: SettingKey.introSounds) {
                 introSound = IntroSound(volume: model.muted ? 0 : Float(min(1, model.volume)))
                 introSound?.play(.gather)
             }
             model.start()
-            if introDone { openForScreenshot() }
+            if introDone { afterIntro() }
         }
-        .onChange(of: introDone) { if introDone { openForScreenshot() } }
+        .onChange(of: introDone) { if introDone { afterIntro() } }
         .onChange(of: model.volume) { introSound?.setVolume(model.muted ? 0 : Float(min(1, model.volume))) }
         .onChange(of: model.muted) { introSound?.setVolume(model.muted ? 0 : Float(min(1, model.volume))) }
     }
@@ -190,6 +221,25 @@ struct ContentView: View {
     /// `tour` shows each for 4 s in that order, then closes them all, so one launch
     /// covers every still. Unset, it does nothing. Set it with `launchctl setenv TWEEN_SHOT tour`, launch, then
     /// `launchctl unsetenv TWEEN_SHOT` (AGENTS.md → Diagnostics).
+    /// Once the intro is done: the README tour if asked for, otherwise the tutorial the first time, and on
+    /// some later launches the GitHub notification.
+    private func afterIntro() {
+        if ProcessInfo.processInfo.environment["TWEEN_SHOT"] != nil { openForScreenshot(); return }
+        if !Tutorial.seen {
+            model.tutorialShown = true
+        } else if GitHubNudge.decideForThisLaunch() {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2.5))
+                guard !model.tutorialShown, !model.settingsShown, !model.isMini else { return }
+                githubShown = true
+                // Goes by itself, unless the pointer is resting on it.
+                try? await Task.sleep(for: .seconds(8))
+                while githubHovered { try? await Task.sleep(for: .seconds(1)) }
+                githubShown = false
+            }
+        }
+    }
+
     private func openForScreenshot() {
         guard let shot = ProcessInfo.processInfo.environment["TWEEN_SHOT"] else { return }
         let names = shot == "tour" ? ["left", "right", "top", "more", "settings", "diag", "none"] : [shot]
@@ -218,7 +268,7 @@ struct ContentView: View {
         // Mini: one small set of buttons while the pointer is on the window, and the pointer never hides
         // (it is usually on its way to another app).
         if model.isMini { if !miniHover { miniHover = true }; return }
-        if diagnosticsShown || model.settingsShown { if openEdge != nil { openEdge = nil }; return }
+        if diagnosticsShown || model.settingsShown || model.tutorialShown { if openEdge != nil { openEdge = nil }; return }
         var edge: Edge?
         if let current = openEdge, isOnPanel(p, current, size) {
             edge = current
@@ -275,6 +325,23 @@ struct ContentView: View {
             }
             .transition(.scale(scale: 0.94).combined(with: .opacity))
         }
+    }
+
+    /// The tutorial, floating over the picture like Settings. A click outside doesn't close it (Skip or Esc does),
+    /// so a stray click on the first launch doesn't lose it.
+    private var tutorialCard: some View {
+        ZStack {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .transition(.opacity)
+            TutorialCard {
+                Tutorial.seen = true
+                model.tutorialShown = false
+            }
+            .tweenPanel(in: .rect(cornerRadius: 26, style: .continuous))
+            .transition(.scale(scale: 0.94).combined(with: .opacity))
+        }
+        .zIndex(3)
     }
 
     /// The delay graph, floating over the picture like the other panels.

@@ -1129,5 +1129,16 @@ section("Frame Gen Reset matches a fresh install, and accents all resolve") {
     check(AccentChoice.allCases.count == 6 && AccentChoice(rawValue: "nonsense") == nil, "six accents; unknown falls back")
 }
 
+section("tutorial has four steps; the GitHub notification only shows when it should") {
+    check(TutorialCard.steps.count == 4, "four steps, four dots")
+    check(Set(TutorialCard.steps.map(\.title)).count == 4, "each step has its own title")
+    let n = GitHubNudge.self
+    check(!n.shouldShow(launches: 3, done: false, tutorialPending: false, roll: 0), "never on the first three launches")
+    check(n.shouldShow(launches: 4, done: false, tutorialPending: false, roll: 0.1), "from the fourth launch, on a low roll")
+    check(!n.shouldShow(launches: 9, done: false, tutorialPending: false, roll: 0.5), "most launches it stays away")
+    check(!n.shouldShow(launches: 9, done: true, tutorialPending: false, roll: 0), "never again after Open or Hide")
+    check(!n.shouldShow(launches: 9, done: false, tutorialPending: true, roll: 0), "never with the tutorial still to come")
+}
+
 print(failures == 0 ? "\nAll \(passed) checks passed." : "\n\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)

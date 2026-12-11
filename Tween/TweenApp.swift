@@ -8,7 +8,10 @@ struct TweenApp: App {
     @AppStorage(Features.liveText) private var liveTextOn = true
     @AppStorage(Features.mini) private var miniOn = true
 
-    init() { SettingKey.registerDefaults() }
+    init() {
+        SettingKey.registerDefaults()
+        GitHubNudge.recordLaunch()
+    }
 
     private var current: Appearance { Appearance(rawValue: appearance) ?? .auto }
 
@@ -30,6 +33,7 @@ struct TweenApp: App {
             CommandMenu("Play") {
                 Button("Settings…") { model.settingsShown = true }
                     .keyboardShortcut(",", modifiers: .command)
+                Button("Show Tutorial") { model.settingsShown = false; model.tutorialShown = true }
                 Divider()
                 Button("Screenshot") { model.takeScreenshot() }
                     .keyboardShortcut("s", modifiers: [.control, .command])

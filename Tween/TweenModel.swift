@@ -388,6 +388,8 @@ final class TweenModel {
     var qualityText = ""
     /// The Settings card, shown over the picture like the other panels.
     var settingsShown = false
+    /// The four-step tutorial card: after the first launch's intro, or from Settings / the Play menu.
+    var tutorialShown = false
     /// Update checking: one HTTPS request when asked, never in the background.
     var updateStatus = ""
     var updateBusy = false
